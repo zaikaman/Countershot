@@ -81,4 +81,3 @@ infra/*.local.json
 receipts/
 *.tfstate*
 *.tfvars
-.vercel/

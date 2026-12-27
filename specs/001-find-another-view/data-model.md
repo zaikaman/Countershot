@@ -22,7 +22,7 @@ See the [plan](plan.md), [HTTP contract](contracts/http.md) and [agent and media
 | History | Local to each owner | Time, request alias, actor class, trigger, transition, safe reason and outcome. No provider URLs, prompts, tokens, visual rejection details or media. |
 | Save intent | B owns lifecycle. A owns consent to send a composite | Save ID and revision, linked release revision, format, private destination revision, recipe, expiry, render grant, exact digest and length, review acknowledgments, decision IDs and state. A sees an opaque destination binding and Jo as owner. |
 | Output receipt | B only, unique per save and reserved name | Dispatch state, output item/version, size, checked digest, interval, source references, verified time, reason for uncertainty. Keep private. Retain only redacted status after the demo retention period. |
-| Sample session | Isolated Heroku process | Opaque visitor session digest, role, generation, per-visitor records, files and expiry. No private pair, connector or model access. Reset invalidates previous generation. |
+| Sample session | Isolated Fly App Machine | Opaque visitor session digest, role, generation, per-visitor records, files and expiry. No private pair, connector or model access. Reset invalidates previous generation. |
 
 ## Invariants
 

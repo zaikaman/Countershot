@@ -2,7 +2,6 @@
 .git
 .gitignore
 .dockerignore
-.vercelignore
 .agents
 .specify
 AGENTS.md
@@ -87,4 +86,3 @@ blob-report
 Thumbs.db
 .vscode
 .idea
-.vercel

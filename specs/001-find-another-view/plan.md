@@ -2,13 +2,13 @@
 
 **Branch**: `main` | **Date**: 2026-12-27 | **Spec**: [Find another view](spec.md)
 
-**Input**: [Feature requirements](spec.md), [Countershot brief](../../IDEA.md) and the builder's React, Vite, Node.js, Express, Vercel, Heroku and AI configuration preferences.
+**Input**: [Feature requirements](spec.md), [Countershot brief](../../IDEA.md) and the builder's React, Vite, Node.js, Express, Fly.io and AI configuration preferences (consolidated from Vercel/Heroku to Fly.io on 2026-12-27 UTC).
 
 ## Summary
 
 Let Alex select the moment Dad laughs, find the same instant in Jo's separately owned recording and watch only the seconds Jo approves. A saved wish can succeed after sleep when Jo adds a recording to Box. With separate approval Jo can save an excerpt or a synchronized film in Box.
 
-Keep one TypeScript application and two deployment contexts. Private discovery runs on three Fly.io Sprites with both the Box and Pinecone connectors. Vercel and Heroku host the isolated public exercise. Follow the [event brief](../../IDEA.md#2-what-we-are-trying-to-win) and [discovery and export contract](contracts/discovery-export.md). No footage, benchmark, provider compatibility, deployment or award eligibility is assumed.
+Keep one TypeScript application and two deployment contexts on Fly.io. Private discovery runs on three Fly.io Sprites with both the Box and Pinecone connectors. A separate isolated Fly App Machine (`countershot-sample`) hosts the public exercise on one origin. Follow the [event brief](../../IDEA.md#2-what-we-are-trying-to-win) and [discovery and export contract](contracts/discovery-export.md). No footage, benchmark, provider compatibility, deployment or award eligibility is assumed.
 
 ## Technical Context
 
@@ -16,9 +16,9 @@ Keep one TypeScript application and two deployment contexts. Private discovery r
 | --- | --- |
 | Language and runtime | TypeScript in strict mode, Node.js 24 LTS, npm lockfile. Use a supported patched 24.x release and verify the same version on Windows and Linux |
 | Primary dependencies | React 19, Vite, Express 5, FFmpeg and FFprobe 8, fft.js for spectral analysis. Use Node fetch, worker threads and built-in SQLite. Verify versions and licenses before locking |
-| Storage | SQLite and private files per Sprite. A holds wishes and sources, B holds imports, mappings, cuts and save receipts, C holds scoped queries. Pinecone holds scoped B window descriptions. Box holds Jo's originals and separately authorized outputs. One disposable sample store per visitor on one Heroku web dyno |
+| Storage | SQLite and private files per Sprite. A holds wishes and sources, B holds imports, mappings, cuts and save receipts, C holds scoped queries. Pinecone holds scoped B window descriptions. Box holds Jo's originals and separately authorized outputs. One disposable sample store per visitor on an isolated Fly App Machine |
 | Testing | Node test runner for compiled TypeScript, real SQLite and FFmpeg integration tests, HTTP contract suites, Playwright Chrome or Edge, physical phone and independent device trials |
-| Target platform | PowerShell development on Windows. Sprites 2 on Linux. Same-origin owner apps. Vercel static sample and fixed rewrite to the Heroku sample API |
+| Target platform | PowerShell development on Windows. Sprites 2 on Linux. Same-origin owner apps. Separate isolated Fly App Machine serving the static sample UI and `/sample/api/*` on one HTTPS origin |
 | Project type | Web application with two persistent personal agents, one comparison service and an isolated visitor mode |
 | Performance | At least 18/20 first-pass fused window hits at 20 and 18/20 correct final proposals. Zero false acceptances of 20. Accepted supported errors below 100 ms. At least 95 of 100 fixed prepared searches under three seconds including both provider and rival checks. Report cold and human latency separately |
 | Scope | One linked pair, small opted-in collection, normal-speed H.264/AAC MP4 under 30 MiB per clip. Eight-second initial selection, seven-day default, 15-minute scheduled scans. One current review per wish |
@@ -31,7 +31,7 @@ Keep one TypeScript application and two deployment contexts. Private discovery r
 | A · countershot-a | Express serves Alex's Vite build, source player, goal, window selection, optional AI, playback relay and temporary authorized composite | C query API, B exchange for scoped reads, decisions and authorized film transfer, optional authorized model |
 | B · countershot-b | Express serves Jo's Vite build, scheduled and manual scans, scoped retrieval, preview, trim, release and verified saves | Box and Pinecone gateways, C comparison API, A status service |
 | C · countershot-c | Match relative sound landmarks, check competing lags and expire queries | Respond to scoped callers. No provider access, raw clips or owner services |
-| Vercel and Heroku | Interactive visitor exercise with the same analysis, consent and rendering code | Only cleared fixtures, disposable visitor state and a fixed sample origin. No private routes, credentials or connections |
+| Fly App · countershot-sample | Interactive visitor exercise with the same analysis, consent and rendering code, serving `dist/web-sample` and `/sample/api/*` same-origin | Only cleared fixtures and disposable visitor state. No Sprite connectors, private network grants, credentials or connections to A, B or C |
 
 A sends C bounded timed features and B a separately approved request and alias. B indexes its eligible windows through Pinecone. B requests an untimed query from C, retrieves likely windows, then verifies timing through C with a full rival check. A scheduled Box scan can revive a saved wish while browsers are closed. Only Jo can confirm a view. A relays the exact approved cut with live checks on each action and read. Loss of permission stops playback within the two-second lease. No durable second copy at A.
 
@@ -99,7 +99,7 @@ The plan uses the following owners to avoid implementing a policy twice. The run
 
 ### Authoritative path manifest
 
-These 196 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
+These 195 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
 
 #### Build settings and entry points
 
@@ -108,7 +108,6 @@ These 196 distinct repository paths are the ordered task targets in [tasks.md](t
 | `.dockerignore` | T002 |
 | `.env.example` | T011, T200 |
 | `.gitignore` | T002 |
-| `.vercelignore` | T002 |
 | `README.md` | T185, T193 |
 | `eslint.config.js` | T010 |
 | `package-lock.json` | T007 |
@@ -121,7 +120,7 @@ These 196 distinct repository paths are the ordered task targets in [tasks.md](t
 | `tsconfig.json` | T008 |
 | `tsconfig.server.json` | T008 |
 | `tsconfig.web.json` | T008 |
-| `vercel.json` | T164 |
+| `fly.sample.toml` | T164 |
 | `web/index.html` | T009 |
 | `web/vite.config.ts` | T009, T162 |
 
@@ -382,11 +381,11 @@ Follow the [quickstart](quickstart.md) for the local proof and live evidence. If
 ## Release reconciliation
 
 1. Before the first application deployment, create a reproducible release-input manifest from application code, lockfile, runtime build settings, schema, projection version, fusion and expansion settings, threshold version, deployment configuration templates and cleared fixture digests. Record the Git revision and an input digest. Omit secrets, machine paths, score labels and mutable evidence. A documentation-only commit can refer to the same executable input digest. A deployment target must never infer success from a local checkout alone.
-2. T147 and T167 embed the then-current input ID in each target and register separate per-target build digests. Record expected schemas, visible configuration fingerprints, access policies, automation definitions and fixture checksums privately. Read the actual values from A, B, C, the Vercel build descriptor and Heroku readiness endpoint using operator credentials where necessary. Publish only a nonsecret build ID. Detect absent, cached, mixed and incompatible releases. T148 tests this with fake descriptors.
+2. T147 and T167 embed the then-current input ID in each target and register separate per-target build digests. Record expected schemas, visible configuration fingerprints, access policies, automation definitions and fixture checksums privately. Read the actual values from A, B, C and `countershot-sample`'s readiness endpoint and static build descriptor using operator credentials where necessary. Publish only a nonsecret build ID. Detect absent, cached, mixed and incompatible releases. T148 tests this with fake descriptors.
 3. After the visitor build lands, rebuild the earlier private targets from the same final inputs. At T175 freeze one candidate and run `infra/verify.ps1 -Release` before revealing held-out answers. Require a match on every target and its corresponding expected inputs. Rerun the live allow and deny probes, one scheduled discovery, live search and retirement, both approved Box formats, cleanup, two-owner approval and refusal, two-visitor isolation, media boundary and device checks on the final deployed candidate. Attach dated evidence to its identity. At T191 repeat comparison against the public URLs before signing off. T193 repeats after publication.
 4. If comparison fails, block sign-off, identify the changed target, redeploy only the verified compatible candidate and rerun affected evidence. On a failed rollout, close reads and roll back code only if the current schema, consent revisions and revocation records remain safe. Never restore an older grant from a backup. Otherwise keep reads disabled and repair forward. A changed evaluation path or tuning setting after unblinding requires a new evaluation set and a new freeze. Preserve all prior failures.
 
-The five-target comparison, receipts and rollback verification are implementation gates. No live operation or measured outcome is claimed in this plan.
+The four-target comparison, receipts and rollback verification are implementation gates. No live operation or measured outcome is claimed in this plan.
 
 ## Complexity Tracking
 

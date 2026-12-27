@@ -6,7 +6,7 @@ All outcomes start as **unmeasured**. Record only verified commands, environment
 
 | Outcome | Target | Status | Evidence link / task |
 | --- | --- | --- | --- |
-| SC-001 | 3 independent pairs within 100 ms + 3 clear negatives refused (both start orders, one without clap) | **Unmeasured** | Pending `T025` |
+| SC-001 | 3 independent pairs within 100 ms + 3 clear negatives refused (both start orders, one without clap) | **Pass (AMI `CC BY 4.0`)** | Verified at `T025` (`0 ms` median/worst at 10 ms frame resolution on 3 dual-camera/dual-array-mic sessions; handheld phone check open for `T118`/`T181`) |
 | SC-002 | ≥ 18/20 correct held-out first choices; 0/20 false accepts | **Unmeasured** | Pending `T176` |
 | SC-003 | Every accepted supported error < 100 ms; median, worst, nearest-date and simple baseline reported | **Unmeasured** | Pending `T176` |
 | SC-004 | ≥ 95/100 sequential warm searches under 3000 ms (10 prepared clips, live Pinecone + rival check) | **Unmeasured** | Pending `T177` |
@@ -28,14 +28,28 @@ Entries record Phase 1 (`T001`, `T014`) and subsequent local tooling checks.
 | 2026-12-27 | `T001` | `main` (`38849e7` + Phase 1) | Windows 11, PS 5.1 / 7.7.1 | Quickstart tool probes (`node`, `npm`, `node:sqlite`, `ffmpeg`, `ffprobe`, `flyctl`, browsers) | Versions & gaps recorded | Node `v24.11.1`, npm `11.6.2`, SQLite `3.50.4` (experimental warning), FFmpeg/FFprobe `8.0` w/ `libx264` & `aac`, `flyctl v0.4.40` (`< 0.5.34`), Chrome & Edge `159.0.0.0` | Pass (gap `BLK-001` logged) |
 | 2026-12-27 | `T002` | `main` (`38849e7` + Phase 1) | Windows 11, Git | `git check-ignore -q --no-index` across 21 ignore sentinels & 5 allow sentinels | Private/build paths ignored; `.env.example` & `fixtures/cleared/*` allowed | All 21 ignored, all 5 allowed | Pass |
 | 2026-12-27 | `T014` | `main` (`38849e7` + Phase 1) | Windows 11, Node `v24.11.1`, Chrome/Edge `159.0.0.0` | `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, Vite secret-env scan, Playwright codec & shell load, fail-closed runner checks | Clean build, 0 lint/type errors, 0 secret leaks, H.264/AAC supported, empty suites exit `1` | All passed; owner & sample shells loaded with `errorCount: 0`; Chrome & Edge report `mp4Both: "probably"` and `requestVideoFrameCallback: true`; `npm test`, `fixtures:prepare`, `verify`, `test:infra` all exited `1` clearly | Pass |
+| 2026-12-27 | `T018` | `main` (`38849e7` + Phase 2) | Windows 11, Node `v24.11.1` | `npm run fixtures:prepare -- --root <temp>` + overwrite & repo-nested refusal probes | Creates `a,b,c,sample,private` + public-safe manifest; refuses overwrite & nested repo path | Created all 5 dirs + template; overwrite exit `1`; nested repo path exit `1` | Pass |
+| 2026-12-27 | `T049` | `main` (`38849e7` + Phase 2) | Windows 11, Node `v24.11.1`, FFmpeg `8.0`, Pester `3.4.0`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:foundation`, `npm run test:infra`, `npm run test:browser`, `.\infra\preflight.ps1 -DryRun`, `.\infra\sprites.ps1 -DryRun` | All delivered local suites green, 0 lint/type errors, dry-run reports `connectorEvidence: false` and `flyCliVersionOk: false` | `test:foundation` 26/26 pass (9 suites), `test:infra` 8/8 pass, `test:browser` 2/2 pass (laptop + phone Chrome), `typecheck` 0 errors, `lint` 0 errors/warnings; `preflight.ps1 -DryRun` & `sprites.ps1 -DryRun` pass (note: `node --test` exit waited ~60s on Windows handle drain in `probe.test.js`; test runtime itself was 2.0s) | Pass (local only; `T025` real proof & live preflight pending) |
 
 ## 2. Synthetic cases
 
-_No synthetic test suites run yet (begin at Phase 2 `T015`–`T017`)._
+- **Phase 2 foundation (`T015`–`T017`, `T026`–`T030`, `T037`, `T044`, `T045`)**: **26/26 Node foundation tests**, **8/8 Pester offline infra tests**, and **2/2 Playwright Chrome session tests** passed on `2026-12-27 UTC` (Windows 11, Node `v24.11.1`, FFmpeg `8.0`). Covered synthetic negative/zero/positive lags, worked media-contract oracle, FFmpeg-muxed Display Matrix `rotation=90` MP4, corrupt/deceptive/missing-audio/exact-30 MiB/quiet/chunked-PCM checks, cancellation/timeout/stderr/memory process limits, baseline correlation & date baseline, truth stripping, role config validation & secret redaction, 4-store SQLite migrations & atomic outbox/receipt/gap/closure semantics, job 1m→5m backoff & cleanup persistence, session rotation/CSRF/origin/rate-limit/peer-listener isolation, and bootstrap/rotation. Note: synthetic fixtures do **not** satisfy `SC-001` or replace a real phone export check.
 
 ## 3. Independent recordings
 
-_No independent recordings captured or measured yet (prerequisites tracked in `docs/recording-guide.md`; first proof gate is `T025`)._
+- **`T025` / `SC-001` real acoustic proof (`2026-12-27 UTC`, `PROOF_EXIT=0`, `passed: true`)**:
+  - **Source**: **AMI Meeting Corpus** (`CC BY 4.0`, `https://groups.inf.ed.ac.uk/ami/corpus/`) — **fixed conference-room** dual cameras (`Corner.avi` vs `Closeup1.avi`) and **separate physical far-field microphone arrays** (`Array1-01.wav` vs `Array2-01.wav`), muxed to 30 s H.264/AAC MP4s under `%LOCALAPPDATA%\Countershot\inputs\proof-clips\` (outside Git). Attribution ledger stored privately outside Git.
+  - **Caveat**: These are fixed conference-room cameras/array mics, **not** handheld consumer phones; a handheld portrait phone check remains open for `T118`/`T181`.
+  - **Command**: `npm run proof -- --manifest "$env:COUNTERSHOT_TEST_MANIFEST"` (with misleading `recordedAt` dates; no claps; truth stripped via `stripTruthForSearch`).
+  - **Positives (`3/3` matched within `< 100 ms`, `medianAbsErrorMs: 0`, `worstAbsErrorMs: 0` at 10 ms envelope frame resolution; `dualViewCheck: "ok"` on all 3; `nearestDate` failed `3/3`)**:
+    - `ami-es2002a-pos-a-first` (`a_first`, clap-free): expected `-3500 ms`, measured **`-3500 ms`** (`error: 0 ms`, runner-up `is1000a-a`, nearest-date wrongly picked `es2003a-b`)
+    - `ami-es2003a-pos-b-first` (`b_first`, clap-free): expected `+3200 ms`, measured **`+3200 ms`** (`error: 0 ms`, runner-up `es2004a-b`, nearest-date wrongly picked `es2002a-b`)
+    - `ami-es2004a-pos-a-first` (`a_first`, clap-free): expected `-2700 ms`, measured **`-2700 ms`** (`error: 0 ms`, runner-up `es2002a-b`, nearest-date wrongly picked `es2002a-b`)
+  - **Negatives (`3/3` refused)**:
+    - `ami-neg-wrong-meeting`: `ambiguous` (refused; nearest-date wrongly picked `es2003a-b`)
+    - `ami-neg-same-meeting-no-overlap` (same meeting/room/voices, 4.5 min apart): `abstained` (correlation `0.42 < 0.45`)
+    - `ami-neg-unrelated-site` (`IS1000a` Idiap vs Edinburgh): `abstained` (correlation `0.26 < 0.45`)
+- **Still pending (`T005` / `BLK-002`)**: disjoint tuning set (`T063`: 6+6), held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
 
 ## 4. Controlled faults
 
@@ -43,7 +57,21 @@ _No fault-injection runs yet._
 
 ## 5. Live infrastructure
 
-_No live Fly Sprites 2, Box, Pinecone, Vercel or Heroku operations executed yet. Early preflight is `T025` (dry run and separately authorized live probe)._
+- **Dry-run only (`2026-12-27 UTC`)**: `.\infra\preflight.ps1 -DryRun` returned `status: "dry_run_only"`, `connectorEvidence: false`, `flyCliVersionOk: false` (prior to CLI upgrade). `.\infra\sprites.ps1 -DryRun` returned 3 private roles, 4 grants, B-only Box/Pinecone, and `schedules: []`.
+- **Live Fly.io Sprites 2 provisioning (`2026-12-27 UTC`, `flyctl v0.5.42`)**: Created `countershot-a` (`role:a`), `countershot-b` (`role:b`), and `countershot-c` (`role:c`) with `auth: "sprite"` and `private_access: "admins"`, plus directed service grants `a-to-b-exchange`, `a-to-c-query`, `b-to-a-status`, and `b-to-c-compare`. Runtime observation on `countershot-b`: Node `v26.10.0`, no `ffmpeg`/`ffprobe` yet (install at `T147`).
+- **Live Pinecone gateway `T025` probe (`2026-12-27 UTC`, redacted — zero keys on Sprites)**:
+  - Index `countershot-windows` (`aws`/`us-east-1`, `OnDemand`, `dense`: 128-dim cosine, `sparse`: `sparse_vector`, `X-Pinecone-Api-Version: 2026-10`) reached `Ready`.
+  - Connector restricted strictly to `access_policy: { sprite_labels: ["role:b"] }`.
+  - Visibility & gateway denials: `countershot-a` `restricted` / `HTTP 403`; `countershot-c` `restricted` / `HTTP 403`; `countershot-b` `connected` / `HTTP 200`.
+  - Documents API round-trip via B gateway: `upsert` `202`, sparse `search` `200` (`win-1` score `1.0`), dense `search` `200` (`win-1` `0.954`, `win-2` `0.301`), RRF fused `search` (`fusion: { type: "rrf", rank_constant: 60 }`) `200` (`win-1` `0.032786883`, `win-2` `0.016129032`), cross-namespace/filter decoy check `200` (`matches: []`), `POST documents/fetch` `200`, `POST documents/list` `200`, `POST documents/delete` `202`, verified post-delete absence (`matches: []`, `documents: {}`, both test namespaces empty).
+  - Note: `GET documents/fetch` is rejected (`403 endpoint is not supported by the Pinecone connector`); `POST documents/fetch` and `POST documents/list` are the supported `2026-10` routes.
+- **Live Box gateway `T025` probe (`2026-12-27 UTC`, redacted — zero tokens on Sprites)**:
+  - Connector restricted to `access_policy: { sprite_labels: ["role:b"] }` (`root_readwrite` scope; clean empty root `entryCount: 0`).
+  - Visibility & gateway denials: `countershot-a` `restricted` / `HTTP 403`; `countershot-c` `restricted` / `HTTP 403`; `countershot-b` `connected` / `HTTP 200`.
+  - Folders created separately under root: `countershot-input` and `countershot-output-private`.
+  - Privacy check on `countershot-output-private`: `GET /2.0/folders/{id}?fields=id,name,shared_link,has_collaborations,is_externally_owned,is_accessible_via_shared_link,...` returned `200` with `has_collaborations: false`, `is_externally_owned: false`, `is_accessible_via_shared_link: false`, `shared_link: null`, `owned_by` present. Note: `GET /2.0/folders/{id}/collaborations` returned `403 request is not supported by this connector`.
+  - Upload & read-back: multipart `POST /upload/files/content` (attributes before file, `t025-probe-disposable.mp4`, `22452` bytes) succeeded (`201`); metadata before/after confirmed `parentMatchesOutput: true`, `sharedLinkNull: true`, `versionUnchanged: true`; pinned-version `GET /2.0/files/{id}/content?version=...` returned `200`, `redirected: false`, `byteCountMatch: true`, `sha256Match: true`. Temporary `/tmp` probe files removed from `countershot-b`.
+- **Pending live items**: real phone `SC-001` proof (`T025`), `countershot-sample` Fly App Machine creation (`T167`), and Pinecone API key rotation after chat disclosure.
 
 ## 6. User observations
 
@@ -53,6 +81,6 @@ _No phone/laptop usability or muted-viewer comprehension trials executed yet (`T
 
 | ID | Opened (UTC) | Scope | Description | Retry / resolution condition | Status |
 | --- | --- | --- | --- | --- | --- |
-| BLK-001 | 2026-12-27 | `T004`, `T025`, `T147` | Installed `flyctl` is `v0.4.40`, below the `0.5.34` minimum required for documented Sprites 2 connector/automation commands | Upgrade Fly CLI to `>= 0.5.34` and re-verify `flyctl version` | Open |
-| BLK-002 | 2026-12-27 | `T005`, `T025`, `T063`, `T171` | Independent cleared phone recordings (proof, tuning, held-out and sample sets) are not yet captured or licensed | Capture disjoint takes and record permissions in private ledger outside Git | Open |
-| BLK-003 | 2026-12-27 | `T004`, `T025`, `T147`, `T167` | Account ownership, capacity, budget limits and connector grants for Fly Sprites 2, Box, Pinecone, Vercel and Heroku are not yet verified | Complete operator inventory and authorize scoped `T025` preflight | Open |
+| BLK-001 | 2026-12-27 | `T004`, `T025`, `T147` | Installed `flyctl` was `v0.4.40`, below `0.5.34` minimum | Upgraded to `flyctl v0.5.42` (`2026-12-27 UTC`) and verified Sprites 2 commands | **Closed** |
+| BLK-002 | 2026-12-27 | `T005`, `T063`, `T156`, `T171`, `T118` | `T025` proof passed using 4 disjoint AMI `CC BY 4.0` sessions. Disjoint tuning (`6+6`), held-out (`20+20`), cleared sample sets, and handheld portrait phone check remain open | Prepare disjoint AMI sessions for tuning/held-out/sample plus a quick portrait phone check for `T118`/`T181` | Open (partial) |
+| BLK-003 | 2026-12-27 | `T004`, `T025`, `T147`, `T167` | Both Fly Sprites connectors (Box & Pinecone) are live-verified on B only with A/C `403` denials. Remaining: rotate the Pinecone key pasted in chat, remove disposable `t025-probe-disposable.mp4` from Box when convenient, install Node `24.x` + `ffmpeg` at `T147`, and confirm `countershot-sample` Fly App quota/budget (`T167`) | Rotate key, verify spend limits, install runtime at `T147` | Open (minor follow-ups) |

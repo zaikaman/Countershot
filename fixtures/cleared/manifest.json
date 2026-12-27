@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "status": "pending_cleared_footage",
+  "generatedAt": "2026-12-27T18:00:00.000Z",
+  "syntheticMarkers": [
+    {
+      "alias": "synth-positive-pos-lag",
+      "purpose": "timing_positive",
+      "durationMs": 12000,
+      "markerMs": [1500, 3200, 6400]
+    },
+    {
+      "alias": "synth-negative-unrelated",
+      "purpose": "timing_negative",
+      "durationMs": 10000,
+      "markerMs": [2000, 7000]
+    },
+    {
+      "alias": "synth-trim-boundary",
+      "purpose": "trim_boundary",
+      "durationMs": 10000,
+      "markerMs": [1900, 2000, 8000, 8100]
+    }
+  ],
+  "items": []
+}

@@ -96,10 +96,10 @@ Render reads use fresh authorization on each stream. Do not cache media in a rec
 
 ## Visitor session
 
-Vercel proxies only `/sample/api/*` to the fixed Heroku sample origin. The sample API supports:
+The isolated Fly App (`countershot-sample`) serves the built sample UI at `/sample/` and handles `/sample/api/*` on the same HTTPS origin. The sample API supports:
 
 - `GET /health` (uncached nonsecret `{status: 'ok', role: 'sample', buildId}` for readiness reconciliation)
 - `POST /session` (new anonymous visitor), `POST /role` (labelled `'alex' | 'jo'` simulation), `GET /fixtures` (cleared choices) and `POST /reset` (discard current generation)
 - Fixture-only `GET /recordings/{id}/captions`, `GET /recordings/{id}/media` (read-only cleared streams; no full B static URL), `POST /wishes`, `GET /wishes/{id}`, `DELETE /wishes/{id}`, `POST /wishes/{id}/playback`, `GET /wishes/{id}/media`, `GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/preview`, `GET /reviews/{id}/media`, `POST /reviews/{id}/acknowledge`, `POST /reviews/{id}/decision`, `GET /grants`, `DELETE /grants/{id}` and `GET /operations/{id}`
 
-Exclude real login, `PUT /recordings/{id}/captions`, `POST /recordings`, `GET /pairs/*`, `GET /consent`, `GET /collection/*`, `POST /collection/*`, all `/saves/*` and `/grants/{id}/saves` routes, connector administration, peer endpoints and scheduled work. Deny access across visitors even if a reference is copied. On session loss return a fresh-start action. Verify origin, cookies, cache behavior and byte ranges through Vercel and test the Heroku origin independently. Use the same timing and approval rules with a labelled local candidate ranking.
+Exclude real login, `PUT /recordings/{id}/captions`, `POST /recordings`, `GET /pairs/*`, `GET /consent`, `GET /collection/*`, `POST /collection/*`, all `/saves/*` and `/grants/{id}/saves` routes, connector administration, peer endpoints and scheduled work. Deny access across visitors even if a reference is copied. On session loss return a fresh-start action. Verify same-origin cookies, cache behavior, `206` byte ranges and absence of private network reachability on the deployed Fly App URL. Use the same timing and approval rules with a labelled local candidate ranking.

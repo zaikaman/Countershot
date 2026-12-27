@@ -4,11 +4,11 @@ Revised 2026-12-27 against the [specification](spec.md) and [brief](../../IDEA.m
 
 ## 1. What has to run on Fly?
 
-**Decision** — A, B and C run on three Sprites 2. B uses the Box connector for input and approved output, and the Pinecone connector for discovery. Keep the owner apps private. Vercel and Heroku host an isolated walkthrough with fixture-only ranking.
+**Decision** — A, B and C run on three Sprites 2. B uses the Box connector for input and approved output, and the Pinecone connector for discovery. Keep the owner apps private. A separate isolated Fly App Machine (`countershot-sample`) hosts the public walkthrough with fixture-only ranking.
 
 **Rationale** — The [event rules](https://fly.io/hackmas/) require a personal agent on Sprites using at least one connector. The [submission form](https://docs.google.com/forms/d/e/1FAIpQLSfyfa0GMCBakU0rt54H54aFKYaVroS7R0yL96fNtbItREuRxg/viewform) accepts multiple connector names. Show one journey with both providers. Neither receipt of a prize nor combined eligibility is assumed. Recheck announcements before entering. Verify [Fly capacity and costs](https://fly.io/pricing?view=full) against the actual account.
 
-**Alternatives considered** — Running the whole agent on Heroku and calling an ordinary provider API fails the runtime requirements. A single shared archive weakens the ownership demonstration. Two Sprites with B comparing locally would change the privacy claims and need a design review.
+**Alternatives considered** — Running the whole agent on an ordinary container app and calling provider APIs directly fails the Hack-mas runtime requirements. A single shared archive weakens the ownership demonstration. Two Sprites with B comparing locally would change the privacy claims and need a design review.
 
 ## 2. Which services can communicate?
 
@@ -62,9 +62,9 @@ Revised 2026-12-27 against the [specification](spec.md) and [brief](../../IDEA.m
 
 ## 8. How can visitors try it safely?
 
-**Decision** — Use a [Vercel Vite build](https://vercel.com/docs/frameworks/frontend/vite) with a fixed [external rewrite](https://vercel.com/docs/routing/rewrites) for sample requests only, to a single [Heroku web container](https://devcenter.heroku.com/articles/container-registry-and-runtime) running the fixture-only Express role and FFmpeg. Disable response caching for all session and media paths. Use cleared samples only. Validate cookies, range responses, isolation and reset through the deployed URL.
+**Decision** — Deploy a separate isolated [Fly App Machine](https://fly.io/docs/machines/) (`countershot-sample`, configured via `fly.sample.toml` and `infra/sample.Dockerfile`) running the fixture-only Express role and FFmpeg while serving the built `dist/web-sample` static UI on the **same HTTPS origin** (updated from Vercel + Heroku on 2026-12-27 UTC to simplify to one platform and avoid cross-origin rewrite quirks). Disable response caching for all session and media paths. Use cleared samples only. Validate cookies, range responses, isolation and reset through the deployed URL.
 
-**Rationale** — This preserves the familiar deployment workflow and keeps judges away from private services. [Heroku's ephemeral disk](https://devcenter.heroku.com/articles/dyno-isolation) suits explicitly disposable sample sessions. On restart offer a fresh session with an explanation. Confirm hosting availability and cost before deployment.
+**Rationale** — Hosting everything on Fly.io avoids managing three cloud accounts, removes the external Vercel→Heroku proxy rewrite (simplifying cookies, `no-store` caching and `206` byte ranges), and reconciles four targets instead of five. An ordinary Fly App container avoids consuming a fourth Sprite slot while keeping ephemeral disk for disposable visitor sessions and zero private network grants, connectors or operator secrets. On restart offer a fresh session with an explanation. Confirm hosting availability and cost before deployment.
 
 **Alternatives considered** — A fourth Sprite consumes additional capacity. A static video cannot exercise consent. Running the sample locally is useful during development but does not verify the public link.
 

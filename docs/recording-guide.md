@@ -37,7 +37,7 @@ Before recording or copying any clip, record permissions separately in a **priva
 
 | Permission class | What it covers | Notes |
 | --- | --- | --- |
-| `test_only` | Local timing proof, calibration and private evaluation on the builder's workstation | Cannot be uploaded to public repo, sample app, Vercel or demo video |
+| `test_only` | Local timing proof, calibration and private evaluation on the builder's workstation | Cannot be uploaded to public repo, sample app, or demo video |
 | `processing` | Authorized private Sprite/Box/Pinecone tests with cleared test accounts | Record exact account scope, deletion obligation and retention window |
 | `publication` | Public sample fixture (`fixtures/cleared/`), captioned 90-second demo video, social post or screenshots | Requires explicit written confirmation of exact clips, labels and captions |
 
@@ -55,13 +55,13 @@ Before recording or copying any clip, record permissions separately in a **priva
 - `consent_date_utc` and `withdrawal_contact` (kept private only)
 - `notes` (e.g. `contains_clap`, `repeated_phrase`, `wrong_view`, `boundary_marker`)
 
-## 4. Current inventory (T005)
+## 4. Current inventory (`T005`)
 
-- Staged/consenting two-device pairs captured: **0 (pending — operator/participant action required)**
-- Initial proof manifest (`proof.json`): **Missing (pending)**
-- Calibration manifest (`tuning.json`): **Missing (pending)**
-- Held-out evaluation manifest (`held-out.json`): **Missing (pending)**
-- Cleared public sample clips (`fixtures/cleared/`): **0 (pending — publication permission required)**
+- **Proof set (`proof.json`, `T025`)**: **Ready & verified (`2026-12-27 UTC`)** using 4 disjoint **AMI Meeting Corpus** (`CC BY 4.0`, `https://groups.inf.ed.ac.uk/ami/corpus/`) dual-camera + dual-far-field-mic-array sessions (`ES2002a`, `ES2003a`, `ES2004a`, `IS1000a`) stored under `%LOCALAPPDATA%\Countershot\inputs\` (outside Git) with private `attribution-ledger.json`. Attribution required whenever publishing derivatives.
+  - **Caveat**: Fixed conference-room cameras/array mics, **not** handheld consumer phones. Still verify portrait/VFR handheld phone clips during `T118`/`T181`.
+- Calibration / tuning manifest (`tuning.json`, `T063`): **Pending** (use disjoint AMI sessions outside `{ES2002a, ES2003a, ES2004a, IS1000a}`).
+- Held-out evaluation manifest (`held-out.json`, `T171`): **Pending** (use 20+ disjoint AMI sessions separate from proof, tuning, and sample).
+- Cleared public sample clips (`fixtures/cleared/`, `T156`): **Pending** (can use a disjoint `CC BY 4.0` AMI session with explicit attribution).
 
 ## 5. Next actions
 

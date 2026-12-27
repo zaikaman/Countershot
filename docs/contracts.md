@@ -85,7 +85,7 @@ No handler exists yet; `shared/contracts.ts` (`T036`, `T089`, `T200`, `T209`) wi
 | B → C compare | `POST /queries/{alias}/features` | B (`server/agent/retrieve.ts`) | `T201` | `tests/contract/comparison.test.ts`, `tests/integration/discovery.test.ts` |
 | All 4 directions | `GET /receipts/{eventId}` | Originating peer outbox reconciler (`server/store/events.ts`) | `T041` | `tests/contract/roles.test.ts`, `tests/contract/comparison.test.ts`, `tests/integration/store.test.ts` |
 
-### Public visitor sample API (prefix `/sample/api`, Vercel rewrite → Heroku)
+### Public visitor sample API (prefix `/sample/api`, same-origin Fly App `countershot-sample`)
 
 | Method & path | Caller | Owning task | Primary tests |
 | --- | --- | --- | --- |
@@ -99,6 +99,6 @@ Explicitly denied in visitor mode: real login (`/api/session`), `POST /recording
 
 ## Pending external verification
 
-- Pinecone gateway wire schema for `X-Pinecone-Api-Version: 2026-10` document upsert, hybrid fused query, fetch and delete (`T025`).
-- Box gateway folder pagination, parent privacy metadata, versioned download redirect handling and `upload/files/content` multipart response schema (`T025`).
-- Optional AI planner (`AI_BASE_URL` + `/chat/completions`) response schema verification (`T122`, `T130`–`T131`).
+- **Pinecone (`2026-10`) — Verified live `2026-12-27 UTC`**: index `countershot-windows` (`dense` 128-dim cosine, `sparse` `sparse_vector`), B-only `role:b` gateway (`HTTP 403` on A & C), `POST .../documents/upsert`, `POST .../documents/search` (`values` / `sparse_values`, `include_fields`, `fusion: { type: "rrf", rank_constant: 60 }`), `POST .../documents/fetch`, `POST .../documents/list`, `POST .../documents/delete`, and post-delete absence verified. `GET .../documents/fetch` returns `403` on the gateway.
+- **Box gateway (`T025`) — Verified live `2026-12-27 UTC`**: B-only `role:b` gateway (`HTTP 403` on A & C), marker pagination (`usemarker=true`), separate `countershot-input` / `countershot-output-private` folders, `POST /upload/files/content` (attributes before file), pinned-version `GET /2.0/files/{id}/content?version=...` (`200`, `redirected: false`, SHA-256 verified), and folder privacy check via `has_collaborations`, `is_externally_owned`, `is_accessible_via_shared_link`, and `shared_link` (`GET /2.0/folders/{id}/collaborations` returns `403` unsupported on the connector).
+- Optional AI planner (`AI_BASE_URL` + `/chat/completions`) response schema verification (`T122`, `T130`–`T131`; no AI keys were present in `D:\StemProof\.env`).

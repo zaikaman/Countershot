@@ -13,7 +13,7 @@ Clean starting paths before Phase 1 changes:
 - `specs/001-find-another-view/` (`spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `tasks.md`, `checklists/requirements.md`, `contracts/http.md`, `contracts/agent-media.md`, `contracts/discovery-export.md`)
 
 Phase 1 added/modified files:
-- `.gitignore`, `.dockerignore`, `.vercelignore`, `.env.example`
+- `.gitignore`, `.dockerignore`, `.env.example` (`.vercelignore` was removed after consolidating sample hosting onto Fly.io)
 - `package.json`, `package-lock.json`, `tsconfig.json`, `tsconfig.server.json`, `tsconfig.web.json`, `eslint.config.js`, `playwright.config.ts`
 - `scripts/run-tests.ts`
 - `web/vite.config.ts`, `web/index.html`, `web/src/main.tsx`
@@ -31,8 +31,7 @@ Phase 1 added/modified files:
 | Built-in SQLite (`node:sqlite`) | `3.50.4` | Prints `ExperimentalWarning: SQLite is an experimental feature and might change at any time` |
 | FFmpeg / FFprobe | `8.0-essentials_build-www.gyan.dev` | Encoders verified: `libx264`, `libx264rgb`, `aac`, `aac_mf` |
 | Fly CLI (`flyctl`) | `v0.4.40` (windows/amd64, BuildDate `2026-04-23`) | **Gap (`BLK-001`)**: below `0.5.34` minimum required for documented Sprites 2 commands; not signed in (`auth whoami` exit `1`) |
-| Vercel CLI | `66.6.0` (native) | Signed in (`whoami` exit `0`); project selection & budget unverified (`docs/deployment.md`) |
-| Heroku CLI | `11.14.0` (win32-x64) | Signed in (`auth:whoami` exit `0`); dyno/container capacity & budget unverified (`docs/deployment.md`) |
+| Fly App Machine (`countershot-sample`) | Via `flyctl` (`fly.sample.toml`, `T164`) | Consolidates public sample onto Fly.io (Vercel/Heroku removed on 2026-12-27 UTC); quota & budget unverified (`docs/deployment.md`) |
 | Docker Desktop | Installed; daemon responding (`docker info` exit `0`) | Ready for `T163`/`T165` container builds |
 | Chrome (Playwright channel `chrome`) | `HeadlessChrome/159.0.0.0` | `avc1.42E01E`: `probably`, `avc1.640028`: `probably`, `mp4a.40.2`: `probably`, combined MP4: `probably`, `requestVideoFrameCallback`: `true` |
 | Edge (Playwright channel `msedge`) | `Edg/159.0.0.0` | `avc1.42E01E`: `probably`, `avc1.640028`: `probably`, `mp4a.40.2`: `probably`, combined MP4: `probably`, `requestVideoFrameCallback`: `true` |
@@ -75,10 +74,10 @@ All checks below ran on Windows 11 (`Node v24.11.1`, `npm 11.6.2`, `main` base `
 - `npm run verify` — waits on `T179` (`scripts/verify.ps1`)
 - `npm test`, `test:contract`, `test:integration`, `test:foundation`, `test:infra`, `test:browser`, `test:us1`–`test:us7` — wait on their corresponding test files starting in Phase 2 (`T015`+)
 - `infra/preflight.ps1` (`-DryRun` / `-Live`) — waits on `T025`
-- Sample runtime (`server/sample-main.ts`), `vercel.json`, `infra/sample.Dockerfile` — wait on Phase 7 (`T158`–`T164`)
+- Sample runtime (`server/sample-main.ts`), `fly.sample.toml`, `infra/sample.Dockerfile` — wait on Phase 7 (`T158`–`T164`)
 
 ## 6. Open Phase 1 items & handoff
 
-- **`T004` (open)**: `docs/deployment.md` records redacted CLI/access status. Still required before live work: upgrade `flyctl` from `v0.4.40` to `>= 0.5.34`, sign into the authorized Fly org, verify 3 Sprites 2 slots, dedicated Box & Pinecone accounts, Vercel project, Heroku container capacity and cost budgets.
+- **`T004` (open)**: `docs/deployment.md` records redacted CLI/access status. Still required before live work: upgrade `flyctl` from `v0.4.40` to `>= 0.5.34`, sign into the authorized Fly org, verify 3 Sprites 2 slots, 1 isolated Fly App Machine slot (`countershot-sample`), dedicated Box & Pinecone accounts, and cost budgets.
 - **`T005` (open)**: `docs/recording-guide.md` defines capture rules and private ledger fields. Still required before `T025`: consenting/staged independent recordings (3 proof pairs + 3 negatives, plus separate tuning, held-out and cleared sample sets) with private permission ledger outside Git.
 - **Next unchecked buildable task**: `T015` (`tests/unit/timing.test.ts` — Phase 2 can start locally without cloud access; `T025` requires real proof recordings for the timing gate).

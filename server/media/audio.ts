@@ -1,0 +1,169 @@
+import { validateInterval } from '../../shared/timing.js';
+import { DEFAULT_MEDIA_LIMITS, MediaError, type MediaLimits } from './limits.js';
+import { probeMediaFile } from './probe.js';
+import { runMediaCommand } from './process.js';
+
+export interface ExtractedPcmWindow {
+  samples: Float32Array;
+  sampleRateHz: number;
+  startMs: number;
+  endMs: number;
+  blockCount: number;
+  dcOffset: number;
+  rms: number;
+  peak: number;
+}
+
+const SILENCE_RMS_THRESHOLD = 1e-4;
+
+export async function extractPcmWindow(
+  filePath: string,
+  windowStartMs: number,
+  windowEndMs: number,
+  limits?: Partial<MediaLimits>,
+  options?: { signal?: AbortSignal; workDir?: string; silenceRmsThreshold?: number },
+): Promise<ExtractedPcmWindow> {
+  const effective: MediaLimits = { ...DEFAULT_MEDIA_LIMITS, ...limits };
+  const probe = await probeMediaFile(filePath, effective, options);
+  const bounds = validateInterval(windowStartMs, windowEndMs, probe.durationMs);
+
+  const sampleRateHz = effective.sampleRateHz;
+  const maxAllowedSamples = Math.floor(((bounds.endMs - bounds.startMs) / 1000) * sampleRateHz);
+  if (maxAllowedSamples <= 0) {
+    throw new MediaError('quiet_interval', 'Selected window is too short for audio analysis.', 'Widen the interval.');
+  }
+  const maxRolling = Math.max(1, effective.pcmRollingSamples);
+  const blockSamples = Math.max(1, effective.pcmBlockSamples);
+  const targetSamples = Math.min(maxAllowedSamples, maxRolling);
+
+  const collected: Float32Array[] = [];
+  let totalSamples = 0;
+  let blockCount = 0;
+  let currentBlockSamples = 0;
+  let oddByte: number | null = null;
+
+  const startSec = (bounds.startMs / 1000).toFixed(3);
+  const durationSec = ((bounds.endMs - bounds.startMs) / 1000).toFixed(3);
+
+  await runMediaCommand({
+    binary: 'ffmpeg',
+    args: [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-nostdin',
+      '-protocol_whitelist', 'file',
+      '-ss', startSec,
+      '-t', durationSec,
+      '-i', probe.filePath,
+      '-map', '0:a:0',
+      '-vn', '-sn', '-dn',
+      '-ac', '1',
+      '-ar', String(sampleRateHz),
+      '-f', 's16le',
+      '-acodec', 'pcm_s16le',
+      'pipe:1',
+    ],
+    inputPaths: [probe.filePath],
+    limits: effective,
+    timeoutMs: effective.mediaTimeoutMs,
+    maxStdoutBytes: Math.max(2 * maxAllowedSamples + 65_536, 131_072),
+    signal: options?.signal,
+    workDir: options?.workDir,
+    onStdoutChunk: (rawChunk: Buffer) => {
+      if (totalSamples >= targetSamples) {
+        return;
+      }
+      let buf = rawChunk;
+      if (oddByte !== null) {
+        buf = Buffer.concat([Buffer.from([oddByte]), rawChunk]);
+        oddByte = null;
+      }
+      if (buf.length % 2 === 1) {
+        oddByte = buf[buf.length - 1] ?? 0;
+        buf = buf.subarray(0, buf.length - 1);
+      }
+      const incomingCount = Math.floor(buf.length / 2);
+      const takeCount = Math.min(incomingCount, targetSamples - totalSamples);
+      if (takeCount <= 0) {
+        return;
+      }
+
+      const floats = new Float32Array(takeCount);
+      for (let i = 0; i < takeCount; i += 1) {
+        floats[i] = buf.readInt16LE(i * 2) / 32_768;
+      }
+      collected.push(floats);
+      totalSamples += takeCount;
+
+      let remaining = takeCount;
+      while (remaining > 0) {
+        if (currentBlockSamples === 0) {
+          blockCount += 1;
+        }
+        const space = blockSamples - currentBlockSamples;
+        const used = Math.min(remaining, space);
+        currentBlockSamples += used;
+        remaining -= used;
+        if (currentBlockSamples >= blockSamples) {
+          currentBlockSamples = 0;
+        }
+      }
+    },
+  });
+
+  if (totalSamples === 0) {
+    throw new MediaError(
+      'quiet_interval',
+      'No decodable audio samples were present in the selected interval.',
+      'Choose a louder portion of the recording.',
+    );
+  }
+
+  const samples = new Float32Array(totalSamples);
+  let cursor = 0;
+  let sum = 0;
+  for (const part of collected) {
+    samples.set(part, cursor);
+    cursor += part.length;
+    for (let i = 0; i < part.length; i += 1) {
+      sum += part[i] ?? 0;
+    }
+  }
+
+  const dcOffset = sum / totalSamples;
+  let sqSum = 0;
+  let peak = 0;
+  for (let i = 0; i < totalSamples; i += 1) {
+    const centered = (samples[i] ?? 0) - dcOffset;
+    samples[i] = centered;
+    sqSum += centered * centered;
+    const abs = Math.abs(centered);
+    if (abs > peak) peak = abs;
+  }
+
+  const rms = Math.sqrt(sqSum / totalSamples);
+  const threshold = options?.silenceRmsThreshold ?? SILENCE_RMS_THRESHOLD;
+  if (rms < threshold) {
+    throw new MediaError(
+      'quiet_interval',
+      'The selected interval is silent or nearly silent.',
+      'Pick a louder interval with distinct shared sound.',
+    );
+  }
+
+  const normScale = Math.max(peak, 1e-6);
+  for (let i = 0; i < totalSamples; i += 1) {
+    samples[i] = (samples[i] ?? 0) / normScale;
+  }
+
+  return {
+    samples,
+    sampleRateHz,
+    startMs: bounds.startMs,
+    endMs: bounds.endMs,
+    blockCount,
+    dcOffset,
+    rms,
+    peak,
+  };
+}

@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "lint": "eslint .",
     "dev": "node dist/scripts/run-tests.js --run-entry dist/scripts/dev.js --task T043",
+    "bootstrap": "node dist/scripts/run-tests.js --run-entry dist/scripts/bootstrap.js --task T038",
     "fixtures:prepare": "node dist/scripts/run-tests.js --run-entry dist/scripts/fixtures.js --task T018",
     "proof": "node dist/scripts/run-tests.js --run-entry dist/scripts/proof.js --task T024 --allow-manifest",
     "calibrate": "node dist/scripts/run-tests.js --run-entry dist/scripts/calibrate.js --task T063 --allow-manifest",
