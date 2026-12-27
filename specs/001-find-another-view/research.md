@@ -1,12 +1,12 @@
 # Countershot research decisions
 
-Reviewed 2026-12-26 against the [specification](spec.md) and [brief](../../IDEA.md). This record separates documented capabilities from checks that still require a deployment or recordings.
+Revised 2026-12-27 against the [specification](spec.md) and [brief](../../IDEA.md). This record separates documented capabilities from checks that still require a deployment or recordings.
 
 ## 1. What has to run on Fly?
 
-**Decision** — Run Alex's persistent requester agent (A), Jo's contributor agent (B) and a comparison service (C) on three Sprites 2. Use the Box connector from B during an actual discovery. Serve each private React build from its owner's Express service. Preserve Vercel and Heroku for the isolated public walkthrough.
+**Decision** — A, B and C run on three Sprites 2. B uses the Box connector for input and approved output, and the Pinecone connector for discovery. Keep the owner apps private. Vercel and Heroku host an isolated walkthrough with fixture-only ranking.
 
-**Rationale** — The [Hack-mas rules](https://fly.io/hackmas/) require an agent on Sprites and a real connector. They leave the UI host, framework and model open. Box is listed as a prize partner. No separate Box judging task was confirmed in the brief checked today. Recheck daily and before submission. [Fly's pricing](https://fly.io/pricing?view=full) lists three Sprites on Free. Confirm spare capacity and spending limits before provisioning. Both owners are application users, so a single operator can stage the demonstration.
+**Rationale** — The [event rules](https://fly.io/hackmas/) require a personal agent on Sprites using at least one connector. The [submission form](https://docs.google.com/forms/d/e/1FAIpQLSfyfa0GMCBakU0rt54H54aFKYaVroS7R0yL96fNtbItREuRxg/viewform) accepts multiple connector names. Show one journey with both providers. Neither receipt of a prize nor combined eligibility is assumed. Recheck announcements before entering. Verify [Fly capacity and costs](https://fly.io/pricing?view=full) against the actual account.
 
 **Alternatives considered** — Running the whole agent on Heroku and calling an ordinary provider API fails the runtime requirements. A single shared archive weakens the ownership demonstration. Two Sprites with B comparing locally would change the privacy claims and need a design review.
 
@@ -16,17 +16,17 @@ Reviewed 2026-12-26 against the [specification](spec.md) and [brief](../../IDEA.
 
 **Rationale** — A connection can wake a sleeping destination. [Per-service URLs](https://docs.fly.io/sprites/concepts/services) allow separate listeners. Grants restrict a whole service, so object checks still belong in Express. Streaming the approved cut avoids an extra durable copy at A and lets B stop future reads immediately. It adds a dependency on B being reachable. Disclose operator access and sleep latency.
 
-**Alternatives considered** — The brief's push inbox would need a separate live revocation check and cleanup at A. A single shared endpoint for owner and peer operations would expose too much. Never fork a private Sprite into a public sample.
+**Alternatives considered** — A durable inbox would add cleanup and revocation work on A. Restrict A's temporary composite render to a separate short-lived permission. Never fork a private Sprite into a public sample.
 
 ## 3. How does a late recording resume a wish?
 
-**Decision** — B uses [connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) and the selected Box gateway with no caller-supplied provider credential. Restrict access to B by label. Use a dedicated cleared account, read only the opted-in folder, follow [Box folder markers](https://developer.box.com/reference/get-folders-id-items) and fetch a [specific file version](https://developer.box.com/reference/get-files-id-content). Verify gateway handling of download redirects with a cleared file. Never forward a signed URL to a browser or accept an arbitrary redirect destination.
+**Decision** — B uses [connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) and the selected Box gateway with no caller-supplied provider credential. Restrict access to B by label. Use a dedicated cleared account, read inputs only in the opted-in folder, follow [Box folder markers](https://developer.box.com/reference/get-folders-id-items) and fetch a [specific file version](https://developer.box.com/reference/get-files-id-content). Verify gateway handling of download redirects with a cleared file. Never forward a signed URL to a browser or accept an arbitrary redirect destination.
 
 **Rationale** — [Fly's Box entry](https://fly.io/sprites/ecosystem/) describes broad read/write scope even for reads and a 64 MiB response limit. App-level folder selection does not narrow that provider grant. A 30 MiB exclusive input limit fits comfortably. A [Sprites 2 exec automation](https://docs.fly.io/sprites/sprites-2/automations) runs B's scan every 15 minutes UTC. Missed triggers and interrupted downloads require durable item records, reconciliation and retry limits. Record the scheduled time and completion separately.
 
 **Version coverage** — Use the current files in the opted-in folder. [Box version history](https://developer.box.com/reference/get-files-id-versions) depends on premium account support. Superseded versions cannot satisfy the current-version release rule. Reconcile every observed version, recheck eligibility before comparing even a cached entry and expose incomplete checks. Do not promise capture of versions replaced wholly between observations.
 
-**Alternatives considered** — In-process timers stop during sleep. A manual refresh cannot prove a scheduled discovery. A direct Box key would defeat the connector demonstration. If Box is unavailable, preserve the wish, report a blocked deployment test and revisit the brief's alternative with the builder before changing scope.
+**Alternatives considered** — In-process timers stop during sleep. A manual refresh cannot prove a scheduled discovery. A direct Box key would defeat the connector demonstration. If Box is unavailable, preserve the wish, report a blocked deployment test and continue independent fixture tests.
 
 ## 4. Can one JavaScript stack do this?
 
@@ -40,7 +40,7 @@ Reviewed 2026-12-26 against the [specification](spec.md) and [brief](../../IDEA.
 
 **Decision** — Support an OpenAI-compatible chat endpoint as a server-only adapter on A. Treat `AI_BASE_URL` as the API root including any version path, `AI_MODEL` as the provider model ID and `AI_API_KEY` as the direct bearer secret. Use Node fetch with a strict response schema, a short timeout and no automatic paid retries. For an explicitly configured model connector, use its discovered gateway and omit the key. Never mix modes.
 
-**Rationale** — The goal, memory, window choices, follow-up and stop conditions belong to the Sprite agent. With consent the model can choose among eligible next actions using a redacted summary. A deterministic policy runs the workflow without a model and takes over on error. A separate billing status blocks additional paid work on an uncertain call. No authorization or ranking evidence depends on a paid response. The contest connector remains Box. [Vite environment variables](https://vite.dev/guide/env-and-mode) prefixed with `VITE_` enter client code. Keep credentials entirely out of the web build, browser, test recordings and logs.
+**Rationale** — The goal, memory, window choices, follow-up and stop conditions belong to the Sprite agent. With consent the model can choose among eligible next actions using a redacted summary. A deterministic policy runs the workflow without a model and takes over on error. A separate billing status blocks additional paid work on an uncertain call. No authorization or ranking evidence depends on a paid response. The two required connectors remain independent of model mode. [Vite environment variables](https://vite.dev/guide/env-and-mode) prefixed with `VITE_` enter client code. Keep credentials entirely out of the web build, browser, test recordings and logs.
 
 **Alternatives considered** — A general autonomous shell or model approval would let untrusted input change authority. A mandatory provider would block local tests and require a purchase decision. A direct model call alone gives no evidence of Sprites connector use.
 
@@ -75,6 +75,18 @@ Reviewed 2026-12-26 against the [specification](spec.md) and [brief](../../IDEA.
 **Rationale** — Local media can replay without another file request. Sleep or network loss can delay removal, so a missed cleanup target must remain visible. The player cannot recall an independent recording or download.
 
 **Alternatives considered** — A download URL alone would leave replay unchecked. Waiting for a scheduled scan to enforce access would allow stale sessions. Checking both services and invalidating on a lost response prioritizes consent over offline playback.
+
+## 10. Can sound search earn its place?
+
+**Decision** — Test overlapping window retrieval using custom sparse landmarks and a coarse dense histogram in one Pinecone document index. Use [hybrid search](https://docs.pinecone.io/guides/search/hybrid-search) and server-side [reciprocal rank fusion](https://docs.pinecone.io/guides/search/reciprocal-rank-fusion). The two rankings use different scales. Fusion combines rank positions. Neither can supply the offset. Keep C's timed verification, including rival checks across the small collection. A missed winner blocks a proposal.
+
+**Reason to test** — An exact peak combination might disappear on the far microphone. The broader description may help, or may overvalue room noise. Measure each path, then publish all failures. For a tiny collection a full local scan may be cheaper. Do not claim a speed gain without evidence. The [partner video](https://youtu.be/Uo7tIQUFHnk) supplies inspiration, not an acceptance test.
+
+**Compatibility risk** — [Fly's catalog](https://fly.io/sprites/ecosystem/) documents a legacy default for the Pinecone gateway. Pin the document version header, verify schema, fused search, freshness and cleanup on a real Sprite at T025. Confirm payload limits and charges before scaling. [Probe and search contract](contracts/discovery-export.md).
+
+## 11. Why return the film to Jo?
+
+Jo already authorized the Box account. A second account or a public link adds access that this story does not need. A renders only after Jo permits that use. Alex's separate approval permits the first transfer of A's picture and sound. Jo verifies those same bytes before saving. [Fly's upload guidance](https://community.fly.io/t/box-connector-enable-file-upload-and-version-endpoints/29168) supports a small multipart upload. Verify a new file by read-back. Confirm the gateway exposes enough folder access information to enforce private destinations. If that cannot be established, block saving. Never promise to take back a delivered copy.
 
 ## Remaining evidence
 

@@ -16,7 +16,7 @@ Prefix all rows with `/api`. “Both” means the current owner's own resources 
 | Owner | Method and path | Request and outcome |
 | --- | --- | --- |
 | Both | POST /session, GET /session, DELETE /session | Sign in with local credentials, read own role and CSRF token, or invalidate the session |
-| Both | GET /consent | Return actual account scope, owner-local choices, outside processing and retention before opt-in |
+| Both | GET /consent | Disclose sound search, provider, data categories, actual scope, retention, withdrawal and operator access. Only Jo gets local input and verified private output folder aliases |
 | Both | GET /pairs/current | Own status, peer label, disclosure version, approved collection alias, scope revision and expiry or an unpaired state |
 | Both | POST /pairs, DELETE /pairs/{pair} | Accept a pre-issued single-use invitation with local collection, scope revision, consent and deadline, or withdraw. Pending until both confirm |
 | Both | GET /recordings | Only this owner's items with alias, current version, label, orientation, durationMs, status and caption availability |
@@ -25,7 +25,7 @@ Prefix all rows with `/api`. “Both” means the current owner's own resources 
 | A | GET /wishes | Current user's own wish IDs, labels, state, revision, deadline and next check. Closed entries respect history retention |
 | A | POST /wishes | Pair, version, selectedMs, startMs, endMs, confirmedQuestion and optional model consent. Start one search. Return wish ID, revision and state |
 | A | GET /wishes/{id} | Return safe state, localizable times, permitted history, next action and approved placement only when ready |
-| A | POST /wishes/{id}/save, POST /wishes/{id}/check | Confirm deadline after a miss or run the same worker manually. Return next check or operation state |
+| A | POST /wishes/{id}/save, POST /wishes/{id}/check | Save a wish by confirming the deadline after a miss, or run the same worker manually. Neither action authorizes a film. Return next check or operation state |
 | A | DELETE /wishes/{id} | Cancel, invalidate future reads and send closure to B and C |
 | A | POST /wishes/{id}/playback | Fresh permission for a named action and current grant revision under the playback rules below |
 | A | GET /wishes/{id}/media | Recheck A identity, pair, wish and version. Relay B's freshly authorized approved bytes without a persistent A copy |
@@ -37,9 +37,18 @@ Prefix all rows with `/api`. “Both” means the current owner's own resources 
 | B | DELETE /grants/{id} | Revoke immediately, invalidate links, stop pending delivery, purge B's excerpt and signal A |
 | B | GET /collection/status, POST /collection/check | Own selected collection, effective account scope, scan revision, last completed and next run, pause reason and recovery action. Manual check returns the existing or newly queued operation |
 | B | POST /collection/resume | Active collection revision and paused check ID. After operator reconnection verify account, membership, consent and saved scope. Return the resumed operation or require fresh opt-in on scope change |
+| B | GET /collection/search | Preparation counts, active scope, completeness, last visibility check and pending or overdue removal. Never return provider IDs, vectors or raw responses |
+| B | POST /grants/{id}/saves | Current release revision, excerpt or combined format, output alias and explicit render permission for combined. Resolve immutable terms, deadline and new save ID. No upload |
+| Both | GET /saves, GET /saves/{id} | Own permitted decisions, exact terms, recipient, status and deadline. Jo alone sees the folder and output receipt. Alex sees only combined requests |
+| Both | GET or HEAD /saves/{id}/preview | Current authorized stage and exact digest only. A reads the temporary local film. B can read the excerpt or a film already authorized by A |
+| Both | POST /saves/{id}/acknowledge | After actual review of the final preview, bind current actor, revision and digest. Acknowledgment itself never authorizes transfer |
+| Both | POST /saves/{id}/decision | Current revision, digest and decision. A may allow transfer for review and saving. B may authorize one upload. Either may decline its pending step. Require acknowledgment to approve |
+| Both | DELETE /saves/{id} | Cancel own pending save, stop further controlled delivery, reconcile any dispatched write and purge temporary files |
 | Both | GET /operations/{id} | Poll only the initiating principal's operation as specified below |
 
 A sees only “Waiting for a reply” during private review and “This view isn't available” after a private refusal. Never serialize B's recording, rejection reason or preview into A's response. Only after approval include the two perspective labels, measured lag, permitted timing adjustment, human confirmation, shared start on A, duration and effective expiry.
+
+Consent on both pair writes must include the current search disclosure and affirmative feature processing choice. Owner collection status distinguishes preparing, searchable, incomplete and retired. Apply the [save state machine](../data-model.md#search-and-save-transitions) and [export terms](discovery-export.md#save-a-keepsake). Use existing no-store range and action checks for save previews, with a save ID and revision in addition to the grant. Use `POST /api/saves/{id}/authorize` on each owner origin for these preview actions and renewals. Refuse obsolete decisions, pending authorization and unsupported formats. Never let an export route upgrade playback rights.
 
 ### Asynchronous operations
 
@@ -60,10 +69,18 @@ Separate named listeners and grants from both web services. Authenticate the cal
 | A → B exchange | POST /check, POST /close | Trigger a manual check or invalidate paired work. Deduplicate events by caller, revision and operation ID |
 | A → B exchange | POST /releases/{alias}/authorize | Active grant, recipient, scoped revisions, action, client play ID and sequence number. Verify with both owners and return an expiring permission or denial |
 | A → B exchange | GET or HEAD /releases/{alias} | Bind to expected A recipient, wish and grant. Revalidate B version, rights, consent and expiry. Return only the approved cut or deny. No original-file endpoint |
+| B → C compare | POST /queries/{alias}/features | Return one [bounded untimed projection](discovery-export.md#search-and-verify) to B for an active attempt only. No provider call from C |
+| B → A status | POST /events | Combined render offer with scoped save ID, revision, release binding, recipe, opaque destination revision, recipient and deadline. Also send safe closure or verification status. Exclude Box identifiers |
+| A → B exchange | POST /saves/{alias}/render | Verify Jo's render permission, save and release revisions. Provide a bounded read of the exact B cut for this purpose only. Revalidate throughout. No source endpoint |
+| A → B exchange | POST /saves/{alias}/film | Single bounded MP4 stream with revision envelope, approved digest, length and decision reference. Stage privately, verify and acknowledge or discard. Require actual A approval before first byte |
+| B → A status | GET /saves/{alias}/active | Verify exact agreement on revision, grant, destination binding, digest and deadline for a composite. Return current decision state only. Never serve A media on this listener |
+| A → B exchange | POST /saves/{alias}/close | Scoped decline or cancellation with revision and receipt. Deny locally first. Also invalidate affected saves on parent closure |
 
-On initial pairing, A submits the invitation reference to B. B records its own acceptance and reports the shared revision to A through the event listener. On each search, A sends C the query before notifying B. If B reports weak evidence, A can issue the next bounded attempt without learning candidate details. On save, A refreshes the deadline and saved flag on both peers using the same alias and a new revision. B acknowledges enrollment before A reports that follow-up is active. On a lost response retry the same operation after checking state. B checks A's live status before comparing, preparing a review and releasing a cut. C drops candidate batches after evaluation. B passes A only safe outcomes. In a ready event use the request-relative placement defined in [media timing](agent-media.md#timing-and-media). Closure invalidates the relevant scope locally first. On peer failure queue a retry, withhold media and stop new comparisons until the current scope is verified.
+On initial pairing, A submits the invitation reference to B. B records its own acceptance and reports the shared revision to A through the event listener. On each search, A sends C the query before notifying B. If B reports weak evidence, A can issue the next bounded attempt without learning candidate details. On saving a wish, A refreshes the deadline and saved flag on both peers using the same alias and a new revision. B acknowledges enrollment before A reports that follow-up is active. On a lost response retry the same operation after checking state. B checks A's live status before comparing, preparing a review and releasing a cut. C drops candidate batches after evaluation. B passes A only safe outcomes. In a ready event use the request-relative placement defined in [media timing](agent-media.md#timing-and-media). Closure invalidates the relevant scope locally first. On peer failure queue a retry, withhold media and stop new comparisons until the current scope is verified.
 
 Apply the [revision and recovery rules](../data-model.md#revision-and-recovery-protocol) to all peer writes. For each existing write direction add `GET /receipts/{eventId}` on that same listener. Authenticate the same caller and scope. Return applied revision, status and time or unknown, with no question or media. Use scoped references and the revision envelope only for applicable fields. C receives neither owner identities nor recipient fields. Restrict terminal receipts to reconciliation. No new outbound permission for C.
+
+Render reads use fresh authorization on each stream. Do not cache media in a receipt or enqueue bytes in the durable outbox. On a lost film acknowledgment check the event receipt before repeating any authorized transfer. A single save revision may bind one digest only. B checks A's current authority before accepting a film and again before dispatch. Use [Box reconciliation](discovery-export.md#upload-and-uncertain-outcomes) after an uncertain upload.
 
 ## Playback authorization
 
@@ -75,4 +92,4 @@ Apply the [revision and recovery rules](../data-model.md#revision-and-recovery-p
 
 ## Visitor session
 
-Vercel proxies only `/sample/api/*` to the fixed Heroku sample origin. The sample API supports `POST /session` for a new anonymous visitor, `POST /role` for labelled simulation, `GET /fixtures` for cleared choices and `POST /reset` to discard the current generation. Under that prefix reuse the wish, review and media operations with fixture-only storage and the same policy. Exclude real login, imports, account connections, external calls and scheduled work. Deny access across visitors even if a reference is copied. On session loss return a fresh-start action. Verify origin, cookies, cache behavior and byte ranges through Vercel and test the Heroku origin independently.
+Vercel proxies only `/sample/api/*` to the fixed Heroku sample origin. The sample API supports `POST /session` for a new anonymous visitor, `POST /role` for labelled simulation, `GET /fixtures` for cleared choices and `POST /reset` to discard the current generation. Under that prefix reuse the wish, review and media operations with fixture-only storage and the same policy. Exclude real login, imports, account connections, external calls and scheduled work. Deny access across visitors even if a reference is copied. On session loss return a fresh-start action. Verify origin, cookies, cache behavior and byte ranges through Vercel and test the Heroku origin independently. Use the same timing and approval rules with a labelled local candidate ranking. Explicitly deny all save, connector, search administration and peer endpoints in visitor mode.

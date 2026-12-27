@@ -53,3 +53,12 @@ Review 2 passed all 16 items. SC-003 now calls for median and worst timing error
 The cross-document revision adds buffered replay, concurrent decisions, folder moves and rapid replacements to the edge cases. FR-012 and SC-005 distinguish immediate denial from the 15-minute removal deadline. SC-004 specifies a fixed 100-search trial.
 
 This review concerns the specification. Product tests, measurements and deployment checks remain pending.
+
+## Sponsor revision · 2026-12-27
+
+| Coverage | Requirements | Outcomes |
+| --- | --- | --- |
+| US6 · Authorized sound retrieval, rival checks and removal | FR-021–023 | SC-002–006, SC-010, SC-012 |
+| US7 · Separate durable copy, refusal and recovery | FR-024–026 | SC-005, SC-007, SC-011–012 |
+
+Review the [discovery and export contract](../contracts/discovery-export.md) alongside the feature. The earlier 16-item review predates US6 and US7. The added scenarios distinguish retrieval from alignment, playback from saving and denial from recall. Live connector tests, permission checks, device trials, measured results and submission remain open.

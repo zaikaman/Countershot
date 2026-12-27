@@ -1,14 +1,14 @@
 # Implementation Plan: Countershot — Find another view
 
-**Branch**: `main` | **Date**: 2026-12-26 | **Spec**: [Find another view](spec.md)
+**Branch**: `main` | **Date**: 2026-12-27 | **Spec**: [Find another view](spec.md)
 
 **Input**: [Feature requirements](spec.md), [Countershot brief](../../IDEA.md) and the builder's React, Vite, Node.js, Express, Vercel, Heroku and AI configuration preferences.
 
 ## Summary
 
-Let Alex select the moment Dad laughs, find the same instant in Jo's separately owned recording and watch only the seconds Jo approves. A saved wish can succeed after sleep when Jo adds a recording to Box.
+Let Alex select the moment Dad laughs, find the same instant in Jo's separately owned recording and watch only the seconds Jo approves. A saved wish can succeed after sleep when Jo adds a recording to Box. With separate approval Jo can save an excerpt or a synchronized film in Box.
 
-Keep one TypeScript application and two deployment contexts. The private agent runs on Fly.io Sprites and uses the Box connector during discovery, satisfying the intended [Hack-mas architecture](https://fly.io/hackmas/) once demonstrated. Vercel and Heroku host the separate public exercise. The first milestone is a measurable two-camera timing and refusal test. No footage, benchmark, live service or contest eligibility is assumed.
+Keep one TypeScript application and two deployment contexts. Private discovery runs on three Fly.io Sprites with both the Box and Pinecone connectors. Vercel and Heroku host the isolated public exercise. Follow the [event brief](../../IDEA.md#2-what-we-are-trying-to-win) and [discovery and export contract](contracts/discovery-export.md). No footage, benchmark, provider compatibility, deployment or award eligibility is assumed.
 
 ## Technical Context
 
@@ -16,35 +16,37 @@ Keep one TypeScript application and two deployment contexts. The private agent r
 | --- | --- |
 | Language and runtime | TypeScript in strict mode, Node.js 24 LTS, npm lockfile. Use a supported patched 24.x release and verify the same version on Windows and Linux |
 | Primary dependencies | React 19, Vite, Express 5, FFmpeg and FFprobe 8, fft.js for spectral analysis. Use Node fetch, worker threads and built-in SQLite. Verify versions and licenses before locking |
-| Storage | SQLite and private files per Sprite. A holds wishes and its own sources, B holds imports, reviews and cuts, C holds only scoped queries. One disposable sample store per visitor on a single Heroku web dyno |
+| Storage | SQLite and private files per Sprite. A holds wishes and sources, B holds imports, mappings, cuts and save receipts, C holds scoped queries. Pinecone holds scoped B window descriptions. Box holds Jo's originals and separately authorized outputs. One disposable sample store per visitor on one Heroku web dyno |
 | Testing | Node test runner for compiled TypeScript, real SQLite and FFmpeg integration tests, HTTP contract suites, Playwright Chrome or Edge, physical phone and independent device trials |
 | Target platform | PowerShell development on Windows. Sprites 2 on Linux. Same-origin owner apps. Vercel static sample and fixed rewrite to the Heroku sample API |
 | Project type | Web application with two persistent personal agents, one comparison service and an isolated visitor mode |
-| Performance | At least 18/20 correct top matches and 0/20 false acceptances. Accepted supported cases below 100 ms absolute error. At least 95 of the fixed 100 prepared searches under three seconds. Report cold and human latency separately |
+| Performance | At least 18/20 first-pass fused window hits at 20 and 18/20 correct final proposals. Zero false acceptances of 20. Accepted supported errors below 100 ms. At least 95 of 100 fixed prepared searches under three seconds including both provider and rival checks. Report cold and human latency separately |
 | Scope | One linked pair, small opted-in collection, normal-speed H.264/AAC MP4 under 30 MiB per clip. Eight-second initial selection, seven-day default, 15-minute scheduled scans. One current review per wish |
-| Constraints | Human confirmation and exact release mandatory. No generated media, automatic identity claims, global archive access or arbitrary public uploads. Defer export, transcript search, other partners and notifications |
+| Constraints | Human confirmation, live grants, separate save permissions and verified deletion. No generated media, automatic identity claims, global archive access or arbitrary public uploads. Defer transcript search, extra partners and notifications |
 
 ### Deployment and data flow
 
 | Runtime | Responsibilities | Permitted reach |
 | --- | --- | --- |
-| A · countershot-a | Express serves Alex's Vite build, source player, persistent goal, window selection, optional AI and playback relay | C query API, B exchange for approved bytes and coordination, optional authorized model |
-| B · countershot-b | Express serves Jo's Vite build, scheduled and manual scans, isolated private preview, trim, decline and release | Box gateway, C comparison API, A status service |
+| A · countershot-a | Express serves Alex's Vite build, source player, goal, window selection, optional AI, playback relay and temporary authorized composite | C query API, B exchange for scoped reads, decisions and authorized film transfer, optional authorized model |
+| B · countershot-b | Express serves Jo's Vite build, scheduled and manual scans, scoped retrieval, preview, trim, release and verified saves | Box and Pinecone gateways, C comparison API, A status service |
 | C · countershot-c | Match relative sound landmarks, check competing lags and expire queries | Respond to scoped callers. No provider access, raw clips or owner services |
 | Vercel and Heroku | Interactive visitor exercise with the same analysis, consent and rendering code | Only cleared fixtures, disposable visitor state and a fixed sample origin. No private routes, credentials or connections |
 
-A stores a wish and sends C only bounded timed features. B receives a separate approved request description and query alias. B compares eligible versions through C and privately reviews the result. On a miss, B's next scheduled scan can resume a saved wish even if both browsers are closed. On approval, A relays the verified cut from B with a fresh permission check on every action and read. This avoids a durable second copy at A. If B cannot confirm permission, playback remains stopped or the active permission lapses within two seconds. No client can recall independently saved copies.
+A sends C bounded timed features and B a separately approved request and alias. B indexes its eligible windows through Pinecone. B requests an untimed query from C, retrieves likely windows, then verifies timing through C with a full rival check. A scheduled Box scan can revive a saved wish while browsers are closed. Only Jo can confirm a view. A relays the exact approved cut with live checks on each action and read. Loss of permission stops playback within the two-second lease. No durable second copy at A.
 
-The owner agents choose their next permitted action from evidence and durable state. Preserve `AI_MODEL`, `AI_API_KEY` and `AI_BASE_URL` for optional server-side planning on A using an OpenAI-compatible endpoint. Get opt-in before any external summary. Keep direct model keys separate from the Box gateway, which supplies its own authorization. The model cannot identify subjects, select recipients or release footage. See [agent rules](contracts/agent-media.md) and [research decisions](research.md).
+Jo separately chooses whether to keep anything. For a composite Jo permits a temporary render on A. Alex explicitly approves sending the exact film to Jo, who reviews and confirms those bytes before B writes to a separate private Box folder. An excerpt alone needs Jo's separate save decision. Verify both formats through read-back. Delivered files survive grant revocation.
+
+The owner agents choose their next permitted action from evidence and durable state. Preserve `AI_MODEL`, `AI_API_KEY` and `AI_BASE_URL` for optional server-side planning on A using an OpenAI-compatible endpoint. Get opt-in before any external summary. Keep direct model keys separate from the two connector gateways, which supply their own authorization. The model cannot identify subjects, select recipients or release footage. See [agent rules](contracts/agent-media.md) and [research decisions](research.md).
 
 ## Constitution Check
 
 ### Before research — pass
 
 - **Code quality** — Reuse one typed Node application with role-specific entry points. Justify the media tools and each external dependency against the brief. Reject invalid inputs explicitly.
-- **Testing** — Plan deterministic unit checks for timing, permission and retry limits, integration tests across owner, storage, matcher and Box boundaries, plus browser tests with cleared fixtures. Real deployment and independent recordings require separate evidence.
+- **Testing** — Plan deterministic unit checks for timing, permission and retry limits, integration tests across owner, storage, matcher, Pinecone and Box boundaries, plus browser tests with cleared fixtures. Real deployment and independent recordings require separate evidence.
 - **Maintainability** — One feature on main. Assign paths and dependencies to every stage. Separate media, human decisions and agent policy. Keep the public sample isolated.
-- **Privacy and consent** — Owners retain originals. Only timed features enter comparison. Bind an exact cut to explicit owner approval and recipient, fail closed on changes and specify cleanup. Disclose third-party access before consent. No exception requested.
+- **Privacy and consent** — C receives only scoped timed features. B may use the approved projection for retrieval. Separately bind the reviewed cut, playback grant and single-use save decisions. Disclose provider access and permanent files. Fail closed on change. No exception requested.
 
 ### After Phase 1 design — pass
 
@@ -53,7 +55,7 @@ The owner agents choose their next permitted action from evidence and durable st
 | Code quality | [Research](research.md) bounds each dependency. [HTTP errors](contracts/http.md) distinguish unavailable access, input errors, ambiguity and empty results. Smoke-test runtime compatibility before release |
 | Testing | The verification matrix below covers unit, integration, browser and deployment risks. Test only with synthetic or cleared inputs. Never count a simulated wake, local file or target as live proof |
 | Maintainability | The [data model](data-model.md) assigns a single authority per record. The [HTTP contract](contracts/http.md) and [media rules](contracts/agent-media.md) define the boundaries. Stages below name concrete paths and dependencies |
-| Privacy and consent | [Lifecycle and deletion](data-model.md#recovery-and-deletion) cover expiry, preview removal, stale approvals and original preservation. Restrict Box to B, disclose operator access and broad account scope, and isolate visitors. Verify actual deletion and each denial |
+| Privacy and consent | [Lifecycle and deletion](data-model.md#recovery-and-deletion) cover expiry, preview removal, stale approvals and original preservation. Restrict both connectors to B, disclose operator access and broad account scope, and isolate visitors. Verify actual deletion and each denial |
 
 The post-design review includes the complete task-to-file manifest, bounded live playback permissions, scoped comparison checks, controlled cleanup and measured recovery tests. Both gates assess the design. Implementation tests remain pending. No constitutional exception is needed.
 
@@ -71,6 +73,7 @@ specs/001-find-another-view/
   contracts/
     http.md
     agent-media.md
+    discovery-export.md
   quickstart.md
   tasks.md
 ```
@@ -90,17 +93,20 @@ The plan uses the following owners to avoid implementing a policy twice. The run
 | `server/media/compare.ts` | Own spectral scoring under [calibration rules](contracts/agent-media.md#calibration-and-measurement). B merges contenders across batches. Raw waveform comparison stays in `scripts/baselines.ts` outside deployed services |
 | `server/config.ts` | Validate operator settings and the [initial budgets](contracts/agent-media.md#initial-resource-limits), importing proof-compatible defaults from `server/media/limits.ts`. Only A accepts direct AI credentials |
 | `shared/contracts.ts` | Type and validate browser-safe payloads. Route modules execute the [HTTP contract](contracts/http.md). The web client handles credentials, polling and errors, while the player owns only local playback state |
+| `server/media/projection.ts`, `server/agent/retrieve.ts` | One deterministic projection on B and C. B orchestrates the Pinecone shortlist, expansion and all-version rival check. Fixture-only substitution is explicit |
+| `server/integrations/pinecone.ts`, `server/integrations/box-upload.ts` | B-only document operations and new-file upload with read-back. Use operator-selected gateways, never provider keys in the app |
+| `server/consent/saves.ts`, `server/store/saves.ts` | Separate exact approvals, dispatch state and uncertain write reconciliation. No inference from playback |
 
 ### Authoritative path manifest
 
-These 179 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
+These 196 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
 
 #### Build settings and entry points
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
 | `.dockerignore` | T002 |
-| `.env.example` | T011 |
+| `.env.example` | T011, T200 |
 | `.gitignore` | T002 |
 | `.vercelignore` | T002 |
 | `README.md` | T185, T193 |
@@ -108,10 +114,10 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `package-lock.json` | T007 |
 | `package.json` | T007, T012, T038, T063 |
 | `playwright.config.ts` | T010 |
-| `server/config.ts` | T031 |
-| `server/main.ts` | T042, T081, T104, T145, T147 |
+| `server/config.ts` | T031, T200 |
+| `server/main.ts` | T042, T081, T104, T145, T205, T212, T147 |
 | `server/sample-main.ts` | T158 |
-| `server/worker.ts` | T139 |
+| `server/worker.ts` | T139, T205, T212 |
 | `tsconfig.json` | T008 |
 | `tsconfig.server.json` | T008 |
 | `tsconfig.web.json` | T008 |
@@ -123,7 +129,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `shared/contracts.ts` | T036, T089 |
+| `shared/contracts.ts` | T036, T089, T200, T209 |
 | `shared/placement.ts` | T110 |
 | `shared/timing.ts` | T019 |
 
@@ -131,7 +137,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `server/store/cleanup.ts` | T069, T097, T139 |
+| `server/store/cleanup.ts` | T069, T097, T139, T203, T209 |
 | `server/store/database.ts` | T032 |
 | `server/store/decisions.ts` | T129 |
 | `server/store/events.ts` | T034 |
@@ -143,7 +149,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `server/store/reviews.ts` | T089 |
 | `server/store/sample.ts` | T157 |
 | `server/store/scans.ts` | T126 |
-| `server/store/schema.sql` | T032, T058, T059, T060, T089, T090, T126, T129 |
+| `server/store/schema.sql` | T032, T058, T059, T060, T089, T090, T126, T129, T203, T209 |
 | `server/store/wishes.ts` | T059 |
 
 #### Audio, video and analysis
@@ -160,8 +166,8 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `server/media/limits.ts` | T020 |
 | `server/media/probe.ts` | T021 |
 | `server/media/process.ts` | T020 |
-| `server/media/thresholds.json` | T063 |
-| `server/media/verify-cut.ts` | T092 |
+| `server/media/thresholds.json` | T063, T201 |
+| `server/media/verify-cut.ts` | T092, T210 |
 
 #### Consent and release
 
@@ -178,14 +184,14 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
 | `server/http/captions.ts` | T073 |
-| `server/http/collection.ts` | T141 |
-| `server/http/comparison.ts` | T064 |
-| `server/http/consent.ts` | T071 |
+| `server/http/collection.ts` | T141, T205 |
+| `server/http/comparison.ts` | T064, T201 |
+| `server/http/consent.ts` | T071, T200 |
 | `server/http/errors.ts` | T036 |
 | `server/http/grants.ts` | T099 |
 | `server/http/middleware.ts` | T040 |
 | `server/http/owners.ts` | T042, T074, T081, T104, T141, T145 |
-| `server/http/peers.ts` | T041, T070, T100, T128, T140 |
+| `server/http/peers.ts` | T041, T070, T100, T128, T140, T212 |
 | `server/http/recordings.ts` | T072 |
 | `server/http/reviews.ts` | T075, T098 |
 | `server/http/sample.ts` | T159, T160 |
@@ -196,18 +202,18 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `server/agent/candidates.ts` | T065 |
+| `server/agent/candidates.ts` | T065, T204 |
 | `server/agent/close.ts` | T069 |
 | `server/agent/enroll.ts` | T128 |
-| `server/agent/index.ts` | T136 |
+| `server/agent/index.ts` | T136, T203 |
 | `server/agent/model.ts` | T130, T131 |
 | `server/agent/policy.ts` | T066, T131 |
 | `server/agent/recovery.ts` | T138 |
-| `server/agent/scan.ts` | T137 |
-| `server/agent/search.ts` | T068 |
+| `server/agent/scan.ts` | T137, T204, T211 |
+| `server/agent/search.ts` | T068, T204 |
 | `server/agent/wishes.ts` | T067, T127 |
 | `server/integrations/box-download.ts` | T134 |
-| `server/integrations/box.ts` | T132, T133, T135 |
+| `server/integrations/box.ts` | T132, T133, T135, T211 |
 
 #### Owner and visitor UI
 
@@ -215,11 +221,11 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | --- | --- |
 | `web/src/BothSides.tsx` | T114 |
 | `web/src/Captions.tsx` | T073, T115 |
-| `web/src/Collection.tsx` | T143 |
+| `web/src/Collection.tsx` | T143, T205 |
 | `web/src/Evidence.tsx` | T116 |
 | `web/src/FollowUp.tsx` | T142 |
 | `web/src/Library.tsx` | T077 |
-| `web/src/Pairing.tsx` | T076, T143 |
+| `web/src/Pairing.tsx` | T076, T143, T205 |
 | `web/src/PlayerControls.tsx` | T115 |
 | `web/src/RequestMoment.tsx` | T078, T144 |
 | `web/src/ReviewActions.tsx` | T102 |
@@ -228,10 +234,10 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `web/src/Sample.tsx` | T161 |
 | `web/src/SharedViews.tsx` | T103, T114 |
 | `web/src/WishStatus.tsx` | T079, T142 |
-| `web/src/client.ts` | T046, T161 |
-| `web/src/main.tsx` | T009, T046, T080, T081, T104, T145, T162 |
+| `web/src/client.ts` | T046, T213, T161 |
+| `web/src/main.tsx` | T009, T046, T080, T081, T104, T145, T213, T162 |
 | `web/src/playback.ts` | T111, T112 |
-| `web/src/styles.css` | T046, T117 |
+| `web/src/styles.css` | T046, T117, T213 |
 | `web/src/usePlayback.ts` | T113 |
 
 #### Build, proof, fixtures and operations
@@ -242,7 +248,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `infra/preflight.ps1` | T025 |
 | `infra/sample.Dockerfile` | T163 |
 | `infra/sprites.ps1` | T047, T147, T150 |
-| `infra/verify.ps1` | T048, T148 |
+| `infra/verify.ps1` | T048, T148, T215 |
 | `scripts/baselines.ts` | T023 |
 | `scripts/benchmark.ts` | T177 |
 | `scripts/bootstrap.ts` | T038 |
@@ -260,8 +266,8 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `tests/contract/box.test.ts` | T121 |
-| `tests/contract/comparison.test.ts` | T053 |
+| `tests/contract/box.test.ts` | T121, T208 |
+| `tests/contract/comparison.test.ts` | T053, T199 |
 | `tests/contract/follow-up.test.ts` | T120 |
 | `tests/contract/grants.test.ts` | T084 |
 | `tests/contract/http.test.ts` | T029 |
@@ -288,7 +294,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `tests/browser/follow-up.spec.ts` | T125 |
+| `tests/browser/follow-up.spec.ts` | T125, T205 |
 | `tests/browser/owners.spec.ts` | T109 |
 | `tests/browser/request.spec.ts` | T057 |
 | `tests/browser/review.spec.ts` | T088 |
@@ -319,7 +325,7 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `docs/architecture.md` | T172 |
 | `docs/contracts.md` | T013 |
 | `docs/demo.md` | T188, T189 |
-| `docs/deployment.md` | T004, T025, T147, T148, T149, T167 |
+| `docs/deployment.md` | T004, T025, T147, T148, T149, T216, T167 |
 | `docs/device-checks.md` | T118, T181 |
 | `docs/evaluation.md` | T063, T171, T173, T175 |
 | `docs/event.md` | T003 |
@@ -328,11 +334,33 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 | `docs/readiness.md` | T001, T014 |
 | `docs/recording-guide.md` | T005 |
 | `docs/release.md` | T166, T175, T182, T186, T191, T196 |
-| `docs/results.md` | T006, T025, T049, T082, T105, T119, T146, T151, T152, T168, T176, T177, T178, T187, T190 |
+| `docs/results.md` | T006, T025, T049, T082, T105, T119, T146, T206, T214, T151, T152, T215, T216, T168, T176, T177, T178, T187, T190 |
 | `docs/submission.md` | T192, T193, T194, T195 |
 | `specs/001-find-another-view/contracts/agent-media.md` | T013 |
 | `specs/001-find-another-view/contracts/http.md` | T013 |
 | `specs/001-find-another-view/quickstart.md` | T184 |
+
+#### Discovery and export additions
+
+| Repository path | Owning tasks in delivery order |
+| --- | --- |
+| `server/agent/retrieve.ts` | T204 |
+| `server/consent/saves.ts` | T209 |
+| `server/http/saves.ts` | T212 |
+| `server/integrations/box-upload.ts` | T211 |
+| `server/integrations/pinecone.ts` | T202 |
+| `server/media/keepsake.ts` | T210 |
+| `server/media/projection.ts` | T201 |
+| `server/store/saves.ts` | T209 |
+| `server/store/windows.ts` | T203 |
+| `specs/001-find-another-view/contracts/discovery-export.md` | T013 |
+| `tests/browser/keepsake.spec.ts` | T213 |
+| `tests/contract/pinecone.test.ts` | T198 |
+| `tests/contract/saves.test.ts` | T207 |
+| `tests/integration/discovery.test.ts` | T199 |
+| `tests/integration/keepsake.test.ts` | T208 |
+| `tests/unit/projection.test.ts` | T197 |
+| `web/src/Keepsake.tsx` | T213 |
 
 **Structure decision** — A single root build compiles shared contracts and role-specific server entry points. The Vite build imports browser-safe types only. Each listener mounts an explicit route set. Restrict static serving to web assets. Use separate storage roots outside version control. The sample image contains only the fixture entry point, its required modules and cleared media.
 
@@ -340,19 +368,22 @@ These 179 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Stage and dependency | Proposed work and exit evidence | Coverage |
 | --- | --- | --- |
-| 1. Prove alignment first | Set ignore rules and runtime scripts. Build `scripts/proof.ts`, `server/media/probe.ts` and `scripts/baselines.ts`. At T025 run the early live grant and Box preflight documented in the [quickstart](quickstart.md). Verify both offset signs, zero, partial overlap, silence, repeated speech and exclusive ends in `tests/unit/timing.test.ts`. Three real pairs within 100 ms and three negatives refused before expanding | FR-003–005, SC-001 |
+| 1. Prove alignment first | Set ignore rules and runtime scripts. Build `scripts/proof.ts`, `server/media/probe.ts` and `scripts/baselines.ts`. At T025 run the early service, Box and Pinecone preflight documented in the [quickstart](quickstart.md). Verify both offset signs, zero, partial overlap, silence, repeated speech and exclusive ends in `tests/unit/timing.test.ts`. Three real pairs within 100 ms and three negatives refused before expanding | FR-003–005, SC-001 |
 | 2. Establish ownership after the timing proof | Add `server/http/session.ts`, `server/agent/wishes.ts`, `server/agent/policy.ts`, `server/http/peers.ts`, `server/store/schema.sql`, `server/media/features.ts` and `infra/sprites.ps1`. Test separate sign-ins, opt-ins, no raw media at C and denial of owner routes in `tests/contract/roles.test.ts`. Use T025 receipts to check the deployment plan and rerun after provisioning | FR-001–006, SC-005 |
 | 3. Deliver the immediate story after role separation | Implement `web/src/RequestMoment.tsx`, `web/src/ReviewCut.tsx`, `server/media/cut.ts`, `server/consent/grants.ts` and `web/src/BothSides.tsx`. Verify final bytes, dismissal, decline, stale revision, expiry, revocation and cleanup in `tests/integration/release.test.ts`. Exercise seek, stall, focus, captions and rotation in `tests/browser/owners.spec.ts` | FR-007–015, SC-005, SC-007–008 |
-| 4. Add scheduled follow-up once the immediate flow works | Connect `server/integrations/box.ts`, `server/worker.ts`, `server/store/jobs.ts` and `server/agent/model.ts`. Exercise model refusal, bounded retries and import errors in policy and contract tests. `tests/integration/resume.test.ts` interrupts a scan. `infra/verify.ps1` records a real scheduled wake, one review and no duplicates | FR-016–018, SC-006 |
-| 5. Reproduce after core checks | Deploy `web/src/Sample.tsx` and `server/http/sample.ts` through `vercel.json` and `infra/sample.Dockerfile`. Verify isolation in `tests/browser/sample.spec.ts`. Run `scripts/evaluate.ts` against held-out trials, compare baselines and publish cleared methodology in `README.md` and `docs/results.md` only with permission | FR-019–020, SC-002–004, SC-008–009 |
+| 4. Local follow-up | Through T146 integrate the Box scanner and job recovery with explicit gateway doubles. Verify interrupted downloads, deduplication and model failure before hosted work | FR-016–018, SC-006 |
+| 5. Retrieval before live deployment | T197–T206 integrate `server/agent/retrieve.ts` with the scoped connector, preparation, rival checks and retirement. Test filters, omitted winners and late writes | FR-021–023, SC-005, SC-010 |
+| 6. Saving before live deployment | T207–T214 implement `server/http/saves.ts` and `web/src/Keepsake.tsx`. Inspect both output formats, refusals, destination changes and lost acknowledgments | FR-024–026, SC-005, SC-011 |
+| 7. Private proof | T147–T152 then T215–T216 deploy the verified private build. Record an actual scheduled Box arrival, Pinecone selection and veto checks, real access denials and verified Box receipt on the same wish | FR-016–018, FR-021–026, SC-006, SC-012 |
+| 8. Reproduce and freeze | Exercise the isolated sample and blocked save routes, compare live rankings and both baselines on blinded data, then verify guide, device checks and the final build before authorized publication | FR-019–020, SC-002–004, SC-008–012 |
 
 Follow the [quickstart](quickstart.md) for the local proof and live evidence. If timing fails twice or cleared footage is unavailable, report the failure before changing product scope. If a connector is blocked, keep work pending and report the actual blockage. Use the [task list](tasks.md) after the read-only consistency check.
 
 ## Release reconciliation
 
-1. Before the first application deployment, create a reproducible release-input manifest from application code, lockfile, runtime build settings, schema, threshold version, deployment configuration templates and cleared fixture digests. Record the Git revision and an input digest. Omit secrets, machine paths, score labels and mutable evidence. A documentation-only commit can refer to the same executable input digest. A deployment target must never infer success from a local checkout alone.
+1. Before the first application deployment, create a reproducible release-input manifest from application code, lockfile, runtime build settings, schema, projection version, fusion and expansion settings, threshold version, deployment configuration templates and cleared fixture digests. Record the Git revision and an input digest. Omit secrets, machine paths, score labels and mutable evidence. A documentation-only commit can refer to the same executable input digest. A deployment target must never infer success from a local checkout alone.
 2. T147 and T167 embed the then-current input ID in each target and register separate per-target build digests. Record expected schemas, visible configuration fingerprints, access policies, automation definitions and fixture checksums privately. Read the actual values from A, B, C, the Vercel build descriptor and Heroku readiness endpoint using operator credentials where necessary. Publish only a nonsecret build ID. Detect absent, cached, mixed and incompatible releases. T148 tests this with fake descriptors.
-3. After the visitor build lands, rebuild the earlier private targets from the same final inputs. At T175 freeze one candidate and run `infra/verify.ps1 -Release` before revealing held-out answers. Require a match on every target and its corresponding expected inputs. Rerun the live allow and deny probes, one scheduled discovery, cleanup, two-owner approval and refusal, two-visitor isolation, media boundary and device checks on the final deployed candidate. Attach dated evidence to its identity. At T191 repeat comparison against the public URLs before signing off. T193 repeats after publication.
+3. After the visitor build lands, rebuild the earlier private targets from the same final inputs. At T175 freeze one candidate and run `infra/verify.ps1 -Release` before revealing held-out answers. Require a match on every target and its corresponding expected inputs. Rerun the live allow and deny probes, one scheduled discovery, live search and retirement, both approved Box formats, cleanup, two-owner approval and refusal, two-visitor isolation, media boundary and device checks on the final deployed candidate. Attach dated evidence to its identity. At T191 repeat comparison against the public URLs before signing off. T193 repeats after publication.
 4. If comparison fails, block sign-off, identify the changed target, redeploy only the verified compatible candidate and rerun affected evidence. On a failed rollout, close reads and roll back code only if the current schema, consent revisions and revocation records remain safe. Never restore an older grant from a backup. Otherwise keep reads disabled and repair forward. A changed evaluation path or tuning setting after unblinding requires a new evaluation set and a new freeze. Preserve all prior failures.
 
 The five-target comparison, receipts and rollback verification are implementation gates. No live operation or measured outcome is claimed in this plan.
