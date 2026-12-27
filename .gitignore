@@ -1,3 +1,84 @@
+# Local agent and IDE metadata
 .agents
 .specify
 AGENTS.md
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Secrets and environment files (keep .env.example)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+credentials*.json
+secrets/
+
+# Local databases, journals, private storage and media derivatives
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+data/
+private/
+uploads/
+renders/
+tmp/
+temp/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Private manifests, proofs and raw or unapproved media
+manifests/
+proof.json
+tuning.json
+held-out.json
+*.private.json
+fixtures/private/
+fixtures/raw/
+fixtures/tuning/
+fixtures/held-out/
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.pcm
+*.webm
+!fixtures/cleared/*.mp4
+!fixtures/cleared/*.webm
+
+# Test and browser artifacts
+playwright-report/
+test-results/
+blob-report/
+.taste-skill/
+
+# Private deployment and operator receipts
+infra/local/
+infra/*.local.ps1
+infra/*.local.json
+receipts/
+*.tfstate*
+*.tfvars
+.vercel/

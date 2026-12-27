@@ -1,0 +1,104 @@
+# Reconciled Contract Inventory
+
+Last reconciled: **2026-12-27 UTC** (`T013`).
+
+Normative sources:
+- [HTTP contracts](../specs/001-find-another-view/contracts/http.md)
+- [Agent, media and timing contract](../specs/001-find-another-view/contracts/agent-media.md)
+- [Discovery and Box export contract](../specs/001-find-another-view/contracts/discovery-export.md)
+- [Data model](../specs/001-find-another-view/data-model.md)
+
+No handler exists yet; `shared/contracts.ts` (`T036`, `T089`, `T200`, `T209`) will encode these exact runtime validators and generate route-coverage assertions against this inventory.
+
+## Deviations reconciled in T013
+
+1. **`POST /api/saves/{id}/authorize` added to the owner table** in `contracts/http.md` (previously mentioned only in prose) with locked request `{action, grantAlias, grantRevision, saveRevision, playId, sequence}` and response `{playId, sequence, saveRevision, grantRevision, validForMs, expiresAt}`.
+2. **Role-specific save decision enum locked**: `POST /api/saves/{id}/decision` accepts `'allow_transfer' | 'decline'` on A and `'authorize_upload' | 'decline'` on B; `POST /api/saves/{id}/acknowledge` accepts `{saveRevision, digest}` and returns `{saveId, saveRevision, digest, acknowledgedAt, state}`.
+3. **Explicit pair, review acknowledgment and collection resume fields locked**: `POST /api/pairs` requires `searchDisclosureVersion` and `featureProcessingConsent: true`; `POST /api/reviews/{id}/acknowledge` accepts `{reviewRevision, previewDigest}` and returns `{reviewId, reviewRevision, previewDigest, previewedAt}`; `POST /api/collection/resume` accepts `{collectionRevision, pausedCheckId}`.
+4. **`GET /receipts/{eventId}` added explicitly to the Internal Services table** for all four directed listeners (`A→B`, `A→C`, `B→A`, `B→C`), returning `{eventId, appliedRevision, status, appliedAt}` or `unknown`.
+5. **Health and readiness endpoints added**: `GET /health` and `GET /ready` on A, B, C, and `GET /sample/api/health` on the sample service return uncached nonsecret `{status, role, buildId}` for release reconciliation (`plan.md`, `T042`, `T148`, `T158`, `T165`).
+6. **`DELETE /queries/{alias}` status and `POST /saves/{alias}/render` media stream locked**: `DELETE` returns `204`; `POST /saves/{alias}/render` carries `{saveRevision, grantAlias, grantRevision, pairRevision, wishRevision, renderGrantId}` in JSON and returns bounded `video/mp4` with `Cache-Control: private, no-store`.
+7. **Wire timing and projection payloads locked**: `PUT /queries/{alias}` uses `{lengthMs, instantMs, extractorVersion, expiry, landmarks}` (omitting `S` and `durationA`); `POST /compare` uses `{batchIndex, batchTotal, candidates}` returning per-batch evidence to B only; ready events carry `{startRelMs, durationMs, shiftMs, label, confirmedAt, adjustmentMs, expiry}`; `POST /queries/{alias}/features` returns `{sparse: {indices, values}, dense, featureVersion, projectionVersion}` (Pinecone gateway wire fields remain subject to the `T025` live probe).
+8. **Visitor allowlist locked**: `/sample/api` explicitly lists every permitted fixture route and excludes login, uploads, caption edits, pairs, consent writes, collections, saves, connectors, peer endpoints and scheduling.
+
+## Common error, header and polling rules
+
+- **Error envelope**: `{code, message, action, retryAt?}`. Never include paths, provider payloads, private reasons or media bytes.
+- **Status codes**: `200` read/complete, `201` created, `202` async accepted (`Location: /api/operations/{operationId}` + `{operationId, resourceId, revision, state, retryAfterMs}`), `204` deleted, `206` valid single byte range, `400` invalid shape/unknown field, `401` unauthenticated, `403` forbidden, `404` inaccessible/hidden, `409` conflict/stale/changed idempotency body, `410` known closed request, `413` oversized, `416` invalid range (post-auth only), `422` unusable media or interval, `429` throttled, `503` incomplete dependency check.
+- **Headers**: `Cache-Control: private, no-store` on all session, review, save, media and readiness responses; `Idempotency-Key` required on retriable writes; `ETag` on versioned reads/writes; `If-Match` required on edits and decisions; CSRF token + exact origin on authenticated browser writes; `X-Pinecone-Api-Version: 2026-10` on B's Pinecone gateway calls.
+- **Operation polling**: Start at `250 ms`, back off to `2000 ms`, stop on terminal/paused/closed/logout/unmount. Never replay a write to check progress.
+
+## Wire coordinate contract
+
+- Request origin `S` and `durationA` remain solely on A.
+- A sends `L = E - S`, `q = selectedA - S`, and landmarks `x = timeA - S` (`0 <= x < L`).
+- C computes `shiftMs: k = y - x`.
+- B intersects `[k, k+L)` with `[0, durationB)` and inward trim/encoder bounds to `[u, v)`, requires `u <= k + q < v`, and sends `{startRelMs: u - k, durationMs: v - u, shiftMs: k}` only after approval.
+- A validates `0 <= startRelMs <= q < startRelMs + durationMs <= L` and restores `startA = S + startRelMs`, `d = k - S`.
+- Regression oracle: `S = 5000`, `E = 13000`, `L = 8000`, `selectedA = 8200` (`q = 3200`), `laughB = 13600` (`d = +5400`, `k = 10400`), `[u, v) = [11400, 17400)` → `startRelMs = 1000`, `durationMs = 6000` → `startA = 6000`, `endA = 12000`, `excerptTime = 2200`.
+
+## Endpoint, caller and test matrix
+
+### Private owner web APIs (prefix `/api`, same-origin)
+
+| Surface | Method & path | Caller | Owning task | Primary tests |
+| --- | --- | --- | --- | --- |
+| Both | `POST /session`, `GET /session`, `DELETE /session` | Owner UI (`web/src/client.ts`) | `T039` | `tests/contract/roles.test.ts`, `tests/browser/session.spec.ts` |
+| Both | `GET /consent` | Owner UI (`web/src/Pairing.tsx`) | `T071` | `tests/contract/pairs.test.ts` |
+| Both | `GET /pairs/current`, `POST /pairs`, `DELETE /pairs/{pair}` | Owner UI (`web/src/Pairing.tsx`) | `T070`, `T071` | `tests/contract/pairs.test.ts`, `tests/browser/request.spec.ts` |
+| Both | `GET /recordings`, `POST /recordings`, `GET /recordings/{id}/media` (`GET`/`HEAD` + range) | Owner UI (`web/src/Library.tsx`) | `T072` | `tests/contract/recordings.test.ts`, `tests/integration/probe.test.ts` |
+| Both | `GET /recordings/{id}/captions`, `PUT /recordings/{id}/captions` | Owner UI (`web/src/Captions.tsx`) | `T073` | `tests/contract/recordings.test.ts`, `tests/browser/owners.spec.ts` |
+| Both | `GET /operations/{id}` | Owner UI (`web/src/client.ts`) | `T042` | `tests/contract/wishes.test.ts`, `tests/browser/session.spec.ts` |
+| A | `GET /wishes`, `POST /wishes`, `GET /wishes/{id}`, `DELETE /wishes/{id}` | Alex UI (`web/src/RequestMoment.tsx`, `WishStatus.tsx`) | `T074` | `tests/contract/wishes.test.ts`, `tests/browser/request.spec.ts` |
+| A | `POST /wishes/{id}/save`, `POST /wishes/{id}/check` | Alex UI (`web/src/FollowUp.tsx`) | `T140` | `tests/contract/follow-up.test.ts`, `tests/browser/follow-up.spec.ts` |
+| A | `POST /wishes/{id}/playback` | Alex player (`web/src/usePlayback.ts`) | `T110` | `tests/contract/placement.test.ts`, `tests/unit/playback.test.ts`, `tests/browser/owners.spec.ts` |
+| A | `GET /wishes/{id}/media` (`GET`/`HEAD` + range) | Alex player (`web/src/BothSides.tsx`) | `T110` | `tests/contract/grants.test.ts`, `tests/integration/release.test.ts`, `tests/browser/owners.spec.ts` |
+| B | `GET /reviews`, `GET /reviews/{id}` | Jo UI (`web/src/ReviewInbox.tsx`) | `T075` | `tests/contract/reviews.test.ts`, `tests/browser/review.spec.ts` |
+| B | `POST /reviews/{id}/preview`, `GET /reviews/{id}/media` (`GET`/`HEAD` + range) | Jo UI (`web/src/ReviewCut.tsx`) | `T098` | `tests/contract/reviews.test.ts`, `tests/integration/cut.test.ts`, `tests/browser/review.spec.ts` |
+| B | `POST /reviews/{id}/acknowledge`, `POST /reviews/{id}/decision` | Jo UI (`web/src/ReviewActions.tsx`) | `T098` | `tests/contract/reviews.test.ts`, `tests/integration/release.test.ts`, `tests/browser/review.spec.ts` |
+| B | `GET /grants`, `DELETE /grants/{id}` | Jo UI (`web/src/SharedViews.tsx`) | `T099` | `tests/contract/grants.test.ts`, `tests/integration/cleanup.test.ts` |
+| B | `GET /collection/status`, `POST /collection/check`, `POST /collection/resume` | Jo UI (`web/src/Collection.tsx`) | `T141` | `tests/contract/box.test.ts`, `tests/integration/resume.test.ts`, `tests/browser/follow-up.spec.ts` |
+| B | `GET /collection/search` | Jo UI (`web/src/Collection.tsx`) | `T205` | `tests/contract/pinecone.test.ts`, `tests/integration/discovery.test.ts`, `tests/browser/follow-up.spec.ts` |
+| B | `POST /grants/{id}/saves` | Jo UI (`web/src/Keepsake.tsx`) | `T212` | `tests/contract/saves.test.ts`, `tests/integration/keepsake.test.ts`, `tests/browser/keepsake.spec.ts` |
+| Both | `GET /saves`, `GET /saves/{id}`, `GET`/`HEAD /saves/{id}/preview` | Owner UI (`web/src/Keepsake.tsx`) | `T212` | `tests/contract/saves.test.ts`, `tests/integration/keepsake.test.ts`, `tests/browser/keepsake.spec.ts` |
+| Both | `POST /saves/{id}/authorize` | Owner UI (`web/src/Keepsake.tsx`) | `T212` | `tests/contract/saves.test.ts`, `tests/browser/keepsake.spec.ts` |
+| Both | `POST /saves/{id}/acknowledge`, `POST /saves/{id}/decision`, `DELETE /saves/{id}` | Owner UI (`web/src/Keepsake.tsx`) | `T212` | `tests/contract/saves.test.ts`, `tests/integration/keepsake.test.ts`, `tests/browser/keepsake.spec.ts` |
+
+### Health & readiness (A, B, C, Sample)
+
+| Listener | Method & path | Caller | Owning task | Primary tests |
+| --- | --- | --- | --- | --- |
+| A, B, C | `GET /health`, `GET /ready` | Platform & `infra/verify.ps1` | `T042`, `T148` | `tests/contract/roles.test.ts`, `tests/infra/release.Tests.ps1` |
+| Sample | `GET /sample/api/health` | Platform & `infra/verify.ps1` | `T158` | `tests/integration/sample-deploy.test.ts`, `tests/infra/release.Tests.ps1` |
+
+### Internal peer listeners (separate named Fly services + per-direction secret)
+
+| Direction | Method & path | Caller | Owning task | Primary tests |
+| --- | --- | --- | --- | --- |
+| A → B exchange | `POST /pair`, `POST /requests`, `POST /check`, `POST /close` | A (`server/agent/wishes.ts`, `close.ts`) | `T070`, `T140` | `tests/contract/comparison.test.ts`, `tests/contract/pairs.test.ts`, `tests/integration/search.test.ts`, `tests/integration/closure.test.ts` |
+| A → B exchange | `POST /releases/{alias}/authorize`, `GET`/`HEAD /releases/{alias}` | A (`server/http/wishes.ts`) | `T100` | `tests/contract/grants.test.ts`, `tests/integration/release.test.ts` |
+| A → B exchange | `POST /saves/{alias}/render`, `POST /saves/{alias}/film`, `POST /saves/{alias}/close` | A (`server/consent/saves.ts`, `http/saves.ts`) | `T212` | `tests/contract/saves.test.ts`, `tests/integration/keepsake.test.ts` |
+| A → C query | `PUT /queries/{alias}`, `DELETE /queries/{alias}` | A (`server/agent/wishes.ts`, `close.ts`) | `T064` | `tests/contract/comparison.test.ts`, `tests/integration/search.test.ts` |
+| B → A status | `POST /events`, `GET /active/{alias}` | B (`server/agent/search.ts`, `scan.ts`, `consent/grants.ts`, `saves.ts`) | `T070`, `T100`, `T140`, `T212` | `tests/contract/comparison.test.ts`, `tests/contract/follow-up.test.ts`, `tests/contract/saves.test.ts` |
+| B → A status | `GET /saves/{alias}/active` | B (`server/consent/saves.ts`, `integrations/box-upload.ts`) | `T212` | `tests/contract/saves.test.ts`, `tests/integration/keepsake.test.ts` |
+| B → C compare | `POST /compare`, `DELETE /queries/{alias}` | B (`server/agent/search.ts`, `close.ts`) | `T064` | `tests/contract/comparison.test.ts`, `tests/integration/search.test.ts` |
+| B → C compare | `POST /queries/{alias}/features` | B (`server/agent/retrieve.ts`) | `T201` | `tests/contract/comparison.test.ts`, `tests/integration/discovery.test.ts` |
+| All 4 directions | `GET /receipts/{eventId}` | Originating peer outbox reconciler (`server/store/events.ts`) | `T041` | `tests/contract/roles.test.ts`, `tests/contract/comparison.test.ts`, `tests/integration/store.test.ts` |
+
+### Public visitor sample API (prefix `/sample/api`, Vercel rewrite → Heroku)
+
+| Method & path | Caller | Owning task | Primary tests |
+| --- | --- | --- | --- |
+| `POST /session`, `POST /role`, `GET /fixtures`, `POST /reset` | Sample UI (`web/src/Sample.tsx`) | `T159` | `tests/contract/sample.test.ts`, `tests/integration/sample-isolation.test.ts`, `tests/browser/sample.spec.ts` |
+| `GET /recordings/{id}/captions`, `GET /recordings/{id}/media` | Sample UI (`web/src/Sample.tsx`) | `T160` | `tests/contract/sample.test.ts`, `tests/integration/sample-deploy.test.ts` |
+| `POST /wishes`, `GET /wishes/{id}`, `DELETE /wishes/{id}`, `POST /wishes/{id}/playback`, `GET /wishes/{id}/media` | Sample UI (`web/src/Sample.tsx`) | `T160` | `tests/contract/sample.test.ts`, `tests/browser/sample.spec.ts` |
+| `GET /reviews`, `GET /reviews/{id}`, `POST /reviews/{id}/preview`, `GET /reviews/{id}/media`, `POST /reviews/{id}/acknowledge`, `POST /reviews/{id}/decision` | Sample UI (`web/src/Sample.tsx`) | `T160` | `tests/contract/sample.test.ts`, `tests/browser/sample.spec.ts` |
+| `GET /grants`, `DELETE /grants/{id}`, `GET /operations/{id}` | Sample UI (`web/src/Sample.tsx`) | `T160` | `tests/contract/sample.test.ts`, `tests/integration/sample-isolation.test.ts` |
+
+Explicitly denied in visitor mode: real login (`/api/session`), `POST /recordings`, `PUT /recordings/{id}/captions`, `/pairs`, `/consent`, `/collection/*`, `/saves/*`, `/grants/{id}/saves`, connectors, schedulers and all peer routes.
+
+## Pending external verification
+
+- Pinecone gateway wire schema for `X-Pinecone-Api-Version: 2026-10` document upsert, hybrid fused query, fetch and delete (`T025`).
+- Box gateway folder pagination, parent privacy metadata, versioned download redirect handling and `upload/files/content` multipart response schema (`T025`).
+- Optional AI planner (`AI_BASE_URL` + `/chat/completions`) response schema verification (`T122`, `T130`–`T131`).
