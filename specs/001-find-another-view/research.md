@@ -1,0 +1,81 @@
+# Countershot research decisions
+
+Reviewed 2026-12-26 against the [specification](spec.md) and [brief](../../IDEA.md). This record separates documented capabilities from checks that still require a deployment or recordings.
+
+## 1. What has to run on Fly?
+
+**Decision** — Run Alex's persistent requester agent (A), Jo's contributor agent (B) and a comparison service (C) on three Sprites 2. Use the Box connector from B during an actual discovery. Serve each private React build from its owner's Express service. Preserve Vercel and Heroku for the isolated public walkthrough.
+
+**Rationale** — The [Hack-mas rules](https://fly.io/hackmas/) require an agent on Sprites and a real connector. They leave the UI host, framework and model open. Box is listed as a prize partner. No separate Box judging task was confirmed in the brief checked today. Recheck daily and before submission. [Fly's pricing](https://fly.io/pricing?view=full) lists three Sprites on Free. Confirm spare capacity and spending limits before provisioning. Both owners are application users, so a single operator can stage the demonstration.
+
+**Alternatives considered** — Running the whole agent on Heroku and calling an ordinary provider API fails the runtime requirements. A single shared archive weakens the ownership demonstration. Two Sprites with B comparing locally would change the privacy claims and need a design review.
+
+## 2. Which services can communicate?
+
+**Decision** — Use [named internal services](https://docs.fly.io/sprites/sprites-2/internal-network). Give A access to B's narrow exchange and C's query service. Give B access to A's wish-status service and C's comparison service. C initiates no connections. Serve the reviewed cut on demand through A, with B authorizing each read. Leave the owner UIs private for the operator demonstration with separate app sessions. Limit any later public exposure to authenticated web services.
+
+**Rationale** — A connection can wake a sleeping destination. [Per-service URLs](https://docs.fly.io/sprites/concepts/services) allow separate listeners. Grants restrict a whole service, so object checks still belong in Express. Streaming the approved cut avoids an extra durable copy at A and lets B stop future reads immediately. It adds a dependency on B being reachable. Disclose operator access and sleep latency.
+
+**Alternatives considered** — The brief's push inbox would need a separate live revocation check and cleanup at A. A single shared endpoint for owner and peer operations would expose too much. Never fork a private Sprite into a public sample.
+
+## 3. How does a late recording resume a wish?
+
+**Decision** — B uses [connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) and the selected Box gateway with no caller-supplied provider credential. Restrict access to B by label. Use a dedicated cleared account, read only the opted-in folder, follow [Box folder markers](https://developer.box.com/reference/get-folders-id-items) and fetch a [specific file version](https://developer.box.com/reference/get-files-id-content). Verify gateway handling of download redirects with a cleared file. Never forward a signed URL to a browser or accept an arbitrary redirect destination.
+
+**Rationale** — [Fly's Box entry](https://fly.io/sprites/ecosystem/) describes broad read/write scope even for reads and a 64 MiB response limit. App-level folder selection does not narrow that provider grant. A 30 MiB exclusive input limit fits comfortably. A [Sprites 2 exec automation](https://docs.fly.io/sprites/sprites-2/automations) runs B's scan every 15 minutes UTC. Missed triggers and interrupted downloads require durable item records, reconciliation and retry limits. Record the scheduled time and completion separately.
+
+**Version coverage** — Use the current files in the opted-in folder. [Box version history](https://developer.box.com/reference/get-files-id-versions) depends on premium account support. Superseded versions cannot satisfy the current-version release rule. Reconcile every observed version, recheck eligibility before comparing even a cached entry and expose incomplete checks. Do not promise capture of versions replaced wholly between observations.
+
+**Alternatives considered** — In-process timers stop during sleep. A manual refresh cannot prove a scheduled discovery. A direct Box key would defeat the connector demonstration. If Box is unavailable, preserve the wish, report a blocked deployment test and revisit the brief's alternative with the builder before changing scope.
+
+## 4. Can one JavaScript stack do this?
+
+**Decision** — Use TypeScript, React, Vite, Express 5 and the Node 24 LTS line. Lock dependencies at implementation. Serve only the built web directory via [Express static middleware](https://expressjs.com/en/starter/static-files/). Keep one [SQLite](https://nodejs.org/download/release/v24.11.1/docs/api/sqlite.html) database per role on local persistent storage. Use short transactions, a busy timeout and [worker threads](https://nodejs.org/docs/latest-v24.x/api/worker_threads.html) for intensive matching.
+
+**Rationale** — The local Node 24.11.1 in-memory smoke check returned SQLite 3.50.4 with an experimental warning. The synchronous interface suits small records if transactions never wait for network, model or video processing. Verify the pinned runtime on Linux and Windows. Use the [Express security guidance](https://expressjs.com/en/security/) for transport, session cookies and untrusted input.
+
+**Alternatives considered** — The brief's Python service would add another runtime and duplicate contracts. A managed database and queue add operational cost at one pair. Reconsider SQLite if lock contention or unsupported runtime behavior appears during restart tests.
+
+## 5. Where do the AI settings belong?
+
+**Decision** — Support an OpenAI-compatible chat endpoint as a server-only adapter on A. Treat `AI_BASE_URL` as the API root including any version path, `AI_MODEL` as the provider model ID and `AI_API_KEY` as the direct bearer secret. Use Node fetch with a strict response schema, a short timeout and no automatic paid retries. For an explicitly configured model connector, use its discovered gateway and omit the key. Never mix modes.
+
+**Rationale** — The goal, memory, window choices, follow-up and stop conditions belong to the Sprite agent. With consent the model can choose among eligible next actions using a redacted summary. A deterministic policy runs the workflow without a model and takes over on error. A separate billing status blocks additional paid work on an uncertain call. No authorization or ranking evidence depends on a paid response. The contest connector remains Box. [Vite environment variables](https://vite.dev/guide/env-and-mode) prefixed with `VITE_` enter client code. Keep credentials entirely out of the web build, browser, test recordings and logs.
+
+**Alternatives considered** — A general autonomous shell or model approval would let untrusted input change authority. A mandatory provider would block local tests and require a purchase decision. A direct model call alone gives no evidence of Sprites connector use.
+
+## 6. Can the two phones agree on an instant?
+
+**Decision** — On cleared local fixtures, compare normalized short sound envelopes as a baseline. For the deployed path, produce timed spectral landmarks locally with [fft.js](https://github.com/indutny/fft.js). Use offset agreement across multiple non-silent regions, compare runners-up and require coverage of the chosen instant. Calibrate thresholds only on tuning takes, freeze them before evaluation and abstain on ties.
+
+**Rationale** — Dates and repeated words cannot distinguish simultaneous recordings reliably. Only a real two-device trial can establish feasibility. Keep test answers outside the search inputs. Verify both signs and partial overlap before promising timing accuracy.
+
+**Alternatives considered** — Uploading both soundtracks for comparison violates the scope. A single loud clap is useful for measurement but weak evidence on its own. Face recognition and synthetic views are excluded.
+
+## 7. What exactly gets played?
+
+**Decision** — Use FFprobe timing and orientation, [FFmpeg trim and atrim](https://ffmpeg.org/ffmpeg-filters.html#trim), explicit stream selection and [metadata and chapter exclusions](https://ffmpeg.org/ffmpeg.html#Advanced-options). Re-encode and verify the final bytes before review. Use a shared origin for both tracks. A controls playback with one soundtrack, captions and B muted. Observe [presented frame timing](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) with a current-time fallback.
+
+**Rationale** — A seek bar cannot enforce release limits. Offsets can have either sign and mobile video may be rotated or variable-rate. Check decoded frames and audio around both boundaries. Use [Playwright with a branded browser](https://playwright.dev/docs/browsers#media-codecs) for codec coverage and a physical phone for playback behavior.
+
+**Alternatives considered** — Stream copying at keyframes risks leaking surrounding content. Independent audio produces echo. If synchronization fails, stop and explain the failure. A combined preview from approved inputs is a possible later improvement.
+
+## 8. How can visitors try it safely?
+
+**Decision** — Use a [Vercel Vite build](https://vercel.com/docs/frameworks/frontend/vite) with a fixed [external rewrite](https://vercel.com/docs/routing/rewrites) for sample requests only, to a single [Heroku web container](https://devcenter.heroku.com/articles/container-registry-and-runtime) running the fixture-only Express role and FFmpeg. Disable response caching for all session and media paths. Use cleared samples only. Validate cookies, range responses, isolation and reset through the deployed URL.
+
+**Rationale** — This preserves the familiar deployment workflow and keeps judges away from private services. [Heroku's ephemeral disk](https://devcenter.heroku.com/articles/dyno-isolation) suits explicitly disposable sample sessions. On restart offer a fresh session with an explanation. Confirm hosting availability and cost before deployment.
+
+**Alternatives considered** — A fourth Sprite consumes additional capacity. A static video cannot exercise consent. Running the sample locally is useful during development but does not verify the public link.
+
+## 9. Which guarantees require a live check?
+
+**Decision** — Recheck authorization before every controlled playback action, including buffered replay. Enforce access loss at the authority immediately, expire the player's short permission locally and separately measure removal of controlled copies within 15 minutes. Use one removal service and one retry policy. See [lifecycle](data-model.md) and [playback checks](contracts/http.md#playback-authorization).
+
+**Rationale** — Local media can replay without another file request. Sleep or network loss can delay removal, so a missed cleanup target must remain visible. The player cannot recall an independent recording or download.
+
+**Alternatives considered** — A download URL alone would leave replay unchecked. Waiting for a scheduled scan to enforce access would allow stale sessions. Checking both services and invalidating on a lost response prioritizes consent over offline playback.
+
+## Remaining evidence
+
+The architecture decisions are complete. Provider compatibility, available accounts, partner terms, real input permissions, service denials, cross-device timing, hosting costs and scheduled execution remain verification items. No private account was inspected and no application result is claimed.

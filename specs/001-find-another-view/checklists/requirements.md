@@ -50,4 +50,6 @@ Review 2 passed all 16 items. SC-003 now calls for median and worst timing error
 | Waiting, retries and late discovery | FR-016–018 | SC-005–006 |
 | Isolated sample and reproducibility | FR-019–020 | SC-008–009 |
 
+The cross-document revision adds buffered replay, concurrent decisions, folder moves and rapid replacements to the edge cases. FR-012 and SC-005 distinguish immediate denial from the 15-minute removal deadline. SC-004 specifies a fixed 100-search trial.
+
 This review concerns the specification. Product tests, measurements and deployment checks remain pending.
