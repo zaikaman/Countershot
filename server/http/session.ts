@@ -25,6 +25,8 @@ export interface SessionServiceOptions {
   db: DatabaseSync;
   role: 'a' | 'b';
   allowedOrigin: string;
+  cookieName?: string;
+  tokenPrefix?: string;
   clock?: () => number;
 }
 
@@ -70,7 +72,7 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function verifyPassword(
+export function verifyPassword(
   password: string,
   storedHashHex: string,
   storedSaltHex: string,
@@ -81,6 +83,7 @@ function verifyPassword(
     N: params.N,
     r: params.r,
     p: params.p,
+    maxmem: 192 * 1024 * 1024,
   });
   const expected = Buffer.from(storedHashHex, 'hex');
   if (derived.length !== expected.length) return false;
@@ -89,7 +92,7 @@ function verifyPassword(
 
 export function createSessionHandlers(options: SessionServiceOptions) {
   const clock = options.clock ?? (() => Date.now());
-  const cookieName = cookieNameForRole(options.role);
+  const cookieName = options.cookieName ?? cookieNameForRole(options.role);
   const isSecure = options.allowedOrigin.startsWith('https://');
   const loginFailures = new Map<string, { count: number; resetAtMs: number }>();
 
@@ -164,6 +167,8 @@ export function createSessionHandlers(options: SessionServiceOptions) {
     // heartbeat must not count as activity on the owner's sign-in session.
     const background =
       (req.method === 'GET' && req.headers['x-countershot-poll'] === '1') ||
+      // At the workspace boundary the playback request is still unparsed.
+      (req.method === 'POST' && /^\/api\/wishes\/[^/]+\/playback\/?$/i.test(req.path)) ||
       (req.method === 'POST' &&
         ['/wishes/:id/playback', '/saves/:id/authorize'].includes(req.route?.path) &&
         req.body?.action === 'renew');
@@ -287,52 +292,69 @@ export function createSessionHandlers(options: SessionServiceOptions) {
 
       loginFailures.delete(bucketKey);
 
-      // Rotate any existing session token.
-      const prevCookies = parseCookies(req.headers.cookie);
-      const prevRaw = prevCookies[cookieName];
-      if (prevRaw) {
-        options.db
-          .prepare('UPDATE sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE token_hash = ?')
-          .run(new Date(nowMs).toISOString(), hashToken(prevRaw));
-      }
-
-      const newToken = crypto.randomBytes(32).toString('base64url');
-      const tokenHash = hashToken(newToken);
-      const csrfToken = crypto.randomBytes(24).toString('base64url');
-      const issuedAt = new Date(nowMs).toISOString();
-      const idleExpiresAt = new Date(nowMs + IDLE_TIMEOUT_MS).toISOString();
-      const absoluteExpiresAt = new Date(nowMs + ABSOLUTE_TIMEOUT_MS).toISOString();
-
-      options.db
-        .prepare(
-          `INSERT INTO sessions (token_hash, owner_id, origin, csrf_token, issued_at, last_seen_at, idle_expires_at, absolute_expires_at, credential_version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          tokenHash,
-          owner.id,
-          options.allowedOrigin,
-          csrfToken,
-          issuedAt,
-          issuedAt,
-          idleExpiresAt,
-          absoluteExpiresAt,
-          owner.credential_version,
-        );
-
-      res.setHeader('Set-Cookie', formatSetCookie(newToken, ABSOLUTE_TIMEOUT_MS / 1000));
-      const info: SessionInfo = {
-        role: owner.role,
-        username: owner.username,
-        displayLabel: owner.display_label,
-        csrfToken,
-        idleExpiresAt,
-        absoluteExpiresAt,
-      };
-      res.status(200).json(info);
+      res.status(200).json(issueSession(req, res, owner).info);
     } catch (err) {
       next(err);
     }
+  }
+
+  // The workspace router has already authenticated the account before switching friends.
+  function issueSession(
+    req: Request,
+    res: Response,
+    owner: {
+      id: string;
+      role: 'a' | 'b';
+      username: string;
+      display_label: string;
+      credential_version: number;
+    },
+    until = Infinity,
+  ) {
+    const nowMs = clock();
+    // Rotate any existing session token.
+    const prevCookies = parseCookies(req.headers.cookie);
+    const prevRaw = prevCookies[cookieName];
+    if (prevRaw) {
+      options.db
+        .prepare('UPDATE sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE token_hash = ?')
+        .run(new Date(nowMs).toISOString(), hashToken(prevRaw));
+    }
+
+    const newToken = (options.tokenPrefix ?? '') + crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashToken(newToken);
+    const csrfToken = crypto.randomBytes(24).toString('base64url');
+    const issuedAt = new Date(nowMs).toISOString();
+    const idleExpiresAt = new Date(Math.min(until, nowMs + IDLE_TIMEOUT_MS)).toISOString();
+    const absoluteExpiresAt = new Date(Math.min(until, nowMs + ABSOLUTE_TIMEOUT_MS)).toISOString();
+
+    options.db
+      .prepare(
+        `INSERT INTO sessions (token_hash, owner_id, origin, csrf_token, issued_at, last_seen_at, idle_expires_at, absolute_expires_at, credential_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        tokenHash,
+        owner.id,
+        options.allowedOrigin,
+        csrfToken,
+        issuedAt,
+        issuedAt,
+        idleExpiresAt,
+        absoluteExpiresAt,
+        owner.credential_version,
+      );
+
+    res.setHeader('Set-Cookie', formatSetCookie(newToken, ABSOLUTE_TIMEOUT_MS / 1000));
+    const info: SessionInfo = {
+      role: owner.role,
+      username: owner.username,
+      displayLabel: owner.display_label,
+      csrfToken,
+      idleExpiresAt,
+      absoluteExpiresAt,
+    };
+    return { info, tokenHash };
   }
 
   function getSessionHandler(req: Request, res: Response): void {
@@ -361,6 +383,7 @@ export function createSessionHandlers(options: SessionServiceOptions) {
     requireSession,
     requireCsrf,
     loginHandler,
+    issueSession,
     getSessionHandler,
     logoutHandler,
   };

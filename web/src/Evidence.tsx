@@ -1,12 +1,26 @@
+import { usePeople } from './workspace';
 import { useRef } from 'react';
 import type { ApprovedView } from '@shared/contracts';
 
-export function Evidence({ view, pause, chosenMs }: { view: ApprovedView; pause: () => void; chosenMs: number }) {
+export function Evidence({
+  view,
+  pause,
+  chosenMs,
+}: {
+  view: ApprovedView;
+  pause: () => void;
+  chosenMs: number;
+}) {
+  const { a, b } = usePeople();
   const opener = useRef<HTMLButtonElement>(null);
   const details = useRef<HTMLDialogElement>(null);
   const { sourceLagMs: lag, startA, endA, durationMs, adjustmentMs } = view;
   const marker = (
-    <span className="cs-marker-diamond" aria-hidden="true" style={{ left: (chosenMs / durationMs) * 100 + '%' }} />
+    <span
+      className="cs-marker-diamond"
+      aria-hidden="true"
+      style={{ left: (chosenMs / durationMs) * 100 + '%' }}
+    />
   );
   return (
     <div>
@@ -27,14 +41,19 @@ export function Evidence({ view, pause, chosenMs }: { view: ApprovedView; pause:
         aria-label="How we found this"
         onClose={() => opener.current?.focus()}
       >
-        <h2 className="cs-subheading">How we found this</h2>
+        <div className="cs-section-head">
+          <h2 className="cs-subheading">How we found this</h2>
+          <button className="cs-button cs-button--secondary" onClick={() => details.current?.close()}>
+            Close
+          </button>
+        </div>
         <p>
-          Jo confirmed the view after watching the cut and approved playback for Alex on{' '}
+          {b} confirmed the view after watching the cut and approved playback for {a} on{' '}
           {new Date(view.confirmedAt).toLocaleString()}.
         </p>
         <p>
-          We compared sound patterns in the two recordings and checked their timing against other possible matches.
-          Sound alone can’t tell us who was there.
+          We compared sound patterns in the two recordings and checked their timing against other possible
+          matches. Sound alone can’t tell us who was there.
         </p>
         <p>
           {lag === 0
@@ -43,15 +62,23 @@ export function Evidence({ view, pause, chosenMs }: { view: ApprovedView; pause:
               Math.abs(lag) / 1000 +
               ' seconds ' +
               (lag > 0 ? 'later' : 'earlier') +
-              ' on Jo’s recording clock.'}
+              ' on ' +
+              b +
+              '’s recording clock.'}
         </p>
         <div className="cs-portions cs-tabular">
           <p>Chosen moment · {chosenMs / 1000} s</p>
           <div>
-            <strong>Alex · {view.sourceLabel}</strong> {startA / 1000}–{endA / 1000} s{marker}
+            <strong>
+              {a} · {view.sourceLabel}
+            </strong>{' '}
+            {startA / 1000}–{endA / 1000} s{marker}
           </div>
           <div>
-            <strong>Jo · {view.label}</strong> {(startA + lag) / 1000}–{(endA + lag) / 1000} s{marker}
+            <strong>
+              {b} · {view.label}
+            </strong>{' '}
+            {(startA + lag) / 1000}–{(endA + lag) / 1000} s{marker}
           </div>
           <p>Shared time 0–{durationMs / 1000} s</p>
         </div>
@@ -61,9 +88,6 @@ export function Evidence({ view, pause, chosenMs }: { view: ApprovedView; pause:
             : 'No timing adjustment after approval.'}
         </p>
         <p className="cs-muted">Playback ends {new Date(view.expiry).toLocaleString()}.</p>
-        <button className="cs-button cs-button--secondary" onClick={() => details.current?.close()}>
-          Close
-        </button>
       </dialog>
     </div>
   );

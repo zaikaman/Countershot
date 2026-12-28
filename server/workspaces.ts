@@ -1,0 +1,534 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
+import express, { type Request, type Response } from 'express';
+import { assertSafeBootstrapRoot, renewInvitations, type BootstrapMaterial } from '../scripts/bootstrap.js';
+import { createSessionHandlers } from './http/session.js';
+import { ApiError, assertExactKeys } from './http/errors.js';
+import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.js';
+import { personalLibrary } from './personal-library.js';
+import { bindSession, mutualScope } from './reciprocal.js';
+import { allowBothWays, getCurrentPair, DEFAULT_PAIR_LIFETIME_MS } from './store/pairs.js';
+import { atomic } from './store/database.js';
+import {
+  accountDirectory,
+  passwordService,
+  digest,
+  unauth,
+  invalidInvite,
+  type Seat,
+} from './workspace-accounts.js';
+import { workspacePool } from './workspace-pool.js';
+import type { LocalCluster } from './local-cluster.js';
+
+function checkPassword(password: unknown): asserts password is string {
+  if (typeof password !== 'string' || password.trim().length < 15 || password.length > 256)
+    throw new ApiError('bad_request', 'Use 15 to 256 characters.', 'Try a few words together.');
+}
+function checkName(name: unknown): string {
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 40 || /[\p{C}]/u.test(name))
+    throw new ApiError('bad_request', 'Enter your name.', 'Use up to 40 characters.');
+  return name.trim();
+}
+
+// Single-host installation. Each pair gets fresh owner databases, comparison store,
+// media directories and service credentials. No access to operator-provisioned stores.
+export function createWorkspaces(
+  root: string,
+  origin: string,
+  access?: string | { publicRegistration: true },
+) {
+  const address = new URL(origin);
+  if (
+    address.origin !== origin ||
+    !(address.protocol === 'https:' || (address.hostname === '127.0.0.1' && address.protocol === 'http:'))
+  )
+    throw Error('Use a single HTTPS origin or the local loopback address.');
+  const hosted = address.protocol === 'https:';
+  const setupHash = typeof access === 'string' ? access : undefined;
+  if (
+    (hosted || setupHash !== undefined) &&
+    (typeof access !== 'object' || !access.publicRegistration) &&
+    !/^[0-9a-f]{64}$/.test(setupHash ?? '')
+  )
+    throw Error('Set COUNTERSHOT_SETUP_SHA256 before starting a hosted workspace.');
+  root = assertSafeBootstrapRoot(root);
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+
+  const { db, account, seat, spaces, sender, join, credential, save } = accountDirectory(root);
+  const passwords = passwordService();
+  const cookieName = hosted ? '__Host-cs_workspace' : 'cs_workspace_' + address.port;
+  const pool = workspacePool(root, origin, cookieName);
+  const library = personalLibrary(root, db, async (key) => {
+    try {
+      const handle = await pool.acquire(key);
+      try {
+        await handle.cluster.maintain(false);
+      } finally {
+        handle.release();
+      }
+    } catch {
+      console.error('Recording cleanup will retry on the next pass.');
+    }
+  });
+  const reverseExists = (id: string) =>
+    fs.existsSync(path.join(root, id, 'reverse', 'private', 'bootstrap.json'));
+  const claimed = () => !!db.prepare("SELECT 1 FROM accounts WHERE role='a' LIMIT 1").get();
+  const limits = new Map<string, number>();
+  let closing = false;
+  let pending: Promise<void> | undefined;
+  async function maintain() {
+    db.prepare('DELETE FROM access_tokens WHERE expiry<=?').run(Date.now());
+    const scan = Math.floor(Date.now() / 300000) % 3 === 0;
+    for (const pair of db.prepare("SELECT workspace FROM members WHERE role='b'").all()) {
+      if (closing) return;
+      try {
+        const handle = await pool.acquire(String(pair.workspace));
+        try {
+          library.sync(String(pair.workspace), handle.cluster);
+          await handle.cluster.maintain(scan);
+          if (reverseExists(String(pair.workspace))) {
+            const other = await pool.acquire(path.join(String(pair.workspace), 'reverse'));
+            try {
+              const enabled = library.sync(String(pair.workspace), handle.cluster, other.cluster);
+              await other.cluster.maintain(enabled && scan);
+            } finally {
+              other.release();
+            }
+          }
+        } finally {
+          handle.release();
+        }
+      } catch {
+        console.error('Workspace maintenance interrupted. Will retry on the next pass.');
+      }
+    }
+  }
+  const tick = () => {
+    pending ??= maintain().finally(() => {
+      pending = undefined;
+    });
+  };
+  tick();
+  const timer = setInterval(tick, 300000);
+  const reset = setInterval(() => limits.clear(), 60000);
+  timer.unref();
+  reset.unref();
+  function limit(key: string, count: number) {
+    const value = (limits.get(key) ?? 0) + 1;
+    if (value > count || limits.size > 10000)
+      throw new ApiError('rate_limited', 'Too many attempts.', 'Try again in one minute.');
+    limits.set(key, value);
+  }
+  function room() {
+    const disk = fs.statfsSync(root);
+    if (disk.bavail * disk.bsize < 512 * 1024 * 1024)
+      throw new ApiError('service_unavailable', 'Storage is almost full.', 'Try again later.');
+  }
+  function clientIp(req: Request) {
+    return (
+      (hosted && process.env.FLY_APP_NAME && req.get('fly-client-ip')) || req.socket.remoteAddress || 'local'
+    );
+  }
+  function token(req: Request) {
+    const raw = req.headers.cookie
+      ?.split(';')
+      .map((x) => x.trim())
+      .find((v) => v.startsWith(cookieName + '='))
+      ?.slice(cookieName.length + 1);
+    return digest(raw ?? '');
+  }
+  const app = express();
+  app.enable('case sensitive routing');
+  app.enable('strict routing');
+  app.disable('x-powered-by');
+  app.use(noStoreHeaders);
+  app.use((req, res, next) => {
+    if (hosted) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    }
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    if (
+      req.headers.host !== address.host ||
+      (!['HEAD', 'GET'].includes(req.method) && req.headers.origin !== origin)
+    )
+      throw new ApiError('forbidden', 'Open Countershot at its own address.', origin);
+    next();
+  });
+  app.get('/health', (_req, res) => {
+    db.prepare('SELECT 1 FROM accounts LIMIT 1').get();
+    res.json({
+      status: 'ok',
+      registration: true,
+      privateSetup: !!setupHash,
+      setupOpen: !!setupHash && !claimed(),
+    });
+  });
+
+  const sessionFor = (cluster: LocalCluster, a: Seat) =>
+    createSessionHandlers({
+      db: cluster.stores[a.role].db,
+      allowedOrigin: origin,
+      role: a.role,
+      cookieName,
+      tokenPrefix: a.workspace + '.' + a.role + '.',
+    });
+  function enter(req: Request, res: Response, cluster: LocalCluster, a: Seat, expires?: number) {
+    const store = cluster.stores[a.role].db;
+    const owner = store
+      .prepare(
+        'UPDATE owners SET username=?, display_label=? WHERE role=? RETURNING id,role,username,display_label,credential_version',
+      )
+      .get(a.username, a.name, a.role) as {
+      id: string;
+      role: 'a' | 'b';
+      username: string;
+      display_label: string;
+      credential_version: number;
+    };
+    const { info, tokenHash } = sessionFor(cluster, a).issueSession(req, res, owner, expires);
+    atomic(db, () => {
+      db.prepare('DELETE FROM access_tokens WHERE token=?').run(token(req));
+      db.prepare('INSERT INTO access_tokens VALUES(?,?,?,?)').run(
+        tokenHash,
+        a.username,
+        a.workspace,
+        Date.parse(info.absoluteExpiresAt),
+      );
+      db.prepare('INSERT OR REPLACE INTO last_open VALUES(?,?)').run(a.username, a.workspace);
+    });
+    res.json(info);
+  }
+  app.post(
+    ['/api/session', '/api/register', '/api/recover'],
+    strictJsonBody({ maxBytes: 4096 }),
+    async (req, res) => {
+      const register = req.path === '/api/register',
+        recover = req.path === '/api/recover';
+      const ip = clientIp(req);
+      limit('auth:' + ip, 30);
+      const body = assertExactKeys(req.body, [
+        'username',
+        'password',
+        ...(register ? ['name', 'invite', 'setup'] : recover ? ['key'] : []),
+      ]);
+      const user = typeof body.username === 'string' ? body.username.toLowerCase().trim() : '';
+      const password = body.password;
+      const invite = typeof body.invite === 'string' ? body.invite : '';
+      if (register) {
+        limit('register:' + ip, 8);
+        room();
+        const name = checkName(body.name);
+        checkPassword(password);
+        if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(user))
+          throw new ApiError(
+            'bad_request',
+            'Choose a username of 3–32 characters.',
+            'Use letters, numbers, dots, underscores or hyphens.',
+          );
+        function validate() {
+          if (
+            setupHash &&
+            !invite &&
+            (claimed() || typeof body.setup !== 'string' || digest(body.setup.trim()) !== setupHash)
+          )
+            throw new ApiError(
+              'forbidden',
+              'Owner setup code invalid or already used.',
+              'Use your invitation link or sign in.',
+            );
+          if (invite) sender(invite, user);
+          if (account(user))
+            throw new ApiError('conflict', 'That username is taken.', 'Try a different one or sign in.');
+        }
+        validate();
+        const value = await passwords.hash(password);
+        const id = invite ? sender(invite, user).workspace : randomUUID();
+        const cluster = await pool.open(id, res);
+        atomic(db, () => {
+          validate();
+          db.prepare('INSERT INTO accounts(username,name,workspace,role) VALUES(?,?,?,?)').run(
+            user,
+            name,
+            id,
+            invite ? 'b' : 'a',
+          );
+          if (invite) {
+            if (join(user, invite) !== id) throw invalidInvite();
+          } else db.prepare("INSERT INTO members(workspace,role,username) VALUES(?,'a',?)").run(id, user);
+          save(user, value);
+        });
+        return enter(req, res, cluster, seat(user, id)!);
+      }
+      const last = db.prepare('SELECT workspace FROM last_open WHERE username=?').get(user);
+      const a = last ? seat(user, String(last.workspace)) : account(user);
+      const value = credential(user);
+      if (recover) {
+        checkPassword(password);
+        const valid = () =>
+          typeof body.key === 'string' && account(user)?.recovery === digest(body.key.trim());
+        const invalid = () =>
+          new ApiError('bad_request', 'Check your username and recovery code.', 'Each code works once.');
+        if (!a || !valid()) throw invalid();
+        const updated = await passwords.hash(password);
+        const cluster = await pool.open(a.workspace, res);
+        if (!valid()) throw invalid();
+        atomic(db, () => save(user, updated));
+        return enter(req, res, cluster, a);
+      }
+      limit('login:' + ip + ':' + user, 8);
+      if (!(await passwords.matches(password, value)) || !a)
+        throw new ApiError(
+          'unauthorized',
+          'Invalid username or password.',
+          'Check your credentials and try again.',
+        );
+      const cluster = await pool.open(a.workspace, res);
+      if (credential(user)?.hash !== value?.hash) throw unauth();
+      return enter(req, res, cluster, a);
+    },
+  );
+  const uploads = new Set<string>();
+  app.use(async (req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next();
+    const current = token(req);
+    const lookup = () =>
+      db
+        .prepare('SELECT username, workspace FROM access_tokens WHERE token=? AND expiry>?')
+        .get(current, Date.now()) as { username: string; workspace: string } | undefined;
+    const identity = lookup();
+    if (!identity) throw unauth();
+    const { username: user, workspace: id } = identity;
+    const a = seat(user, id);
+    if (!a) throw unauth();
+    const cluster = await pool.open(id, res);
+    if (!lookup()) throw unauth();
+    const session = sessionFor(cluster, a);
+    const store = cluster.stores[a.role].db;
+    if (req.path !== '/api/account') {
+      if (req.method === 'POST') {
+        limit('write:' + user, 240);
+        if (req.path.toLowerCase().replace(/\/$/, '') === '/api/recordings') {
+          if (req.get('x-recording-id'))
+            throw new ApiError(
+              'bad_request',
+              'Replace recordings from your library.',
+              'Delete the original before adding a new file.',
+            );
+          limit('upload:' + user, 12);
+          room();
+          if (uploads.has(user) || uploads.size >= 4)
+            throw new ApiError('rate_limited', 'Another upload is running.', 'Try again shortly.');
+          library.checkSize(user, Number(req.get('content-length') ?? 0));
+          uploads.add(user);
+          res.once('close', () => uploads.delete(user));
+        }
+      }
+      if (/^\/api\/recordings(?:\/|$)/i.test(req.path)) {
+        if (req.method === 'PUT' || req.method === 'DELETE') limit('write:' + user, 240);
+        return session.requireSession(req, res, (error) => {
+          if (error) return next(error);
+          if (['HEAD', 'GET'].includes(req.method)) return next();
+          session.requireCsrf(req, res, next);
+        });
+      }
+      if (req.path === '/api/session' && req.method === 'DELETE')
+        res.once('finish', () => {
+          if (res.statusCode === 204) db.prepare('DELETE FROM access_tokens WHERE token=?').run(current);
+        });
+      // Only these routes have a direction. Never accept a role or another
+      // workspace from the client to choose who can review or watch a clip.
+      const reverseId = path.join(id, 'reverse');
+      const reversed = a.role === 'b' ? /^\/api\/wishes(?:\/|$)/i : /^\/api\/(reviews|grants)(?:\/|$)/i;
+      if (reversed.test(req.path)) {
+        const reverse = mutualScope(cluster) ? await pool.open(reverseId, res) : null;
+        if (!lookup()) throw unauth();
+        return session.requireSession(req, res, (error) => {
+          if (error) return next(error);
+          if (!reverse || !library.sync(id, cluster, reverse)) {
+            if (req.method === 'GET' && /^\/api\/(wishes|reviews|grants)$/.test(req.path))
+              return res.json({ items: [] });
+            return next(
+              new ApiError(
+                'forbidden',
+                'Requests both ways need permission.',
+                'Open Partners to review your connection.',
+              ),
+            );
+          }
+          const role = a.role === 'a' ? 'b' : 'a';
+          bindSession(reverse.stores[role].db, req.countershotSession!);
+          return reverse.apps[role](req, res, next);
+        });
+      }
+      if (req.method === 'DELETE' && /^\/api\/pairs\//i.test(req.path) && reverseExists(id)) {
+        const reverse = await pool.open(reverseId, res);
+        if (!lookup()) throw unauth();
+        res.once('finish', () => {
+          if (res.statusCode !== 204) return;
+          try {
+            library.sync(id, cluster, reverse);
+          } catch {
+            console.error('Reciprocal cleanup will retry on the next pass.');
+          }
+        });
+      }
+      if (/^\/api\/(wishes|reviews|grants|collection|saves)(?:\/|$)/i.test(req.path))
+        library.sync(id, cluster);
+      return cluster.apps[a.role](req, res, next);
+    }
+    const profile = () => {
+      const list = spaces(user);
+      const me = account(user)!;
+      return {
+        partner: list.find((m) => m.id === id)?.partner ?? null,
+        welcomed: !!me.welcomed,
+        hasRecovery: !!me.recovery,
+        current: id,
+        spaces: list,
+        multiple: !setupHash,
+      };
+    };
+    const change = async () => {
+      if (!lookup()) throw unauth();
+      limit('account:' + user, 40);
+      const body = assertExactKeys(req.body, [
+        'action',
+        'name',
+        'current',
+        'password',
+        'space',
+        'invite',
+        'pairAlias',
+      ]);
+      const action = body.action;
+      if (action === 'welcome') db.prepare('UPDATE accounts SET welcomed=1 WHERE username=?').run(user);
+      else if (!setupHash && action === 'preview') {
+        const from = sender(body.invite, user);
+        return res.json({ name: from.name, username: from.username });
+      } else if (!setupHash && (action === 'switch' || action === 'new' || action === 'join')) {
+        const creating = action === 'new';
+        const joining = action === 'join';
+        if (creating) {
+          room();
+          limit('new:' + user, 5);
+        }
+        const target = creating
+          ? randomUUID()
+          : joining
+            ? sender(body.invite, user).workspace
+            : String(body.space);
+        if (!creating && !joining && !seat(user, target))
+          throw new ApiError('not_found', 'Friend unavailable.', 'Refresh the page.');
+        function checkNew() {
+          if (creating && spaces(user).some((s) => !s.partner && !s.pending))
+            throw new ApiError(
+              'conflict',
+              'You have an unused invitation space.',
+              'Select it to invite a friend.',
+            );
+        }
+        checkNew();
+        const dest = await pool.open(target, res);
+        if (!lookup()) throw unauth();
+        atomic(db, () => {
+          checkNew();
+          if (creating)
+            db.prepare("INSERT INTO members(workspace,role,username) VALUES(?,'a',?)").run(target, user);
+          if (joining && join(user, body.invite) !== target) throw invalidInvite();
+        });
+        const active = req.countershotSession!;
+        store
+          .prepare('UPDATE sessions SET revoked_at=? WHERE token_hash=?')
+          .run(new Date().toISOString(), current);
+        return enter(req, res, dest, seat(user, target)!, Date.parse(active.absoluteExpiresAt));
+      } else if (action === 'invite' && a.role === 'a' && !profile().partner) {
+        const invite = randomBytes(24).toString('base64url');
+        db.prepare("UPDATE members SET invite=?,expires=? WHERE username=? AND workspace=? AND role='a'").run(
+          digest(invite),
+          Date.now() + DEFAULT_PAIR_LIFETIME_MS,
+          user,
+          id,
+        );
+        return res.json({ invite });
+      } else if (action === 'cancel' && a.role === 'a') {
+        db.prepare('UPDATE members SET invite=NULL,expires=NULL WHERE username=? AND workspace=?').run(
+          user,
+          id,
+        );
+      } else if (action === 'mutual') {
+        const pair = getCurrentPair(store, Date.now());
+        if (!pair?.featureProcessingConsent || pair.status !== 'active' || pair.pairAlias !== body.pairAlias)
+          throw new ApiError('conflict', 'Your connection has changed.', 'Refresh the partner page.');
+        allowBothWays(store, pair.pairAlias);
+      } else if (action === 'consent' && profile().partner) {
+        if (
+          !store
+            .prepare('SELECT 1 FROM invitations WHERE consumed_at IS NULL AND expires_at>?')
+            .get(new Date().toISOString())
+        ) {
+          try {
+            renewInvitations(cluster.dataRoot);
+          } catch {
+            throw new ApiError('conflict', 'Your connection has changed.', 'Refresh the partner page.');
+          }
+        }
+        const material = JSON.parse(
+          fs.readFileSync(path.join(cluster.dataRoot, 'private', 'bootstrap.json'), 'utf8'),
+        ) as BootstrapMaterial;
+        return res.json({ invitation: material.invitations[a.role] });
+      } else if (action === 'rename') {
+        const name = checkName(body.name);
+        store.prepare('UPDATE owners SET display_label=? WHERE role=?').run(name, a.role);
+        db.prepare('UPDATE accounts SET name=? WHERE username=?').run(name, user);
+      } else if (action === 'password' || action === 'recovery') {
+        limit('sensitive:' + user, 8);
+        if (!(await passwords.matches(body.current, credential(user))) || !lookup())
+          throw new ApiError('bad_request', 'Incorrect current password.', 'Try again.');
+        if (action === 'recovery') {
+          const key = randomBytes(24).toString('base64url');
+          db.prepare('UPDATE accounts SET recovery=? WHERE username=?').run(digest(key), user);
+          return res.json({ key });
+        }
+        checkPassword(body.password);
+        const updated = await passwords.hash(body.password);
+        if (!lookup()) throw unauth();
+        atomic(db, () => save(user, updated));
+      } else throw new ApiError('bad_request', 'This action is unavailable.', 'Refresh your account.');
+      return res.json(profile());
+    };
+    session.requireSession(req, res, (error) => {
+      if (error) return next(error);
+      if (req.method === 'GET') return res.json(profile());
+      if (req.method !== 'POST')
+        return next(new ApiError('bad_request', 'Unsupported request.', 'Reload the page.'));
+      session.requireCsrf(req, res, (err) => {
+        if (err) return next(err);
+        strictJsonBody({ maxBytes: 4096 })(req, res, (failure) => {
+          if (failure) return next(failure);
+          void change().catch(next);
+        });
+      });
+    });
+  });
+  app.use('/api', library.router);
+  app.use(express.static(path.resolve('dist/web'), { dotfiles: 'deny' }));
+  app.get(/^\/(?!api\/|assets\/)[^.]*$/, (_req, res) => res.sendFile(path.resolve('dist/web/index.html')));
+  app.use(errorHandler);
+  return {
+    app,
+    async stop() {
+      closing = true;
+      clearInterval(timer);
+      clearInterval(reset);
+      await pending;
+      await pool.stop();
+      db.close();
+    },
+  };
+}

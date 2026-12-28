@@ -1,19 +1,24 @@
+import { usePeople } from './workspace';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CountershotClient } from './client';
+import type { ApiClient } from './client';
 
 import { ReviewCut, type Item as PrivateReviewItem } from './ReviewCut';
+import { Icon } from './Identity';
 
 interface ReviewInboxProps {
   active: boolean;
-  client: CountershotClient;
+  onCount?: (count: number) => void;
+  client: ApiClient;
   onAnnounce: (msg: string) => void;
 }
 
-export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
+export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInboxProps) {
+  const { a } = usePeople();
   const [items, setItems] = useState<PrivateReviewItem[]>([]);
   const [selected, setSelected] = useState<PrivateReviewItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => onCount?.(active ? items.length : 0), [items, active, onCount]);
   const busy = useRef(false);
   const [locked, setLocked] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
@@ -25,7 +30,8 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
   const inspecting = useRef<number | null>(null);
   const load = useCallback(
     async (background = false) => {
-      if (!active || busy.current || (background && (inspecting.current !== null || loading.current !== null))) return;
+      if (!active || busy.current || (background && (inspecting.current !== null || loading.current !== null)))
+        return;
       const id = ++serial.current;
       loading.current = id;
       try {
@@ -67,7 +73,10 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
       setMessage('');
       setSelected(res.data);
       onAnnounce('Private review opened.');
-      window.requestAnimationFrame(() => back.current?.focus());
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === button || document.activeElement === document.body)
+          back.current?.focus();
+      });
     } catch {
       if (id === serial.current) void load();
     } finally {
@@ -76,11 +85,28 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
   }
 
   return (
-    <section className="cs-panel cs-panel--wide" aria-labelledby="review-heading">
+    <section className="cs-panel cs-panel--wide cs-inbox" aria-labelledby="review-heading">
       <div className="cs-section-head">
-        <h2 id="review-heading" className="cs-subheading">
+        <h2 id="review-heading" className={selected ? 'cs-sr-only' : 'cs-subheading'}>
           Private review queue
         </h2>
+        {selected && (
+          <>
+            <button
+              type="button"
+              className="cs-button cs-button--secondary cs-button--compact"
+              ref={back}
+              disabled={locked}
+              onClick={() => {
+                setSelected(null);
+                requestAnimationFrame(() => opener.current?.focus());
+              }}
+            >
+              <Icon name="back" /> Back to queue
+            </button>
+            <h3 className="cs-inspecting">{selected.perspectiveLabel}</h3>
+          </>
+        )}
         <button
           type="button"
           className="cs-button cs-button--secondary cs-button--compact"
@@ -88,7 +114,7 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
           ref={refresh}
           onClick={() => void load()}
         >
-          Refresh reviews
+          <Icon name="reset" /> Refresh reviews
         </button>
       </div>
 
@@ -106,26 +132,26 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
       {items.length === 0 ? (
         <p className="cs-muted">No pending proposals to inspect.</p>
       ) : (
-        <ul className="cs-wish-list">
+        <ul className="cs-wish-list" hidden={!!selected}>
           {items.map((item) => (
             <li key={item.reviewId} className="cs-wish-item">
               <div className="cs-wish-head">
-                <span className="cs-wish-state">Private proposal for {item.recipientLabel}</span>
+                <span className="cs-wish-state">Private proposal for {a}</span>
                 <span className="cs-muted cs-tabular">
                   {(item.proposedStartMs / 1000).toFixed(1)}–{(item.proposedEndMs / 1000).toFixed(1)} s
                 </span>
               </div>
+              <p className="cs-subheading">{item.question || 'Did you catch this moment?'}</p>
               <p className="cs-hint">
-                {item.question || 'Matched moment proposal'} · Source: {item.perspectiveLabel}
+                {item.perspectiveLabel} · Only you can see this recording. Nothing has been shared.
               </p>
-              <p className="cs-muted">Only you can inspect this recording. Nothing has been shared.</p>
               <button
                 type="button"
-                className="cs-button cs-button--secondary cs-button--compact"
+                className="cs-button cs-button--primary"
                 disabled={locked}
                 onClick={(event) => void inspect(item, event.currentTarget)}
               >
-                Inspect privately
+                <Icon name="lock" /> Inspect privately
               </button>
             </li>
           ))}
@@ -134,21 +160,6 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
 
       {selected && selected.recordingId ? (
         <div className="cs-preview-box">
-          <div className="cs-stage-header">
-            <h3 className="cs-subheading">Inspecting {selected.perspectiveLabel}</h3>
-            <button
-              type="button"
-              className="cs-button cs-button--secondary cs-button--compact"
-              ref={back}
-              disabled={locked}
-              onClick={() => {
-                setSelected(null);
-                opener.current?.focus();
-              }}
-            >
-              Back to queue
-            </button>
-          </div>
           <ReviewCut
             key={selected.reviewId + ':' + selected.revision + ':' + selected.previewState}
             item={selected}
@@ -166,7 +177,9 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
               setMessage(text);
               onAnnounce(text);
               setSelected(null);
-              window.requestAnimationFrame(() => refresh.current?.focus());
+              window.requestAnimationFrame(() => {
+                if (document.activeElement === document.body) refresh.current?.focus();
+              });
               window.setTimeout(() => void load(), 0);
             }}
           />

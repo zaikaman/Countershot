@@ -9,7 +9,9 @@
     "npm": ">=11.0.0"
   },
   "scripts": {
-    "build": "npm run build:server && npm run build:web && npm run build:web:sample",
+    "start": "node dist/scripts/workspace.js",
+    "build": "npm run build:server && npm run build:web && npm run build:web:sample && node scripts/build-sample.mjs",
+    "sample": "node dist/sample/server.mjs",
     "build:server": "tsc -p tsconfig.server.json && node dist/scripts/run-tests.js --copy-assets",
     "build:proof": "npm run build:server",
     "build:web": "vite build --config web/vite.config.ts",
@@ -54,6 +56,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
+    "rolldown": "1.6.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
     "vite": "8.4.6"

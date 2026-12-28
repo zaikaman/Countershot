@@ -1,12 +1,14 @@
-import { useRef, useState } from 'react';
+import { usePeople } from './workspace';
+import type { CaptionCue } from './Captions';
+import { useEffect, useRef, useState } from 'react';
 import type { ReviewSummary } from '@shared/contracts';
-import type { CountershotClient } from './client';
+import type { ApiClient } from './client';
 import { ReviewActions, type Choice } from './ReviewActions';
 
 export type Item = ReviewSummary & { recordingId: string; versionId: string };
 interface Props {
   item: Item;
-  client: CountershotClient;
+  client: ApiClient;
   onUpdate: (item: Item) => void;
   onFinish: (message: string) => void;
   onBusy: (busy: boolean) => void;
@@ -31,9 +33,34 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const video = useRef<HTMLVideoElement>(null);
+  const preview = useRef<HTMLButtonElement>(null);
+  const [cues, setCues] = useState<CaptionCue[]>([]);
+  const [sourceMs, setSourceMs] = useState(item.instantOnBMs);
+  useEffect(() => {
+    if (!client.prefix) return;
+    const abort = new AbortController();
+    client
+      .request<{ cues: CaptionCue[] }>(
+        '/api/recordings/' + item.recordingId + '/captions?version=' + item.versionId,
+        { signal: abort.signal },
+      )
+      .then((r) => setCues(r.data.cues))
+      .catch(() => setCues([]));
+    return () => abort.abort();
+  }, [client, item.recordingId, item.versionId]);
   const pending = useRef(false);
-  const { revision, reviewId, recipientLabel, previewDigest, instantOnBMs, proposedStartMs, proposedEndMs } = item;
+  const { a: recipientLabel } = usePeople();
+  const { revision, reviewId, previewDigest, instantOnBMs, proposedStartMs, proposedEndMs } = item;
   const exact = !dirty && item.previewState === 'ready' && !!previewDigest;
+  useEffect(() => {
+    // Rendering remounts the editor. Keep the next action and the cut together on small screens.
+    if (exact && document.activeElement === document.body) {
+      preview.current?.focus({ preventScroll: true });
+      video.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [exact]);
+  const cueMs = exact ? item.startMs + Math.round(elapsed * 1000) : sourceMs;
+  const cue = cues.find((c) => cueMs >= c.startMs && cueMs < c.endMs);
   const u = Math.round(Number(start) * 1000),
     v = Math.round(Number(end) * 1000);
   const valid =
@@ -86,13 +113,17 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
               ? {
                   ...terms,
                   decision: action,
-                  recipientLabel,
+                  recipientLabel: item.recipientLabel,
                   rights: item.rights,
                   previewConfirmed: ack,
                   subjectConfirmed: true,
                 }
               : { reviewRevision: revision, decision: action };
-      const r = await client.request<Item>(base + '/' + path, { method: 'POST', body, ifMatch: String(revision) });
+      const r = await client.request<Item>(base + '/' + path, {
+        method: 'POST',
+        body,
+        ifMatch: String(revision),
+      });
       if (action === 'preview') onUpdate(r.data);
       else if (action === 'acknowledge') setAck(true);
       else
@@ -164,180 +195,191 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
   }
   return (
     <div className="cs-cut">
-      <p className="cs-stage-question">{item.question || 'Did you catch this moment?'}</p>
-      <p className="cs-muted">
-        The moment {recipientLabel} chose lines up with {instantOnBMs / 1000} s here.{' '}
-        {exact
-          ? 'Play the whole cut to check the picture and sound.'
-          : 'Adjust either end, then preview what ' + recipientLabel + ' could play.'}
-      </p>
-      <div className="cs-matte">
+      <div className="cs-monitor">
+        <p className="cs-stage-question">{item.question || 'Did you catch this moment?'}</p>
+        <p className="cs-muted">
+          The moment {recipientLabel} chose lines up with {instantOnBMs / 1000} s here.{' '}
+          {exact
+            ? 'Play the whole cut to check the picture and sound.'
+            : 'Adjust either end, then preview what ' + recipientLabel + ' could play.'}
+        </p>
+        <div className="cs-matte">
+          {exact ? (
+            <video
+              className="cs-video"
+              playsInline
+              ref={video}
+              key={revision}
+              aria-label="Exact cut with sound"
+              src={client.url(base + '/media?revision=' + revision)}
+              preload="auto"
+              disablePictureInPicture
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
+              onEnded={(e) => {
+                const v = e.currentTarget;
+                if (
+                  !v.muted &&
+                  v.volume > 0 &&
+                  v.played.length === 1 &&
+                  v.played.start(0) < 0.05 &&
+                  v.played.end(0) >= duration - 0.05
+                )
+                  setPlayed(true);
+                else fail();
+              }}
+              onError={fail}
+              onVolumeChange={(e) => {
+                if (e.currentTarget.muted || !e.currentTarget.volume) fail();
+              }}
+            />
+          ) : (
+            <video
+              className="cs-video"
+              ref={video}
+              key="source"
+              aria-label="Private recording"
+              onTimeUpdate={(e) => setSourceMs(Math.round(e.currentTarget.currentTime * 1000))}
+              playsInline
+              src={
+                client.url('/api/recordings/') +
+                item.recordingId +
+                '/media?version=' +
+                item.versionId +
+                '#t=' +
+                proposedStartMs / 1000 +
+                ',' +
+                proposedEndMs / 1000
+              }
+              onLoadedMetadata={(e) => {
+                e.currentTarget.currentTime = instantOnBMs / 1000;
+              }}
+              controls
+            />
+          )}
+          {cue && <p className="cs-caption-overlay">{cue.text}</p>}
+        </div>
         {exact ? (
-          <video
-            className="cs-video"
-            playsInline
-            ref={video}
-            key={revision}
-            aria-label="Exact cut with sound"
-            src={base + '/media?revision=' + revision}
-            preload="auto"
-            disablePictureInPicture
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-            onEnded={(e) => {
-              const v = e.currentTarget;
-              if (
-                !v.muted &&
-                v.volume > 0 &&
-                v.played.length === 1 &&
-                v.played.start(0) < 0.05 &&
-                v.played.end(0) >= duration - 0.05
-              )
-                setPlayed(true);
-              else fail();
-            }}
-            onError={fail}
-            onVolumeChange={(e) => {
-              if (e.currentTarget.muted || !e.currentTarget.volume) fail();
-            }}
-          />
-        ) : (
-          <video
-            className="cs-video"
-            ref={video}
-            key="source"
-            aria-label="Private recording"
-            playsInline
-            src={
-              '/api/recordings/' +
-              item.recordingId +
-              '/media?version=' +
-              item.versionId +
-              '#t=' +
-              proposedStartMs / 1000 +
-              ',' +
-              proposedEndMs / 1000
-            }
-            onLoadedMetadata={(e) => {
-              e.currentTarget.currentTime = instantOnBMs / 1000;
-            }}
-            controls
-          />
-        )}
+          <div className="cs-choice-row">
+            <button
+              ref={preview}
+              className="cs-button cs-button--primary"
+              disabled={busy}
+              onClick={() => {
+                const v = video.current!;
+                if (!v.paused) {
+                  v.pause();
+                  return;
+                }
+                if (v.ended || error) v.currentTime = 0;
+                setError('');
+                v.muted = false;
+                void v.play().catch(fail);
+              }}
+            >
+              {playing
+                ? 'Pause preview'
+                : elapsed > 0 && elapsed < duration
+                  ? 'Resume preview'
+                  : 'Play preview with sound'}
+            </button>
+            <span className="cs-tabular">
+              {elapsed.toFixed(1)} / {duration} s
+            </span>
+          </div>
+        ) : null}
+        <div className="cs-marker-bar" aria-hidden="true">
+          <div className="cs-marker-range" />
+          {valid ? (
+            <span
+              className="cs-cut-range"
+              style={{ left: position(u), width: position(proposedStartMs + v - u) }}
+            />
+          ) : null}
+          <span className="cs-marker-diamond" style={{ left: position(instantOnBMs) }} />
+        </div>
       </div>
-      {exact ? (
+      <div className="cs-cut-tools">
+        <h4 className="cs-subheading">Your cut</h4>
+        <div className="cs-trim-fields">
+          {endpoint('start')}
+          {endpoint('end')}
+        </div>
+        <div className="cs-trim-fields">
+          <label className="cs-label">
+            Shared label
+            <input
+              className="cs-input"
+              maxLength={80}
+              value={label}
+              disabled={busy}
+              onChange={(e) => {
+                edit();
+                setLabel(e.target.value);
+              }}
+            />
+          </label>
+          <label className="cs-label">
+            Access ends (local time)
+            <input
+              className="cs-input"
+              type="datetime-local"
+              step="0.001"
+              max={localTime(item.deadlineAt)}
+              disabled={busy}
+              value={deadline}
+              onChange={(e) => {
+                edit();
+                setDeadline(e.target.value);
+              }}
+            />
+          </label>
+        </div>
         <div className="cs-choice-row">
           <button
-            className="cs-button cs-button--secondary"
-            disabled={busy}
-            onClick={() => {
-              const v = video.current!;
-              if (!v.paused) {
-                v.pause();
-                return;
-              }
-              if (v.ended || error) v.currentTime = 0;
-              setError('');
-              v.muted = false;
-              void v.play().catch(fail);
-            }}
+            className={exact ? 'cs-button cs-button--secondary' : 'cs-button cs-button--primary'}
+            disabled={!valid || busy || item.previewState === 'rendering'}
+            onClick={() => void submit('preview')}
           >
-            {playing
-              ? 'Pause preview'
-              : elapsed > 0 && elapsed < duration
-                ? 'Resume preview'
-                : 'Play preview with sound'}
+            Preview cut
           </button>
-          <span className="cs-tabular">
-            {elapsed.toFixed(1)} / {duration} s
+          <span className="cs-muted cs-tabular" role="status">
+            {busy || item.previewState === 'rendering'
+              ? 'Checking your cut…'
+              : !valid
+                ? 'Keep the chosen moment, a label and a valid deadline.'
+                : item.previewState === 'failed'
+                  ? 'Preview failed. Adjust the interval and try again.'
+                  : duration + ' s · Playback only · Until ' + new Date(deadline).toLocaleString()}
           </span>
         </div>
-      ) : null}
-      <div className="cs-marker-bar" aria-hidden="true">
-        <div className="cs-marker-range" />
-        {valid ? (
-          <span className="cs-cut-range" style={{ left: position(u), width: position(proposedStartMs + v - u) }} />
+        {error ? (
+          <p role="alert" className="cs-alert">
+            {error}
+          </p>
         ) : null}
-        <span className="cs-marker-diamond" style={{ left: position(instantOnBMs) }} />
-      </div>
-      <div className="cs-trim-fields">
-        {endpoint('start')}
-        {endpoint('end')}
-      </div>
-      <div className="cs-trim-fields">
-        <label className="cs-label">
-          Shared label
+        <label className="cs-checkbox-row">
           <input
-            className="cs-input"
-            maxLength={80}
-            value={label}
-            disabled={busy}
+            type="checkbox"
+            checked={ack}
+            disabled={!exact || !played || busy}
             onChange={(e) => {
-              edit();
-              setLabel(e.target.value);
+              setAck(e.target.checked);
+              if (e.target.checked) void submit('acknowledge');
             }}
           />
+          I reviewed the picture and sound from start to finish.
         </label>
-        <label className="cs-label">
-          Access ends (local time)
-          <input
-            className="cs-input"
-            type="datetime-local"
-            step="0.001"
-            max={localTime(item.deadlineAt)}
-            disabled={busy}
-            value={deadline}
-            onChange={(e) => {
-              edit();
-              setDeadline(e.target.value);
-            }}
-          />
-        </label>
-      </div>
-      <div className="cs-choice-row">
-        <button
-          className="cs-button cs-button--secondary"
-          disabled={!valid || busy || item.previewState === 'rendering'}
-          onClick={() => void submit('preview')}
-        >
-          Preview cut
-        </button>
-        <span className="cs-muted cs-tabular" role="status">
-          {busy || item.previewState === 'rendering'
-            ? 'Checking your cut…'
-            : !valid
-              ? 'Keep the chosen moment, a label and a valid deadline.'
-              : item.previewState === 'failed'
-                ? 'Preview failed. Adjust the interval and try again.'
-                : duration + ' s · Playback only · Until ' + new Date(deadline).toLocaleString()}
-        </span>
-      </div>
-      {error ? (
-        <p role="alert" className="cs-alert">
-          {error}
-        </p>
-      ) : null}
-      <label className="cs-checkbox-row">
-        <input
-          type="checkbox"
-          checked={ack}
-          disabled={!exact || !played || busy}
-          onChange={(e) => {
-            setAck(e.target.checked);
-            if (e.target.checked) void submit('acknowledge');
-          }}
+        <ReviewActions
+          key={String(ack)}
+          ready={ack && played && exact && valid}
+          busy={busy}
+          recipient={recipientLabel}
+          duration={valid ? duration + ' second' + (duration === 1 ? '' : 's') : 'cut'}
+          decide={(action) => void submit(action)}
         />
-        I reviewed the picture and sound from start to finish.
-      </label>
-      <ReviewActions
-        key={String(ack)}
-        ready={ack && played && exact && valid}
-        busy={busy}
-        recipient={recipientLabel}
-        duration={valid ? duration + ' second' + (duration === 1 ? '' : 's') : 'cut'}
-        decide={(action) => void submit(action)}
-      />
+      </div>
     </div>
   );
 }

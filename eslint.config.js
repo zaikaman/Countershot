@@ -51,7 +51,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['web/src/main.tsx'],
+    files: ['web/src/main.tsx','web/src/Sample.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',
     },

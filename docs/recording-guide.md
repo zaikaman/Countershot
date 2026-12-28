@@ -1,8 +1,8 @@
 # Recording Guide & Private Fixture Ledger Plan
 
-Status: **Planning template — no real recordings captured or cleared yet.**
+**2026-12-28 UTC.** Proof and calibration used disjoint AMI sessions. The local sample has a separate [release review](release.md). Public release remains pending.
 
-All identifiable media, raw takes, private truth manifests and participant permission records MUST remain outside this Git repository (for example under `%LOCALAPPDATA%\Countershot\inputs\`). Do not commit raw footage, phone metadata, participant names or expected timing answers.
+All identifiable private media, raw takes, private truth manifests and participant permission records MUST remain outside this Git repository (for example under `%LOCALAPPDATA%\Countershot\inputs\`). Do not commit raw footage, phone metadata, participant names or expected timing answers.
 
 ## 1. Required independent recording sets
 
@@ -59,9 +59,9 @@ Before recording or copying any clip, record permissions separately in a **priva
 
 - **Proof set (`proof.json`, `T025`)**: **Ready & verified (`2026-12-27 UTC`)** using 4 disjoint **AMI Meeting Corpus** (`CC BY 4.0`, `https://groups.inf.ed.ac.uk/ami/corpus/`) dual-camera + dual-far-field-mic-array sessions (`ES2002a`, `ES2003a`, `ES2004a`, `IS1000a`) stored under `%LOCALAPPDATA%\Countershot\inputs\` (outside Git) with private `attribution-ledger.json`. Attribution required whenever publishing derivatives.
   - **Caveat**: Fixed conference-room cameras/array mics, **not** handheld consumer phones. Still verify portrait/VFR handheld phone clips during `T118`/`T181`.
-- Calibration / tuning manifest (`tuning.json`, `T063`): **Pending** (use disjoint AMI sessions outside `{ES2002a, ES2003a, ES2004a, IS1000a}`).
+- Calibration / tuning manifest (`tuning.json`, `T063`): **Complete** using ES2005a through ES2010a. See [evaluation](evaluation.md).
 - Held-out evaluation manifest (`held-out.json`, `T171`): **Pending** (use 20+ disjoint AMI sessions separate from proof, tuning, and sample).
-- Cleared public sample clips (`fixtures/cleared/`, `T156`): **Pending** (can use a disjoint `CC BY 4.0` AMI session with explicit attribution).
+- Cleared public sample clips (`fixtures/cleared/`, `T156`): **Packaged locally** from ES2011a under CC BY 4.0. Exclude ES2011a from all other sets. Public approval is pending under T166.
 
 ## 5. Next actions
 

@@ -29,17 +29,21 @@ export interface RecordingsRouteOptions {
   requireCsrf: RequestHandler;
 }
 
-function uploadLabel(req: Request, header: string): string {
+export function uploadLabel(req: Request, header: string): string {
   const raw = String(req.headers[header] ?? '');
   if (req.headers['x-label-encoding'] !== 'percent-utf8') return raw.trim();
   try {
     return decodeURIComponent(raw).trim();
   } catch {
-    throw new ApiError('bad_request', 'Invalid label encoding.', 'Check the recording and collection labels.');
+    throw new ApiError(
+      'bad_request',
+      'Invalid label encoding.',
+      'Check the recording and collection labels.',
+    );
   }
 }
 
-function serializeRecording(rec: RecordingVersionRecord) {
+export function serializeRecording(rec: RecordingVersionRecord) {
   return {
     recordingId: rec.recordingId,
     versionId: rec.versionId,
@@ -61,7 +65,11 @@ function pipeOriginal(stream: fs.ReadStream, res: Response) {
   stream.pipe(res);
 }
 
-function sendDeniedHead(res: Response, status: number, body: { code: string; message: string; action: string }): void {
+function sendDeniedHead(
+  res: Response,
+  status: number,
+  body: { code: string; message: string; action: string },
+): void {
   res.setHeader('Content-Length', '0');
   res.removeHeader('Accept-Ranges');
   res.removeHeader('Content-Range');
@@ -72,7 +80,10 @@ function sendDeniedHead(res: Response, status: number, body: { code: string; mes
   res.status(status).json(body);
 }
 
-export function parseSingleByteRange(header: string, totalSize: number): { start: number; end: number } | 'invalid' {
+export function parseSingleByteRange(
+  header: string,
+  totalSize: number,
+): { start: number; end: number } | 'invalid' {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!m) return 'invalid';
   const startRaw = m[1] ?? '';
@@ -86,7 +97,13 @@ export function parseSingleByteRange(header: string, totalSize: number): { start
   }
   const start = Number(startRaw);
   const end = endRaw ? Number(endRaw) : totalSize - 1;
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= totalSize || end < start) {
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    start >= totalSize ||
+    end < start
+  ) {
     return 'invalid';
   }
   return { start, end: Math.min(end, totalSize - 1) };
@@ -96,7 +113,10 @@ export function parseSingleByteRange(header: string, totalSize: number): { start
  * Mounts POST /api/recordings directly on the Express app BEFORE strictJsonBody so raw video/mp4
  * streams straight to disk without buffering in memory.
  */
-export function mountRecordingUploadRoute(app: import('express').Express, options: RecordingsRouteOptions): void {
+export function mountRecordingUploadRoute(
+  app: import('express').Express,
+  options: RecordingsRouteOptions,
+): void {
   app.post(
     '/api/recordings',
     options.requireSession,
@@ -106,7 +126,11 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
         const sess = req.countershotSession!;
         const idemKey = req.headers['idempotency-key'];
         if (typeof idemKey !== 'string' || !idemKey.trim() || idemKey.length > 128) {
-          throw new ApiError('bad_request', 'Idempotency-Key header is required.', 'Supply a retry key and try again.');
+          throw new ApiError(
+            'bad_request',
+            'Idempotency-Key header is required.',
+            'Supply a retry key and try again.',
+          );
         }
 
         const collectionAlias = uploadLabel(req, 'x-collection-alias');
@@ -141,6 +165,14 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
             : null;
 
         const routeKey = 'POST /api/recordings';
+        // Leave space for SQLite, private previews and concurrent uploads on the shared volume.
+        const disk = fs.statfsSync(path.dirname(options.mediaDir));
+        if (disk.bavail * disk.bsize < 512 * 1024 * 1024)
+          throw new ApiError(
+            'service_unavailable',
+            'Storage is almost full.',
+            'Remove unused recordings or contact the server operator.',
+          );
         let imported;
         try {
           imported = await streamImportMp4(req, { mediaDir: options.mediaDir });
@@ -172,7 +204,11 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
           result = atomic(db, () => {
             // The session may have ended while uploading or probing the file.
             if (!liveSession(db, sess.tokenHash, clock())) {
-              throw new ApiError('unauthorized', 'Your session ended during the upload.', 'Sign in again and retry.');
+              throw new ApiError(
+                'unauthorized',
+                'Your session ended during the upload.',
+                'Sign in again and retry.',
+              );
             }
             const prior = db
               .prepare(
@@ -194,7 +230,11 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
                   'Refresh your library before retrying.',
                 );
               }
-              return { replay: true, serialized: String(prior.response_json), versionId: String(prior.resource_ref) };
+              return {
+                replay: true,
+                serialized: String(prior.response_json),
+                versionId: String(prior.resource_ref),
+              };
             }
 
             if (replaceRecordingId) {
@@ -208,36 +248,7 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
                   'Replace this recording in its original collection.',
                 );
               }
-              const affected =
-                role === 'a'
-                  ? db
-                      .prepare(
-                        "SELECT wish_id AS id, pair_alias, pair_revision FROM wishes WHERE source_version_id = ? AND state != 'closed'",
-                      )
-                      .all(current.versionId)
-                  : db
-                      .prepare(
-                        `SELECT i.wish_alias AS id, i.pair_alias, i.pair_revision FROM wish_instructions i
-                    JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state IN ('pending','approved')`,
-                      )
-                      .all(current.versionId);
-              for (const row of affected) {
-                closeScope(db, clock, {
-                  sender: role,
-                  audience: role === 'a' ? 'b' : 'a',
-                  pairAlias: String(row.pair_alias),
-                  pairRevision: Number(row.pair_revision),
-                  wishAlias: String(row.id),
-                  cause: 'superseded',
-                });
-              }
-              if (role === 'b') {
-                const g = db
-                  .prepare('SELECT pair FROM search_generations WHERE collection=? AND retired_at IS NULL')
-                  .get(collectionAlias);
-                if (g) retireWindows(db, clock, String(g.pair), current.versionId);
-              }
-              db.prepare('DELETE FROM local_feature_index WHERE version_id = ?').run(current.versionId);
+              retireRecording(db, role, current, clock);
             }
             const recordingId = replaceRecordingId ?? `rec-${crypto.randomUUID()}`;
             if (role === 'b')
@@ -299,66 +310,114 @@ export function mountRecordingReadRoutes(api: Router, options: RecordingsRouteOp
   const handleMedia = (req: Request, res: Response) => {
     const id = String(req.params.id ?? '').trim();
     const rec = getCurrentRecordingById(options.db, options.role, id);
-    if (
-      !rec ||
-      (req.query.version !== undefined && req.query.version !== rec.versionId) ||
-      !rec.privatePath ||
-      !fs.existsSync(rec.privatePath)
-    ) {
-      sendDeniedHead(res, 404, {
-        code: 'not_found',
-        message: 'Recording not found.',
-        action: 'Check your recordings library.',
-      });
-      return;
-    }
-
-    const resolvedBase = path.resolve(options.mediaDir);
-    const resolvedFile = path.resolve(rec.privatePath);
-    if (!resolvedFile.startsWith(resolvedBase + path.sep) && resolvedFile !== resolvedBase) {
-      sendDeniedHead(res, 404, {
-        code: 'not_found',
-        message: 'Recording not found.',
-        action: 'Check your recordings library.',
-      });
-      return;
-    }
-
-    const stat = fs.statSync(resolvedFile);
-    const totalSize = stat.size;
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('ETag', `"${rec.versionId}"`);
-
-    const rangeHeader = req.headers.range;
-    if (rangeHeader) {
-      const parsed = parseSingleByteRange(rangeHeader, totalSize);
-      if (parsed === 'invalid') {
-        res.setHeader('Content-Range', `bytes */${totalSize}`);
-        res.status(416).end();
-        return;
-      }
-      const chunkLen = parsed.end - parsed.start + 1;
-      res.setHeader('Content-Range', `bytes ${parsed.start}-${parsed.end}/${totalSize}`);
-      res.setHeader('Content-Length', String(chunkLen));
-      res.status(206);
-      if (req.method === 'HEAD') {
-        res.end();
-        return;
-      }
-      pipeOriginal(fs.createReadStream(resolvedFile, { start: parsed.start, end: parsed.end }), res);
-      return;
-    }
-
-    res.setHeader('Content-Length', String(totalSize));
-    res.status(200);
-    if (req.method === 'HEAD') {
-      res.end();
-      return;
-    }
-    pipeOriginal(fs.createReadStream(resolvedFile), res);
+    sendOriginal(req, res, rec, options.mediaDir);
   };
 
   api.head('/recordings/:id/media', options.requireSession, handleMedia);
   api.get('/recordings/:id/media', options.requireSession, handleMedia);
+}
+
+export function retireRecording(
+  db: DatabaseSync,
+  role: 'a' | 'b',
+  current: RecordingVersionRecord,
+  clock: () => number,
+) {
+  const collectionAlias = current.collectionAlias;
+  const affected =
+    role === 'a'
+      ? db
+          .prepare(
+            "SELECT wish_id AS id, pair_alias, pair_revision FROM wishes WHERE source_version_id = ? AND state != 'closed'",
+          )
+          .all(current.versionId)
+      : db
+          .prepare(
+            `SELECT i.wish_alias AS id, i.pair_alias, i.pair_revision FROM wish_instructions i
+        JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state IN ('pending','approved')`,
+          )
+          .all(current.versionId);
+  for (const row of affected) {
+    closeScope(db, clock, {
+      sender: role,
+      audience: role === 'a' ? 'b' : 'a',
+      pairAlias: String(row.pair_alias),
+      pairRevision: Number(row.pair_revision),
+      wishAlias: String(row.id),
+      cause: 'superseded',
+    });
+  }
+  if (role === 'b') {
+    const g = db
+      .prepare('SELECT pair FROM search_generations WHERE collection=? AND retired_at IS NULL')
+      .get(collectionAlias);
+    if (g) retireWindows(db, clock, String(g.pair), current.versionId);
+  }
+  db.prepare('DELETE FROM local_feature_index WHERE version_id = ?').run(current.versionId);
+}
+
+export function sendOriginal(
+  req: Request,
+  res: Response,
+  rec: RecordingVersionRecord | null,
+  mediaDir: string,
+) {
+  if (
+    !rec ||
+    (req.query.version !== undefined && req.query.version !== rec.versionId) ||
+    !rec.privatePath ||
+    !fs.existsSync(rec.privatePath)
+  ) {
+    sendDeniedHead(res, 404, {
+      code: 'not_found',
+      message: 'Recording not found.',
+      action: 'Check your recordings library.',
+    });
+    return;
+  }
+
+  const resolvedBase = path.resolve(mediaDir);
+  const resolvedFile = path.resolve(rec.privatePath);
+  if (!resolvedFile.startsWith(resolvedBase + path.sep) && resolvedFile !== resolvedBase) {
+    sendDeniedHead(res, 404, {
+      code: 'not_found',
+      message: 'Recording not found.',
+      action: 'Check your recordings library.',
+    });
+    return;
+  }
+
+  const stat = fs.statSync(resolvedFile);
+  const totalSize = stat.size;
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('ETag', `"${rec.versionId}"`);
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader) {
+    const parsed = parseSingleByteRange(rangeHeader, totalSize);
+    if (parsed === 'invalid') {
+      res.setHeader('Content-Range', `bytes */${totalSize}`);
+      res.status(416).end();
+      return;
+    }
+    const chunkLen = parsed.end - parsed.start + 1;
+    res.setHeader('Content-Range', `bytes ${parsed.start}-${parsed.end}/${totalSize}`);
+    res.setHeader('Content-Length', String(chunkLen));
+    res.status(206);
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    pipeOriginal(fs.createReadStream(resolvedFile, { start: parsed.start, end: parsed.end }), res);
+    return;
+  }
+
+  res.setHeader('Content-Length', String(totalSize));
+  res.status(200);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  pipeOriginal(fs.createReadStream(resolvedFile), res);
 }

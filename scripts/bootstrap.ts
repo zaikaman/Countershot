@@ -34,17 +34,18 @@ export interface BootstrapMaterial {
   };
 }
 
-export function hashPassword(password: string): { hash: string; salt: string; kdfParams: string } {
+export function hashPassword(password: string, cost = SCRYPT_PARAMS.N as number): { hash: string; salt: string; kdfParams: string } {
   const saltBuf = crypto.randomBytes(16);
   const derived = crypto.scryptSync(password, saltBuf, SCRYPT_PARAMS.keyLen, {
-    N: SCRYPT_PARAMS.N,
+    N: cost,
+    maxmem:192*1024*1024,
     r: SCRYPT_PARAMS.r,
     p: SCRYPT_PARAMS.p,
   });
   return {
     hash: derived.toString('hex'),
     salt: saltBuf.toString('hex'),
-    kdfParams: JSON.stringify(SCRYPT_PARAMS),
+    kdfParams: JSON.stringify({...SCRYPT_PARAMS,N:cost}),
   };
 }
 
@@ -52,7 +53,7 @@ function randomSecret(bytes = 32): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-function assertSafeBootstrapRoot(rawRoot: string): string {
+export function assertSafeBootstrapRoot(rawRoot: string): string {
   if (!rawRoot || !rawRoot.trim()) {
     throw new Error('COUNTERSHOT_DATA_ROOT (or --root) is required for bootstrap.');
   }

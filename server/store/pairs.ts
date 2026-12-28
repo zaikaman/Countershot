@@ -115,7 +115,8 @@ function mapPair(r: RawPairRow): PairRecord {
     bConsentedAt: r.b_consented_at,
     aAcceptedRev: r.a_accepted_rev,
     bAcceptedRev: r.b_accepted_rev,
-    featureProcessingConsent: r.feature_processing_consent === 1 && r.disclosure_version === DISCLOSURE_VERSION,
+    featureProcessingConsent:
+      r.feature_processing_consent === 1 && r.disclosure_version === DISCLOSURE_VERSION,
     expiresAt: r.expires_at,
     withdrawnAt: r.withdrawn_at,
     updatedAt: r.updated_at,
@@ -166,7 +167,9 @@ export function verifyAndConsumeInvitation(
   | { ok: false; code: 'forbidden' | 'conflict' | 'gone'; message: string } {
   const h = hashInvite(rawInvitation);
   const row = db
-    .prepare('SELECT intended_role, pair_alias, expires_at, consumed_at FROM invitations WHERE invitation_hash = ?')
+    .prepare(
+      'SELECT intended_role, pair_alias, expires_at, consumed_at FROM invitations WHERE invitation_hash = ?',
+    )
     .get(h) as unknown as
     | { intended_role: 'a' | 'b'; pair_alias: string; expires_at: string; consumed_at: string | null }
     | undefined;
@@ -201,15 +204,13 @@ export function verifyAndConsumeInvitation(
 
 export function getPairByAlias(db: DatabaseSync, pairAlias: string): PairRecord | null {
   const row = db.prepare('SELECT * FROM pairs WHERE pair_alias = ?').get(pairAlias) as unknown as
-    | RawPairRow
-    | undefined;
+    RawPairRow | undefined;
   return row ? mapPair(row) : null;
 }
 
 export function getCurrentPair(db: DatabaseSync, nowMs: number): PairRecord | null {
   const row = db.prepare('SELECT * FROM pairs ORDER BY updated_at DESC LIMIT 1').get() as unknown as
-    | RawPairRow
-    | undefined;
+    RawPairRow | undefined;
   if (!row) return null;
   if ((row.status === 'active' || row.status === 'pending') && Date.parse(row.expires_at) <= nowMs) {
     // Only expireScopes may persist expiry. It also retires provider data and grants.
@@ -363,6 +364,14 @@ export function withdrawPairLocally(db: DatabaseSync, nowMs: number, pairAlias: 
   return getPairByAlias(db, pairAlias);
 }
 
+export function allowsBothWays(db: DatabaseSync, alias: string) {
+  return !!db.prepare("SELECT 1 FROM meta WHERE key='twoWayPair' AND value=?").get(alias);
+}
+
+export function allowBothWays(db: DatabaseSync, alias: string) {
+  db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('twoWayPair',?)").run(alias);
+}
+
 export function registerRecordingVersion(
   db: DatabaseSync,
   nowMs: number,
@@ -382,10 +391,11 @@ export function registerRecordingVersion(
     videoStartMs: number;
     audioStartMs: number;
     privatePath: string;
+    versionId?: string;
   },
 ): RecordingVersionRecord {
   const nowIso = new Date(nowMs).toISOString();
-  const versionId = `ver-${crypto.randomUUID()}`;
+  const versionId = input.versionId ?? `ver-${crypto.randomUUID()}`;
 
   db.prepare(
     'UPDATE recording_versions SET is_current = 0, superseded_at = ? WHERE recording_id = ? AND is_current = 1',
@@ -432,9 +442,9 @@ export function listOwnerRecordings(db: DatabaseSync, ownerRole: 'a' | 'b'): Rec
 }
 
 export function getRecordingVersion(db: DatabaseSync, versionId: string): RecordingVersionRecord | null {
-  const row = db.prepare('SELECT * FROM recording_versions WHERE version_id = ?').get(versionId) as unknown as
-    | RawRecordingRow
-    | undefined;
+  const row = db
+    .prepare('SELECT * FROM recording_versions WHERE version_id = ?')
+    .get(versionId) as unknown as RawRecordingRow | undefined;
   return row ? mapRecording(row) : null;
 }
 

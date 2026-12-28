@@ -1,0 +1,37 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 3500,
+    "text": "[Marker on whiteboard]"
+  },
+  {
+    "startMs": 3500,
+    "endMs": 5000,
+    "text": "Oops."
+  },
+  {
+    "startMs": 7000,
+    "endMs": 8800,
+    "text": "A dolphin!"
+  },
+  {
+    "startMs": 8800,
+    "endMs": 11000,
+    "text": "Yeah, it’s… [laughter]"
+  },
+  {
+    "startMs": 11000,
+    "endMs": 12800,
+    "text": "It’s like playing Pictionary."
+  },
+  {
+    "startMs": 12800,
+    "endMs": 14800,
+    "text": "It has a fin on top too, yeah."
+  },
+  {
+    "startMs": 15000,
+    "endMs": 20000,
+    "text": "[Drawing continues]"
+  }
+]

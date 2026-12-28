@@ -1,3 +1,5 @@
+import { usePeople } from './workspace';
+import { Icon } from './Identity';
 import { FollowUp } from './FollowUp';
 import type { RecordingItem } from './Library';
 import type { PlaybackPosition } from './RequestMoment';
@@ -44,6 +46,7 @@ export interface WishSummary {
 }
 
 interface WishStatusProps {
+  onItems?: (items: WishSummary[]) => void;
   recordings: RecordingItem[];
   tracks: Record<string, CaptionCue[]>;
   original: React.RefObject<HTMLVideoElement | null>;
@@ -56,6 +59,7 @@ interface WishStatusProps {
 export function WishStatus({
   client,
   latestWish,
+  onItems,
   onAnnounce,
   recordings,
   tracks,
@@ -63,6 +67,8 @@ export function WishStatus({
   onReturn,
 }: WishStatusProps) {
   const [items, setItems] = useState<WishSummary[]>([]);
+  const { b, local } = usePeople();
+  useEffect(() => onItems?.(items), [items, onItems]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -120,7 +126,11 @@ export function WishStatus({
     return () => window.clearInterval(timer);
   }, [load, pending, error]);
 
-  async function handleCancel(wish: WishSummary, action: 'save' | 'check' | 'cancel' = 'cancel', deadlineAt?: string) {
+  async function handleCancel(
+    wish: WishSummary,
+    action: 'save' | 'check' | 'cancel' = 'cancel',
+    deadlineAt?: string,
+  ) {
     const { wishId } = wish;
     setError(null);
     setBusyId(wishId);
@@ -148,7 +158,7 @@ export function WishStatus({
   return (
     <section className="cs-panel cs-panel--wide" aria-labelledby="wish-status-heading">
       <div className="cs-section-head">
-        <h2 id="wish-status-heading" className="cs-subheading">
+        <h2 id="wish-status-heading" tabIndex={-1} className="cs-subheading">
           Your requests
         </h2>
         <button
@@ -157,7 +167,7 @@ export function WishStatus({
           className="cs-button cs-button--secondary cs-button--compact"
           onClick={() => void load()}
         >
-          Refresh status
+          <Icon name="reset" /> Refresh status
         </button>
       </div>
 
@@ -184,20 +194,36 @@ export function WishStatus({
         <ul className="cs-wish-list">
           {(savedOnly ? saved : items).map((w) => (
             <li key={w.wishId} className="cs-wish-item">
+              {local && (
+                <RequestSource recording={recordings.find((r) => r.versionId === w.sourceVersionId)} wish={w} />
+              )}
+              {local && (
+                <p className="request-source">
+                  {recordings.find((r) => r.versionId === w.sourceVersionId)?.perspectiveLabel ?? 'Recording'} ·{' '}
+                  {new Date(w.updatedAt).toLocaleDateString()}
+                </p>
+              )}
               <div className="cs-wish-head">
-                <span className="cs-wish-state">{w.statusMessage}</span>
+                <span className="cs-wish-state">{w.statusMessage.replace(/\bJo\b/g, () => b)}</span>
                 <span className="cs-muted cs-tabular">
                   {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
                 </span>
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
+              {local && w.state === 'review' && (
+                <p className="cs-hint">
+                  {b} can now review the match. If they share a clip, you’ll find it here.
+                </p>
+              )}
               {w.billingUnknown ? (
                 <p className="cs-hint">
-                  The optional planning charge is unconfirmed. Local search can continue. Ask the operator to check
-                  billing.
+                  The optional planning charge is unconfirmed. Local search can continue. Ask the operator to
+                  check billing.
                 </p>
               ) : null}
-              {w.safeAction && !w.canSave ? <p className="cs-muted">{w.safeAction}</p> : null}
+              {w.safeAction && !w.canSave ? (
+                <p className="cs-muted">{w.safeAction.replace(/\bJo\b/g, () => b)}</p>
+              ) : null}
               {w.state === 'ready' && w.release ? (
                 <SharedPlayer
                   key={[
@@ -240,5 +266,26 @@ export function WishStatus({
         </ul>
       )}
     </section>
+  );
+}
+
+function RequestSource({ recording, wish }: { recording: RecordingItem | undefined; wish: WishSummary }) {
+  if (!recording || wish.keepLooking) return null;
+  return (
+    <video
+      className="request-thumb"
+      muted
+      playsInline
+      aria-hidden="true"
+      preload="metadata"
+      src={
+        '/api/recordings/' +
+        encodeURIComponent(recording.recordingId) +
+        '/media?version=' +
+        encodeURIComponent(recording.versionId) +
+        '#t=' +
+        wish.selectedMs / 1000
+      }
+    />
   );
 }

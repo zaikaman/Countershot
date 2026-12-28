@@ -1,0 +1,30 @@
+app = "countershot-sample"
+
+[build]
+  dockerfile = "infra/sample.Dockerfile"
+
+[env]
+  PORT = "8080"
+  COUNTERSHOT_SAMPLE_ALLOWED_ORIGIN = "https://countershot-sample.fly.dev"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 40
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "4s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/sample/api/health"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1024mb"

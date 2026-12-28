@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!dist/scripts/bootstrap.js
+!dist/scripts/workspace.js
+!dist/shared/**/*.js
+!dist/server/**/*.js
+!dist/server/media/thresholds.json
+!dist/server/store/schema.sql
+!dist/web/index.html
+!dist/web/assets/*
+!dist/web/*.txt

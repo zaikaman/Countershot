@@ -74,7 +74,7 @@ export function Collection({ client }: { client: CountershotClient }) {
   return (
     <section className="cs-panel cs-panel--wide cs-follow" aria-label="Collection checks">
       <div className="cs-section-head">
-        <h2 className="cs-subheading">
+        <h2 id="collection-heading" className="cs-subheading">
           {s.source === 'box' ? 'Box folder' : 'Local collection'} · {s.collectionAlias}
         </h2>
         <button type="button" className="cs-button cs-button--secondary" onClick={() => void check(s)} disabled={busy}>

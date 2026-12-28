@@ -40,9 +40,13 @@ function generateIdempotencyKey(): string {
   return `idem-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export class CountershotClient {
-  private lifetime = new AbortController();
-  private csrfToken: string | null = null;
+export class ApiClient {
+  constructor(readonly prefix = '') {}
+  url(path: string) {
+    return this.prefix + path;
+  }
+  protected lifetime = new AbortController();
+  protected csrfToken: string | null = null;
   private readonly etags = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private onSessionLost: (() => void) | null = null;
@@ -107,7 +111,7 @@ export class CountershotClient {
     }
 
     try {
-      const response = await fetch(path, {
+      const response = await fetch(this.url(path), {
         method,
         headers,
         credentials: 'same-origin',
@@ -153,7 +157,9 @@ export class CountershotClient {
       }
     }
   }
+}
 
+export class CountershotClient extends ApiClient {
   async previewFilm(id: string, digest: string, size: number, signal: AbortSignal) {
     const response = await fetch('/api/saves/' + encodeURIComponent(id) + '/preview', {
       cache: 'no-store',

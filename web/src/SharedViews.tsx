@@ -1,3 +1,4 @@
+import { usePeople } from './workspace';
 import { useEffect, useRef, useState } from 'react';
 import { Keepsake } from './Keepsake';
 import { BothSides } from './BothSides';
@@ -27,6 +28,7 @@ export function SharedViews({
   client: CountershotClient;
   announce: (message: string) => void;
 }) {
+  const { a, local } = usePeople();
   const [saves, setSaves] = useState<SaveView[]>([]);
   const [items, setItems] = useState<Share[]>([]);
   const [error, setError] = useState('');
@@ -40,8 +42,10 @@ export function SharedViews({
         const reply = await client.request<{ items: Share[] }>('/api/grants', { background: true, signal });
         if (signal.aborted) return;
         setItems(reply.data.items);
-        const list = await client.request<SaveList>('/api/saves', { background: true, signal });
-        if (!signal.aborted) setSaves(list.data.items);
+        if (!local) {
+          const list = await client.request<SaveList>('/api/saves', { background: true, signal });
+          if (!signal.aborted) setSaves(list.data.items);
+        }
         setError('');
       } catch {
         if (signal.aborted) return;
@@ -54,7 +58,7 @@ export function SharedViews({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [client, busy]);
+  }, [client, busy, local]);
   async function revoke(item: Share) {
     setBusy(true);
     try {
@@ -91,10 +95,10 @@ export function SharedViews({
             {item.status === 'active' ? (
               <>
                 <strong>
-                  {item.label} · {item.recipientLabel}
+                  {item.label} · {a}
                 </strong>
                 <p className="cs-muted">Playback until {new Date(item.expiry).toLocaleString()}</p>
-                {item.durationMs && (
+                {!local && item.durationMs && (
                   <Keepsake
                     client={client}
                     role="b"
@@ -191,6 +195,7 @@ export function SharedPlayer({
         same.currentTime = timeMs / 1000;
         same.muted = muted;
         same.volume = volume;
+        if (same.closest('[hidden]')) onReturn(recording, { timeMs, muted, volume });
       },
       close: (reason = '') => {
         setSession(null);

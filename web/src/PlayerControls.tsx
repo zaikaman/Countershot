@@ -1,6 +1,8 @@
+import { usePeople } from './workspace';
 import type { RefObject } from 'react';
 import type { ApprovedView } from '@shared/contracts';
 import type { Playback, PlayerState } from './playback';
+import { Icon } from './Identity';
 
 interface Props {
   state: PlayerState;
@@ -27,6 +29,7 @@ export function PlayerControls({
   toggleMute,
   changeVolume,
 }: Props) {
+  const { a } = usePeople();
   const { phase, elapsed } = state;
   const { durationMs } = view;
   const ended = phase === 'ended';
@@ -66,6 +69,7 @@ export function PlayerControls({
                 : controller.current?.resume()
           }
         >
+          <Icon name={ended ? 'reset' : playing ? 'pause' : 'play'} />
           {ended ? 'Replay' : playing ? 'Pause' : 'Play'}
         </button>
         {!ended && (
@@ -77,7 +81,7 @@ export function PlayerControls({
           Captions
         </button>
         <button className="cs-button cs-button--secondary" onClick={toggleMute}>
-          {muted ? 'Unmute' : 'Mute'}
+          <Icon name={muted ? 'mute' : 'sound'} /> {muted ? 'Unmute' : 'Mute'}
         </button>
         <input
           type="range"
@@ -91,7 +95,7 @@ export function PlayerControls({
         />
       </div>
       <p className="cs-muted">
-        Sound from Alex · {view.sourceLabel}
+        Sound from {a} · {view.sourceLabel}
         {muted || !volume ? ' (muted)' : ''}
       </p>
     </div>

@@ -1,8 +1,10 @@
+import { usePeople } from './workspace';
 import { useEffect, useMemo, type RefObject, useState, type FormEvent } from 'react';
 import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
 import type { WishSummary } from './WishStatus';
+import { Icon } from './Identity';
 
 export interface PlaybackPosition {
   timeMs: number;
@@ -38,8 +40,15 @@ export function RequestMoment({
   onWishCreated,
   onAnnounce,
 }: RequestMomentProps) {
+  const { b, local } = usePeople();
   const initialMs = initialPosition?.timeMs ?? Math.floor(recording.durationMs / 2);
   const initialStart = Math.max(0, Math.min(initialMs - 4000, recording.durationMs - 8000));
+  const [manual, setManual] = useState(!local);
+  function center(ms: number) {
+    const first = Math.max(0, Math.min(ms - 4000, recording.durationMs - 8000));
+    setStart(String(first / 1000));
+    setEnd(String(Math.min(first + 8000, recording.durationMs) / 1000));
+  }
   const [currentMs, setCurrentMs] = useState(initialMs);
   const [start, setStart] = useState(String(initialStart / 1000));
   const [end, setEnd] = useState(String(Math.min(recording.durationMs, initialStart + 8000) / 1000));
@@ -68,6 +77,7 @@ export function RequestMoment({
     setMoment(seconds);
     const ms = Math.round(Number(seconds) * 1000);
     if (!seconds || ms < 0 || ms >= recording.durationMs) return;
+    if (!manual) center(ms);
     setCurrentMs(ms);
     if (videoRef.current) {
       videoRef.current.pause();
@@ -91,7 +101,7 @@ export function RequestMoment({
     clampedStart <= instantMs &&
     instantMs < clampedEnd &&
     clampedEnd <= recording.durationMs;
-  const instantPct = clampedEnd > clampedStart ? ((instantMs - clampedStart) / (clampedEnd - clampedStart)) * 100 : 50;
+  const percent = (ms: number) => (ms / recording.durationMs) * 100 + '%';
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -135,52 +145,74 @@ export function RequestMoment({
 
   return (
     <section className="cs-film-stage" aria-labelledby="request-heading">
-      <div className="cs-stage-header">
-        <h2 id="request-heading" className="cs-stage-question">
-          {recording.perspectiveLabel}
-        </h2>
-        <span className="cs-muted cs-tabular">
-          {fmtClock(currentMs)} / {fmtClock(recording.durationMs)}
-        </span>
-      </div>
+      <div className="cs-monitor">
+        <div className="cs-stage-header">
+          <h2 id="request-heading" tabIndex={-1} className="cs-stage-question">
+            {recording.perspectiveLabel}
+          </h2>
+          <span className="cs-muted cs-tabular">
+            {fmtClock(currentMs)} / {fmtClock(recording.durationMs)}
+          </span>
+        </div>
 
-      <div className="cs-matte">
-        <video
-          ref={videoRef}
-          data-version={recording.versionId}
-          className="cs-video"
-          src={`/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`}
-          controls
-          playsInline
-          onLoadedMetadata={(e) => {
-            if (initialPosition) {
-              e.currentTarget.volume = initialPosition.volume;
-              e.currentTarget.muted = initialPosition.muted;
-            }
-            e.currentTarget.currentTime = currentMs / 1000;
-          }}
-          onTimeUpdate={(e) => {
-            const ms = Math.min(recording.durationMs - 1, Math.round(e.currentTarget.currentTime * 1000));
-            setCurrentMs(ms);
-            if (document.activeElement?.id !== 'cs-req-instant') setMoment(String(ms / 1000));
-          }}
-        />
-        {activeCue ? <p className="cs-caption-overlay">{activeCue}</p> : null}
-      </div>
+        <div className="cs-matte">
+          <video
+            ref={videoRef}
+            data-version={recording.versionId}
+            className="cs-video"
+            src={`/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`}
+            controls
+            playsInline
+            onLoadedMetadata={(e) => {
+              if (initialPosition) {
+                e.currentTarget.volume = initialPosition.volume;
+                e.currentTarget.muted = initialPosition.muted;
+              }
+              e.currentTarget.currentTime = currentMs / 1000;
+            }}
+            onTimeUpdate={(e) => {
+              const ms = Math.min(recording.durationMs - 1, Math.round(e.currentTarget.currentTime * 1000));
+              if (!manual) center(ms);
+              setCurrentMs(ms);
+              if (document.activeElement?.id !== 'cs-req-instant') setMoment(String(ms / 1000));
+            }}
+          />
+          {activeCue ? <p className="cs-caption-overlay">{activeCue}</p> : null}
+        </div>
 
-      <div className="cs-marker-bar" aria-hidden="true">
-        <span className="cs-marker-range" />
-        <span
-          className="cs-marker-diamond"
-          style={{ left: `${Math.max(2, Math.min(98, instantPct))}%` }}
-          title="Chosen moment"
-        />
+        <div className="cs-marker-bar" aria-hidden={!local}>
+          {local && (
+            <input
+              type="range"
+              aria-label="Scrub video"
+              aria-valuetext={fmtClock(currentMs)}
+              min="0"
+              max={recording.durationMs - 1}
+              step={1}
+              value={currentMs}
+              onChange={(e) => seek(String(Number(e.target.value) / 1000))}
+            />
+          )}
+
+          <span className="cs-marker-range" />
+          {valid && (
+            <span
+              className="cs-cut-range"
+              style={{ left: percent(clampedStart), width: percent(clampedEnd - clampedStart) }}
+            />
+          )}
+          {instantMs >= 0 && instantMs <= recording.durationMs && (
+            <span className="cs-marker-diamond" style={{ left: percent(instantMs) }} />
+          )}
+        </div>
       </div>
 
       <form className="cs-panel cs-panel--wide" onSubmit={(e) => void handleSubmit(e)}>
+        <p className="cs-subheading">Choose a moment</p>
         <p className="cs-hint">
-          Jo receives your optional question and the timing within this selection. The matcher compares sound patterns
-          once for this request. No video is shared.
+          {local
+            ? 'Play or drag the marker to find the moment. We’ll compare the highlighted sound.'
+            : 'Pause on the moment you want to find. Set the start and end of the sound to compare.'}
         </p>
 
         {error ? (
@@ -189,7 +221,25 @@ export function RequestMoment({
           </p>
         ) : null}
 
-        <div className="cs-inline-fields cs-inline-fields--three">
+        {local && (
+          <div className="window-summary">
+            <strong>
+              {fmtClock(clampedStart)} – {fmtClock(clampedEnd)}
+            </strong>
+            <button
+              type="button"
+              className="cs-quiet"
+              aria-expanded={manual}
+              onClick={() => {
+                if (manual) center(currentMs);
+                setManual(!manual);
+              }}
+            >
+              {manual ? 'Use automatic timing' : 'Adjust timing'}
+            </button>
+          </div>
+        )}
+        <div className="cs-inline-fields cs-inline-fields--three" hidden={!manual}>
           <div className="cs-field">
             <label htmlFor="cs-req-start" className="cs-label">
               Start (s)
@@ -242,10 +292,11 @@ export function RequestMoment({
 
         <div className="cs-field">
           <label htmlFor="cs-req-question" className="cs-label">
-            Question for Jo (optional)
+            Question for {b} (optional)
           </label>
           <input
             id="cs-req-question"
+            placeholder="Did you catch his reaction?"
             type="text"
             maxLength={240}
             className="cs-input"
@@ -254,24 +305,36 @@ export function RequestMoment({
           />
         </div>
 
+        <p className="cs-hint">
+          {b} receives your question and the timing within this selection. We compare sound patterns once. No
+          video is shared.
+        </p>
         {planning?.modelProvider ? (
           <label className="cs-checkbox-row">
             <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />
             <span>
-              Let {planning.modelProvider} suggest the next interval for this request. It receives the signal category,
-              allowed actions and attempts left. Your question, recordings and sound patterns stay private. A provider
-              charge may apply.
+              Let {planning.modelProvider} suggest the next interval for this request. It receives the signal
+              category, allowed actions and attempts left. Your question, recordings and sound patterns stay
+              private. A provider charge may apply.
             </span>
           </label>
         ) : planning?.modelMode === 'unavailable' ? (
           <p className="cs-hint">
-            Optional planning is unavailable. Search works locally. Ask the operator to check the provider settings.
+            Optional planning is unavailable. Search works locally. Ask the operator to check the provider
+            settings.
           </p>
         ) : null}
         {!pairActive ? (
-          <p className="cs-hint">Connect with Jo and select a recording from your paired collection.</p>
+          <p className="cs-hint">
+            {local ? (
+              <a href="#partner">Connect with your partner to start searching.</a>
+            ) : (
+              'Connect with Jo and select a recording from your paired collection.'
+            )}
+          </p>
         ) : null}
         <button type="submit" className="cs-button cs-button--primary" disabled={sending || !pairActive}>
+          <Icon name="frames" />
           {sending ? 'Searching sound patterns…' : 'Find another view'}
         </button>
       </form>

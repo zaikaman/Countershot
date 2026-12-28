@@ -1,3 +1,4 @@
+import { operationStatus } from './operations.js';
 import { mountCollection } from './collection.js';
 import type { ModelSetup } from '../agent/model.js';
 import { mountSaves } from './saves.js';
@@ -17,13 +18,16 @@ import { mountRecordingReadRoutes, mountRecordingUploadRoute } from './recording
 import { mountReviewRoutesOnB } from './reviews.js';
 import { createSessionHandlers } from './session.js';
 import { mountWishRoutesOnA } from './wishes.js';
-import type { HealthResponse, OperationStatus } from '../../shared/contracts.js';
+import type { HealthResponse } from '../../shared/contracts.js';
 
 export interface OwnerAppOptions {
   role: 'a' | 'b';
   db: DatabaseSync;
+  friendDb?: DatabaseSync | undefined;
   allowedOrigin: string;
   buildId: string;
+  cookieName?: string;
+  tokenPrefix?: string;
   mediaDir?: string | undefined;
   webDistDir?: string | undefined;
   clock?: (() => number) | undefined;
@@ -59,11 +63,12 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     db: options.db,
     role: options.role,
     allowedOrigin: options.allowedOrigin,
+    ...(options.cookieName ? { cookieName: options.cookieName } : {}),
     clock,
   });
 
   // Mount streaming raw MP4 upload BEFORE strictJsonBody so bytes never buffer in memory.
-  if (options.mediaDir) {
+  if (options.mediaDir && !options.tokenPrefix) {
     mountRecordingUploadRoute(app, {
       role: options.role,
       db: options.db,
@@ -82,7 +87,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
   });
   api.use(strictJsonBody({ maxBytes: 131_072 }));
 
-  api.post('/session', session.loginHandler);
+  if (!options.tokenPrefix) api.post('/session', session.loginHandler);
   api.get('/session', session.requireSession, session.getSessionHandler);
   api.delete('/session', session.requireSession, session.requireCsrf, session.logoutHandler);
 
@@ -97,6 +102,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     requireCsrf: session.requireCsrf,
   });
   mountConsentRoutes(api, {
+    friendDb: options.friendDb,
     role: options.role,
     db: options.db,
     clock,
@@ -109,22 +115,24 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     outputFolderAlias: options.outputFolderAlias,
   });
 
-  mountRecordingReadRoutes(api, {
-    role: options.role,
-    db: options.db,
-    mediaDir: options.mediaDir ?? mediaDir,
-    clock,
-    requireSession: session.requireSession,
-    requireCsrf: session.requireCsrf,
-  });
+  if (!options.tokenPrefix)
+    mountRecordingReadRoutes(api, {
+      role: options.role,
+      db: options.db,
+      mediaDir: options.mediaDir ?? mediaDir,
+      clock,
+      requireSession: session.requireSession,
+      requireCsrf: session.requireCsrf,
+    });
 
-  mountCaptionRoutes(api, {
-    role: options.role,
-    db: options.db,
-    clock,
-    requireSession: session.requireSession,
-    requireCsrf: session.requireCsrf,
-  });
+  if (!options.tokenPrefix)
+    mountCaptionRoutes(api, {
+      role: options.role,
+      db: options.db,
+      clock,
+      requireSession: session.requireSession,
+      requireCsrf: session.requireCsrf,
+    });
 
   if (options.role === 'a' && options.wishPeer) {
     mountWishRoutesOnA(api, {
@@ -152,52 +160,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     mountGrants(api, reviewOptions);
   }
 
-  api.get('/operations/:id', session.requireSession, (req: Request, res: Response) => {
-    const sess = req.countershotSession!;
-    const opId = String(req.params.id ?? '').trim();
-    const row = options.db
-      .prepare(
-        `SELECT operation_id, owner_id, session_hash, resource_id, revision, state, retry_after_ms, result_json, error_json
-         FROM operations
-         WHERE operation_id = ?`,
-      )
-      .get(opId) as
-      | {
-          operation_id: string;
-          owner_id: string | null;
-          session_hash: string | null;
-          resource_id: string;
-          revision: number;
-          state: OperationStatus['state'];
-          retry_after_ms: number;
-          result_json: string | null;
-          error_json: string | null;
-        }
-      | undefined;
-
-    if (
-      !row ||
-      row.owner_id !== sess.ownerId ||
-      (row.session_hash !== null && row.session_hash !== sess.tokenHash)
-    ) {
-      throw new ApiError('not_found', 'Operation not found.', 'Check your active tasks list.');
-    }
-
-    const parsedError = row.error_json
-      ? (JSON.parse(row.error_json) as NonNullable<OperationStatus['error']>)
-      : undefined;
-    const body: OperationStatus = {
-      operationId: row.operation_id,
-      resourceId: row.resource_id,
-      revision: row.revision,
-      state: row.state,
-      retryAfterMs: row.retry_after_ms,
-      ...(row.result_json ? { result: JSON.parse(row.result_json) as Record<string, unknown> } : {}),
-      ...(parsedError ? { error: parsedError } : {}),
-    };
-    res.setHeader('ETag', `"${row.revision}"`);
-    res.status(200).json(body);
-  });
+  api.get('/operations/:id', session.requireSession, operationStatus(options.db));
 
   // Unimplemented later routes fail closed with 404 JSON — never fall back to static HTML.
   api.use((_req: Request, _res: Response, next: NextFunction) => {

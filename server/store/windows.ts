@@ -13,7 +13,8 @@ type DB = DatabaseSync;
 type Clock = () => number;
 const indexes = new WeakMap<DB, IndexMode>();
 export function bindIndex(db: DB, index: IndexMode) {
-  if (db.prepare("SELECT value FROM meta WHERE key='role'").get()?.value !== 'b')
+  const role=db.prepare("SELECT value FROM meta WHERE key='role'").get()?.value;
+  if (role !== 'b' && !(role==='sample'&&index==='fixture'))
     throw Error('Only B can prepare sound search');
   indexes.set(db, index);
 }

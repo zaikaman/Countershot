@@ -1,8 +1,10 @@
+import { usePeople } from './workspace';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { usePlayback, type Session } from './usePlayback';
 import { SharedCaptions, type CaptionCue } from './Captions';
 import { PlayerControls } from './PlayerControls';
 import { Evidence } from './Evidence';
+import { Icon } from './Identity';
 
 export function BothSides({
   session,
@@ -13,6 +15,7 @@ export function BothSides({
   cues: CaptionCue[];
   selectedMs: number;
 }) {
+  const { a, b } = usePeople();
   const { view, close, original } = session;
 
   const dialog = useRef<HTMLDialogElement>(null);
@@ -45,39 +48,49 @@ export function BothSides({
       }}
     >
       <div className="cs-theater-head">
+        {session.client.prefix && <span>Simulating Alex</span>}
         <button className="cs-button cs-button--secondary" onClick={back}>
-          Back to my video
+          <Icon name="back" /> Back to my video
         </button>
         <div role="group" aria-label="Camera angle" className="cs-angles">
           {['Both', 'Alex', 'Jo'].map((name) => (
-            <button key={name} className="cs-button" aria-pressed={angle === name} onClick={() => setAngle(name)}>
-              {name}
+            <button
+              key={name}
+              className="cs-button"
+              aria-pressed={angle === name}
+              onClick={() => setAngle(name)}
+            >
+              {name === 'Alex' ? a : name === 'Jo' ? b : name}
             </button>
           ))}
         </div>
       </div>
       <div className="cs-pictures" data-angle={angle} data-ready={show}>
         <figure aria-hidden={angle === 'Jo'}>
-          <figcaption>Alex · {view.sourceLabel}</figcaption>
+          <figcaption>
+            {a} · {view.sourceLabel}
+          </figcaption>
           <video
             ref={front}
             src={session.source + '#t=' + view.startA / 1000 + ',' + view.endA / 1000}
             muted={muted}
             playsInline
             preload="auto"
-            aria-label="Original view from Alex"
+            aria-label={'Original view from ' + a}
             disablePictureInPicture
             disableRemotePlayback
           />
         </figure>
         <figure aria-hidden={angle === 'Alex'}>
-          <figcaption>Jo · {view.label}</figcaption>
+          <figcaption>
+            {b} · {view.label}
+          </figcaption>
           <video
             ref={side}
             muted
             playsInline
             preload="auto"
-            aria-label="Shared view from Jo"
+            aria-label={'Shared view from ' + b}
             disablePictureInPicture
             disableRemotePlayback
           />

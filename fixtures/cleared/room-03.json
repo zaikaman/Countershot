@@ -1,0 +1,32 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 2500,
+    "text": "[Laughter] It’s my dolphin."
+  },
+  {
+    "startMs": 2500,
+    "endMs": 6000,
+    "text": "What characteristics do you like about your animal?"
+  },
+  {
+    "startMs": 6000,
+    "endMs": 8500,
+    "text": "I like its tail. [laughter]"
+  },
+  {
+    "startMs": 8500,
+    "endMs": 11500,
+    "text": "No, I think dolphins are really…"
+  },
+  {
+    "startMs": 11500,
+    "endMs": 16000,
+    "text": "I don’t know, they’re smart and they’re cute."
+  },
+  {
+    "startMs": 16000,
+    "endMs": 20000,
+    "text": "They like swimming and that’s cool."
+  }
+]

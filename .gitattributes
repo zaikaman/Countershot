@@ -1,0 +1,2 @@
+fixtures/cleared/*.json text eol=lf
+fixtures/cleared/*.mp4 binary

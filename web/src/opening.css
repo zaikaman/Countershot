@@ -1,0 +1,102 @@
+/* The first frame is part of the HTML. It never holds up navigation. */
+#opening {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: #fbfaf6;
+  overflow: hidden;
+  transition: opacity 160ms ease-out, visibility 160ms;
+}
+#root:not(:empty) + #opening {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#root:not(:empty) + #opening * {
+  animation-play-state: paused;
+}
+.opening-lockup {
+  font-size: min(13vw, 11svh, 4.6rem);
+  text-align: center;
+  transform: translateY(-.16em);
+}
+.opening-prints {
+  width: 5.8em;
+  height: 3.4em;
+  margin: 0 auto .48em;
+  position: relative;
+  isolation: isolate;
+}
+.opening-prints span {
+  position: absolute;
+  top: .2em;
+  left: 50%;
+  width: 2.35em;
+  height: 2.95em;
+  box-sizing: border-box;
+  padding: .08em;
+  background: #fff;
+  border-radius: .23em;
+  box-shadow: 0 1px 2px #32290924, 0 .12em .28em #39280820, 0 .025em .05em #30260512;
+  transform-origin: 50% 93%;
+  transform: translateX(-50%) rotate(var(--tilt)) translateY(var(--rise));
+  animation: open-prints .74s cubic-bezier(.2,.82,.23,1.12) both;
+}
+.opening-prints span:nth-child(1) { --tilt: -29deg; --rise: .01em; margin-left: -.8em; }
+.opening-prints span:nth-child(2) { --tilt: 29deg; --rise: .01em; margin-left: .8em; }
+.opening-prints span:nth-child(3) { --tilt: -3deg; --rise: -.19em; }
+.opening-prints span img {
+  object-fit: cover;
+  border-radius: .16em;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #f1efe9;
+}
+.opening-prints span:first-child img { object-position: 40% 50%; }
+.opening-prints span:nth-child(2) img { object-position: 34% 50%; }
+.opening-clasp {
+  position: absolute;
+  left: 50%;
+  bottom: -.05em;
+  transform: translateX(-50%);
+  width: 1.13em;
+  filter: drop-shadow(0 .04em .035em #29190046);
+}
+.opening-name {
+  font: 720 1em/1 Fraunces, Georgia, serif;
+  font-variation-settings: 'opsz' 98;
+  letter-spacing: -.04em;
+  color: #141411;
+}
+.opening-sound {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  margin-top: .52em;
+}
+.opening-sound i {
+  width: 3px;
+  height: 7px;
+  background: #214de4;
+  border-radius: 3px;
+  animation: sound-pulse 1.05s infinite ease-in-out;
+}
+.opening-sound i:nth-child(2n) { height: 14px; animation-delay: -.24s; }
+.opening-sound i:nth-child(3n+1) { animation-delay: -.36s; }
+.opening-sound i:nth-child(3), .opening-sound i:nth-child(7) { height: 21px; animation-delay: -.12s; }
+.opening-sound i:nth-child(5) { height: 26px; }
+@keyframes sound-pulse {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(.41); }
+}
+@keyframes open-prints {
+  from { transform: translateX(-50%) rotate(0deg) translateY(.12em) scale(.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #opening, #opening * { animation: none; transition: none; }
+}

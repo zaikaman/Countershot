@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,7 +41,11 @@ export function validateLocalInputPath(candidate: string): string {
     throw new MediaError('invalid_path', 'Input path format is rejected.', 'Choose a valid local recording.');
   }
   if (!isWindowsDrivePath(trimmed) && FORBIDDEN_PROTOCOL_RE.test(trimmed)) {
-    throw new MediaError('invalid_path', 'Non-local media protocols are forbidden.', 'Supply a validated local file.');
+    throw new MediaError(
+      'invalid_path',
+      'Non-local media protocols are forbidden.',
+      'Supply a validated local file.',
+    );
   }
   if (/^(?:concat|subfile|pipe|tcp|udp|http|https|rtmp|rtsp|ftp|data|crypto):/i.test(trimmed)) {
     throw new MediaError('invalid_path', 'Disallowed media protocol.', 'Supply a validated local file.');
@@ -50,7 +55,11 @@ export function validateLocalInputPath(candidate: string): string {
   try {
     stat = fs.lstatSync(resolved);
   } catch {
-    throw new MediaError('unreadable_media', 'Media file could not be accessed.', 'Verify the file exists and retry.');
+    throw new MediaError(
+      'unreadable_media',
+      'Media file could not be accessed.',
+      'Verify the file exists and retry.',
+    );
   }
   if (!stat.isFile()) {
     throw new MediaError('invalid_path', 'Input path must refer to a regular file.', 'Choose an MP4 file.');
@@ -119,7 +128,12 @@ function readProcessRssBytes(pid: number): { promise: Promise<number | null>; ca
         resolve(Number(match[1]) * 1024);
       });
     });
-    return { promise, cancel: () => { cancelled = true; } };
+    return {
+      promise,
+      cancel: () => {
+        cancelled = true;
+      },
+    };
   }
   if (process.platform === 'win32') {
     let probeChild: ReturnType<typeof execFile> | undefined;
@@ -166,9 +180,14 @@ function killChildProcess(pid: number | undefined, killFn: () => boolean): void 
     // On Windows PATH may resolve to a Chocolatey shim. Killing just that
     // process leaves FFmpeg running and holding the output pipes open.
     if (process.platform === 'win32') {
-      execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 2500 }, (err) => {
-        if (err) killFn();
-      });
+      execFile(
+        'taskkill.exe',
+        ['/PID', String(pid), '/T', '/F'],
+        { windowsHide: true, timeout: 2500 },
+        (err) => {
+          if (err) killFn();
+        },
+      );
     } else {
       killFn();
     }
@@ -177,9 +196,22 @@ function killChildProcess(pid: number | undefined, killFn: () => boolean): void 
   }
 }
 
+export const mediaScope = new AsyncLocalStorage<{ limits: MediaLimits; signal: AbortSignal }>();
 export async function runMediaCommand(options: MediaCommandOptions): Promise<MediaCommandResult> {
+  const scope = mediaScope.getStore();
+  if (scope)
+    options = {
+      ...options,
+      limits: scope.limits,
+      timeoutMs: Math.min(
+        options.timeoutMs ?? Infinity,
+        options.binary === 'ffprobe' ? scope.limits.probeTimeoutMs : scope.limits.mediaTimeoutMs,
+      ),
+      signal: options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope.signal,
+    };
   const limits: MediaLimits = { ...DEFAULT_MEDIA_LIMITS, ...options.limits };
-  const timeoutMs = options.timeoutMs ?? (options.binary === 'ffprobe' ? limits.probeTimeoutMs : limits.mediaTimeoutMs);
+  const timeoutMs =
+    options.timeoutMs ?? (options.binary === 'ffprobe' ? limits.probeTimeoutMs : limits.mediaTimeoutMs);
   const maxStdoutBytes = options.maxStdoutBytes ?? limits.renderMaxBytes;
   const maxStderrBytes = limits.stderrMaxBytes;
   const maxMemoryBytes = limits.mediaMemoryMiB * 1024 * 1024;
@@ -209,7 +241,11 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
         return;
       }
 
-      const child = spawn(options.binary, options.args, {
+      const args =
+        scope && options.binary === 'ffmpeg'
+          ? ['-threads', '1', '-filter_threads', '1', ...options.args]
+          : options.args;
+      const child = spawn(options.binary, args, {
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -300,7 +336,11 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
             const mediaErr =
               err instanceof MediaError
                 ? err
-                : new MediaError('process_failed', 'Stream processing failed.', 'Retry with a valid recording.');
+                : new MediaError(
+                    'process_failed',
+                    'Stream processing failed.',
+                    'Retry with a valid recording.',
+                  );
             failAndKill(mediaErr);
           }
         } else {

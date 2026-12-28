@@ -8,6 +8,8 @@ import { atomic } from '../store/database.js';
 import { reserveGeneration } from '../store/windows.js';
 import { commitWithOutboxEvent } from '../store/events.js';
 import {
+  allowBothWays,
+  allowsBothWays,
   DEFAULT_PAIR_LIFETIME_MS,
   DISCLOSURE_VERSION,
   getCurrentPair,
@@ -25,6 +27,7 @@ export type ConsentPeerNotifier = ScopePeer;
 export interface ConsentRouteOptions {
   role: 'a' | 'b';
   db: DatabaseSync;
+  friendDb?: DatabaseSync | undefined;
   clock: () => number;
   requireSession: RequestHandler;
   requireCsrf: RequestHandler;
@@ -35,7 +38,13 @@ export interface ConsentRouteOptions {
   outputFolderAlias?: string | undefined;
 }
 
-function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSync, now: number) {
+function serializePair(
+  pair: PairRecord | null,
+  role: 'a' | 'b',
+  db: DatabaseSync,
+  now: number,
+  friendDb?: DatabaseSync,
+) {
   if (!pair) {
     return { status: 'unpaired' as const };
   }
@@ -48,6 +57,15 @@ function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSyn
           .get()?.due
       : null;
   return {
+    ...(friendDb
+      ? {
+          twoWay: allowsBothWays(db, pair.pairAlias)
+            ? allowsBothWays(friendDb, pair.pairAlias)
+              ? 'enabled'
+              : 'waiting'
+            : 'off',
+        }
+      : {}),
     pairAlias: pair.pairAlias,
     scopeRevision: pair.scopeRevision,
     status: pair.status,
@@ -105,7 +123,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     if (pair) {
       res.setHeader('ETag', `"${pair.scopeRevision}"`);
     }
-    res.status(200).json(serializePair(pair, options.role, options.db, options.clock()));
+    res.status(200).json(serializePair(pair, options.role, options.db, options.clock(), options.friendDb));
   });
 
   api.post(
@@ -119,7 +137,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
         const pair = getPairByAlias(options.db, String(body.pairAlias));
         if (!pair) throw new ApiError('not_found', 'Pairing not found.', 'Refresh pairing details.');
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.json(serializePair(pair, options.role, options.db, options.clock()));
+        res.json(serializePair(pair, options.role, options.db, options.clock(), options.friendDb));
       },
     }),
     async (req: Request, res: Response, next: NextFunction) => {
@@ -129,6 +147,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
           'collectionAlias',
           'searchDisclosureVersion',
           'featureProcessingConsent',
+          ...(options.friendDb ? ['twoWay'] : []),
         ]);
         if (!isNonEmptyString(body.invitation, 128) || !isNonEmptyString(body.collectionAlias, 64)) {
           throw new ApiError(
@@ -164,7 +183,11 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
             collectionAlias === 'countershot-output-private' ||
             (!source && collectionAlias === (options.inputFolderAlias ?? 'countershot-input')))
         )
-          throw new ApiError('conflict', 'Folder unavailable.', 'Choose the configured input or your local library.');
+          throw new ApiError(
+            'conflict',
+            'Folder unavailable.',
+            'Choose the configured input or your local library.',
+          );
         if (source) {
           try {
             await verifyBox(source);
@@ -197,6 +220,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
             expiresAtIso: check.expiresAt,
           });
 
+          if (options.friendDb && body.twoWay === true) allowBothWays(options.db, pair.pairAlias);
           if (options.role === 'b') {
             try {
               reserveGeneration(options.db, pair.pairAlias, pair.scopeRevision, collectionAlias);
@@ -233,7 +257,9 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
         await reconcileScope(options.db, options.clock, options.peer);
 
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.status(201).json(serializePair(pair, options.role, options.db, options.clock()));
+        res
+          .status(201)
+          .json(serializePair(pair, options.role, options.db, options.clock(), options.friendDb));
       } catch (err) {
         next(err);
       }

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
@@ -13,7 +15,43 @@ export default defineConfig(({ mode }) => {
     root: webRoot,
     base: isSample ? '/sample/' : '/',
     envPrefix: 'VITE_',
-    plugins: [react()],
+    plugins: [
+      react(),
+      !isSample && {
+        name: 'opening-frame',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html
+            .replace('</head>', '<link rel="stylesheet" href="/src/opening.css" /></head>')
+            .replace('<!-- opening -->', readFileSync(path.join(webRoot, 'opening.html'), 'utf8')),
+        },
+      },
+      isSample && {
+        name: 'sample-entry',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html.replace('/src/main.tsx', '/src/Sample.tsx'),
+        },
+      },
+      isSample && {
+        name: 'sample-release',
+        generateBundle(_options, bundle) {
+          const hash = createHash('sha256');
+          for (const name of Object.keys(bundle).sort()) {
+            const file = bundle[name]!;
+            hash.update(name).update(file.type === 'chunk' ? file.code : file.source);
+          }
+          const artifact = hash.digest('hex');
+          const buildId = process.env.COUNTERSHOT_BUILD_ID ?? 'local-' + artifact.slice(0, 12);
+          if (!/^[a-zA-Z0-9_.-]{1,100}$/.test(buildId)) throw Error('Invalid build ID');
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: JSON.stringify({ role: 'sample', buildId, artifact }),
+          });
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@shared': path.resolve(repoRoot, 'shared'),

@@ -1,0 +1,29 @@
+# Countershot interface
+
+[Retro](https://retro.app/) inspired the white space, expressive serif type and image strips. Countershot uses a paired camera mark, a warm paper landing page, a white workspace and dark playback surfaces. [Google Photos](https://support.google.com/photos/answer/7378858?hl=en) informed the invitation and acceptance sequence. [Dropbox Replay](https://help.dropbox.com/installs/dropbox-replay) informed the review queue and playback experience. The same actions work in the private owner build and the isolated sample wherever permissions allow.
+
+## Components
+
+- `opening.html` and `opening.css` provide the first frame while account access is checked. Three prints fan out around the chrome mark and a sound wave signals activity. The first React view dismisses the frame immediately. Reduced motion keeps it still. The isolated sample omits this markup.
+- The active friend selector shows the name and handle of each friend. Both friends see outgoing Requests and incoming Reviews. Opening a video from Library lets either person choose a moment. Switching rotates the session and opens that friend's permissions. Library follows the account. Requests, reviews and grants follow the selected friend. Each video shows who can request clips. Use the same friend picker for uploads and Manage access, with no friends selected by default.
+- `Identity.tsx` provides the wordmark and one-color icons. Put the action in the button's text or accessible name. Icons are decorative.
+- `styles.css` defines the base type, colors, controls, lists and editing layout. Use Fraunces for the question and section titles, Instrument Sans for controls and reading, and tabular figures for the clock. Cobalt marks the current destination and primary actions in the workspace. Black anchors the next step against a pale blue panel. Red marks the chosen instant.
+- `welcome.css` and `Welcome.tsx` own the illustrated guide. Decorative images stay outside the recording library and sample build.
+- `Entry.tsx` and `entry.css` cover public information, a two-camera example and account access. The photo fan gives way to an actual recording on the signed-in dashboard once there is a video.
+- `Dashboard.tsx`, `Account.tsx` and `dashboard.css` handle navigation, first use, partner links and account settings. Keep the next action aligned with actual consent, library and request state. The sidebar becomes labeled navigation across the top on narrow screens.
+- `sample.css` keeps the selected video uncropped. Cropped neighbors show other recordings available to Alex. Buttons move below the video on phones. The select exposes the same choices by name.
+- `dialogs.css` covers synchronized playback, timing evidence and save decisions. Keep both cameras on one clock. The cut stays private until the contributor has played it with sound, confirmed it and chosen to share it. A permanent save requires its own approval.
+
+## Review
+
+Run `npm run build`, `npm run typecheck`, `npm run lint` and `npm run test:browser` from the repository root. Inspect sign-in and the sample at 320, 390, 768, 1024 and 1440 pixels. Check keyboard return from dialogs, large default text, reduced motion, touch targets, long captions and portrait footage. The initial session check returns 401 for a signed-out owner.
+
+The Docker sample includes only explicitly listed assets. Update `infra/sample.Dockerfile.dockerignore` when adding a new font or image to that build.
+
+## Assets
+
+The fonts are self-hosted. See the [Fraunces license](public/Fraunces-OFL.txt) and [Instrument Sans license](public/InstrumentSans-OFL.txt).
+
+The landing page and guide use seven local copies of [Unsplash photographs](https://unsplash.com/license). Their filenames retain the source identifiers. In the guide’s source order they show the [coast](https://images.unsplash.com/photo-1516483638261-f4dbaf036963), [dog](https://images.unsplash.com/photo-1530281700549-e82e7bf110d6), [concert](https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3), [portrait](https://images.unsplash.com/photo-1524250502761-1ac6f2e30d43), [surfer](https://images.unsplash.com/photo-1502680390469-be75c86b636f), [sunset](https://images.unsplash.com/photo-1511632765486-a01980e01a18) and [gathering](https://images.unsplash.com/photo-1517457373958-b7bdd4587205).
+
+The working sample uses the existing cleared [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) recordings and displays the source, modifications and license from the fixture manifest.

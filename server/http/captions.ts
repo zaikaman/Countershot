@@ -1,13 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Request, RequestHandler, Response, Router } from 'express';
 import { validateCaptionCues, type CaptionCue } from '../media/captions.js';
-import { getCurrentRecordingById } from '../store/pairs.js';
+import { getCurrentRecordingById, type RecordingVersionRecord } from '../store/pairs.js';
 import { ApiError, assertExactKeys } from './errors.js';
 import { requireIfMatch } from './middleware.js';
 
 export interface CaptionRouteOptions {
   role: 'a' | 'b';
   db: DatabaseSync;
+  personalRecording?: (req: Request, id: string) => RecordingVersionRecord | null;
   clock: () => number;
   requireSession: RequestHandler;
   requireCsrf: RequestHandler;
@@ -16,7 +17,9 @@ export interface CaptionRouteOptions {
 export function mountCaptionRoutes(api: Router, options: CaptionRouteOptions): void {
   api.get('/recordings/:id/captions', options.requireSession, (req: Request, res: Response) => {
     const id = String(req.params.id ?? '').trim();
-    const rec = getCurrentRecordingById(options.db, options.role, id);
+    const rec = options.personalRecording
+      ? options.personalRecording(req, id)
+      : getCurrentRecordingById(options.db, options.role, id);
     if (!rec) {
       throw new ApiError('not_found', 'Recording not found.', 'Refresh your library.');
     }
@@ -42,7 +45,9 @@ export function mountCaptionRoutes(api: Router, options: CaptionRouteOptions): v
     options.requireCsrf,
     (req: Request, res: Response) => {
       const id = String(req.params.id ?? '').trim();
-      const rec = getCurrentRecordingById(options.db, options.role, id);
+      const rec = options.personalRecording
+        ? options.personalRecording(req, id)
+        : getCurrentRecordingById(options.db, options.role, id);
       if (!rec) {
         throw new ApiError('not_found', 'Recording not found.', 'Refresh your library.');
       }

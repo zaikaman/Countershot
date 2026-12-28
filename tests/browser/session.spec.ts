@@ -32,12 +32,31 @@ test('owner sign-in, keyboard navigation, logout, cross-origin isolation and ope
   try {
     await pageA.goto(cluster.aUrl);
     await expect(pageA.getByRole('heading', { name: /sign in/i })).toBeVisible();
+    const guide = pageA.getByRole('button', { name: 'How it works' });
+    await guide.press('Enter');
+    const dialog = pageA.getByRole('dialog', { name: 'How it works' });
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await pageA.keyboard.press('Escape');
+    await expect(guide).toBeFocused();
+    expect(await pageA.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     // Keyboard sign-in on A.
     await pageA.getByLabel(/username/i).fill(cluster.users.a.username);
     await pageA.getByLabel(/password/i).fill(cluster.users.a.password);
     await pageA.getByRole('button', { name: /sign in/i }).press('Enter');
     await expect(pageA.getByRole('button', { name: /sign out/i })).toBeVisible();
+    await expect(pageA.getByLabel('Invitation')).toBeVisible();
+    await expect(pageA.getByRole('button', { name: 'Agree and connect' })).toBeEnabled();
+    await pageA.setViewportSize(hasTouch ? { width: 320, height: 720 } : { width: 1024, height: 768 });
+    expect(await pageA.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await pageA.screenshot({ path: info.outputPath('pairing.png'), fullPage: true, scale: 'css' });
+    const nav = pageA.getByRole('navigation', { name: 'Workspace' });
+    await nav.getByRole('link', { name: 'Recordings' }).press('Enter');
+    await expect(pageA.getByRole('heading', { name: 'Your recordings' })).toBeInViewport();
+    await nav.getByRole('link', { name: 'Partner' }).press('Enter');
+    await expect(pageA.getByLabel('Invitation')).toBeInViewport();
+    await pageA.setViewportSize(viewport!);
 
     // Separate profile B remains unauthenticated.
     await pageB.goto(cluster.bUrl);

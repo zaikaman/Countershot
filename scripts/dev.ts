@@ -1,26 +1,55 @@
+import { spawn } from 'node:child_process';
 import { loadRoleConfig } from '../server/config.js';
 import { runWorker } from '../server/worker.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startTestCluster } from '../tests/support/cluster.js';
+import { startLocalCluster } from '../server/local-cluster.js';
+import { createWorkspaces } from '../server/workspaces.js';
 
-const baseRoot = process.env.COUNTERSHOT_DATA_ROOT?.trim() || path.join(os.tmpdir(), `countershot-dev-${Date.now()}`);
+const baseRoot =
+  process.env.COUNTERSHOT_DATA_ROOT?.trim() || path.join(os.tmpdir(), `countershot-dev-${Date.now()}`);
 
 fs.mkdirSync(baseRoot, { recursive: true });
 
-void startTestCluster({
+void startLocalCluster({
   dataRoot: baseRoot,
   aPort: 4101,
   bPort: 4102,
 })
   .then((cluster) => {
+    const workspaceOrigin = 'http://127.0.0.1:4100';
+    const workspace = createWorkspaces(
+      process.env.COUNTERSHOT_WORKSPACES ?? path.join(os.homedir(), '.countershot', 'workspaces'),
+      workspaceOrigin,
+    );
+    const workspaceServer = workspace.app.listen(4100, '127.0.0.1');
+    workspaceServer.on('error', () =>
+      console.error('Workspace port 4100 unavailable. Check whether npm start is already running.'),
+    );
+    // Never inherit private environment variables in the visitor process.
+    const sample = spawn(process.execPath, ['dist/sample/server.mjs'], {
+      stdio: 'inherit',
+      windowsHide: true,
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        TEMP: os.tmpdir(),
+        TMP: os.tmpdir(),
+        PORT: '4104',
+        COUNTERSHOT_SAMPLE_WORK_ROOT: path.join(baseRoot, 'sample'),
+      },
+    });
+    sample.once('exit', () => {
+      if (!stopping) console.error('Sample stopped. Check port 4104 and the built sample.');
+    });
     console.log(
       JSON.stringify({
         event: 'dev_cluster_ready',
+        workspaceUrl: workspaceOrigin,
         aUrl: cluster.aUrl,
         bUrl: cluster.bUrl,
-        sampleReservedPort: 4104,
+        sampleUrl: 'http://127.0.0.1:4104/sample/',
         peerUrls: cluster.peerUrls,
         note: 'Credentials stored privately under dataRoot/private/bootstrap.json (never logged).',
       }),
@@ -69,7 +98,9 @@ void startTestCluster({
     const shutdown = () => {
       stopping = true;
       clearTimeout(timer);
-      void cluster.stop().then(() => process.exit(0));
+      sample.kill();
+      workspaceServer.close();
+      void Promise.all([cluster.stop(), workspace.stop()]).then(() => process.exit(0));
     };
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);

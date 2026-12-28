@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApprovedView, PlayPermission } from '@shared/contracts';
-import type { CountershotClient } from './client';
+import type { ApiClient } from './client';
 import { observeFrames, Playback, type PlayerState } from './playback';
 
 export interface Session {
-  client: CountershotClient;
+  client: ApiClient;
   base: string;
   tag: string;
   view: ApprovedView;
@@ -38,7 +38,7 @@ export function usePlayback(session: Session, volume: number) {
       a,
       b,
       view,
-      url: base + '/media',
+      url: client.url(base + '/media'),
       now: () => performance.now(),
       authorize: async (body, signal) => {
         const reply = await client.request<PlayPermission>(base + '/playback', {

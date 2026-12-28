@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { mediaScope } from './process.js';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import {
@@ -208,7 +209,7 @@ export class AnalysisWorkerPool {
 
   async runExtract(req: WorkerExtractRequest, signal?: AbortSignal): Promise<ExtractedLandmarks> {
     const minimal = buildMinimalExtractPayload(req);
-    const raw = (await this.enqueue(minimal, signal, req.windowStartMs, req.windowEndMs)) as ExtractedLandmarks;
+    const raw = (await this.enqueue(minimal, signal ?? mediaScope.getStore()?.signal, req.windowStartMs, req.windowEndMs)) as ExtractedLandmarks;
     return {
       extractorVersion: raw.extractorVersion,
       startMs: req.windowStartMs,

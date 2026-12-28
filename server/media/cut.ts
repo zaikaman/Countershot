@@ -1,10 +1,11 @@
+import path from 'node:path';
 import fs from 'node:fs';
 import { intersectApprovedOnB } from '../../shared/timing.js';
 import type { RecordingVersionRecord } from '../store/pairs.js';
 import type { ReviewRecord, WishInstructionRecord } from '../store/wishes.js';
 import { ApiError } from '../http/errors.js';
 import { RENDER_MAX_BYTES } from './limits.js';
-import { runMediaCommand } from './process.js';
+import { mediaScope, runMediaCommand } from './process.js';
 
 export function bounds(
   r: ReviewRecord,
@@ -93,8 +94,9 @@ export async function renderCut(file: string, out: string, start: number, end: n
   const u = start / 1000,
     v = end / 1000,
     span = (end - start) / 1000;
-  const disk = fs.statfsSync(file);
-  if (disk.bavail * disk.bsize < RENDER_MAX_BYTES) throw Error('Storage unavailable');
+  const limit = mediaScope.getStore()?.limits.renderMaxBytes ?? RENDER_MAX_BYTES;
+  const disk = fs.statfsSync(path.dirname(out));
+  if (disk.bavail * disk.bsize < limit) throw Error('Storage unavailable');
   // Trim before resampling. Both tracks use the same elapsed origin, including a delayed audio start.
   await runMediaCommand({
     binary: 'ffmpeg',
@@ -143,7 +145,7 @@ export async function renderCut(file: string, out: string, start: number, end: n
       '-t',
       String(span),
       '-fs',
-      String(RENDER_MAX_BYTES),
+      String(limit),
       '-movflags',
       '+faststart',
       '-f',

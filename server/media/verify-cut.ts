@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { RENDER_MAX_BYTES } from './limits.js';
-import { runMediaCommand } from './process.js';
+import { mediaScope, runMediaCommand } from './process.js';
 
 interface Frame {
   media_type: string;
@@ -125,7 +125,12 @@ export async function verifyCut(
   combined?: { left: string; right: string; excerpt: string },
 ) {
   const stat = await fs.promises.lstat(file);
-  if (!stat.isFile() || !stat.size || stat.size >= RENDER_MAX_BYTES) throw Error('Invalid cut size');
+  if (
+    !stat.isFile() ||
+    !stat.size ||
+    stat.size >= (mediaScope.getStore()?.limits.renderMaxBytes ?? RENDER_MAX_BYTES)
+  )
+    throw Error('Invalid cut size');
   // -show_frames decodes both streams independently of the render. Verify every
   // presented timestamp and the decoded AAC tail, including the final padded packet.
   const { stdout, stderr } = await runMediaCommand({

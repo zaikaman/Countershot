@@ -1,26 +1,74 @@
 {
   "schemaVersion": 1,
-  "status": "pending_cleared_footage",
-  "generatedAt": "2026-12-27T18:00:00.000Z",
-  "syntheticMarkers": [
+  "status": "ready",
+  "generatedAt": "2026-12-28T08:11:46.5034648Z",
+  "staging": "Staged design meeting. Camera roles are simulated.",
+  "attribution": "AMI Meeting Corpus, ES2011a · University of Edinburgh, Idiap and TNO · CC BY 4.0 · Trimmed, amplified and captioned",
+  "items": [
     {
-      "alias": "synth-positive-pos-lag",
-      "purpose": "timing_positive",
-      "durationMs": 12000,
-      "markerMs": [1500, 3200, 6400]
+      "alias": "room-01",
+      "label": "The drawing",
+      "ownerRole": "a",
+      "selectedMs": 10000,
+      "permissionClass": "publication",
+      "clearanceRef": "AMI-ES2011a-CC-BY-4.0",
+      "orientation": "landscape",
+      "durationMs": 20000,
+      "sha256": "7b3cd580bf7e46d65d51f4a2462e40f92a779678f95f446caee1cddfd6d133e0",
+      "captionFile": "room-01.json",
+      "captionSha256": "f07e491c42337cc68314531249266b95f34af42ee490bf999e3646f4e62ac2da"
     },
     {
-      "alias": "synth-negative-unrelated",
-      "purpose": "timing_negative",
-      "durationMs": 10000,
-      "markerMs": [2000, 7000]
+      "alias": "room-02",
+      "label": "Another laugh",
+      "ownerRole": "a",
+      "selectedMs": 11000,
+      "permissionClass": "publication",
+      "clearanceRef": "AMI-ES2011a-CC-BY-4.0",
+      "orientation": "landscape",
+      "durationMs": 20000,
+      "sha256": "4cfb8becfbd1333ace8049eaa659106fc2681d6b01e0a795255bcd9245b69ad7",
+      "captionFile": "room-02.json",
+      "captionSha256": "fad2821995530f553c3e714f9a1daf8b6403135a19d70ac693ac50aa472fb864"
     },
     {
-      "alias": "synth-trim-boundary",
-      "purpose": "trim_boundary",
-      "durationMs": 10000,
-      "markerMs": [1900, 2000, 8000, 8100]
+      "alias": "room-03",
+      "label": "The question",
+      "ownerRole": "a",
+      "selectedMs": 5000,
+      "permissionClass": "publication",
+      "clearanceRef": "AMI-ES2011a-CC-BY-4.0",
+      "orientation": "landscape",
+      "durationMs": 20000,
+      "sha256": "697b5022934e853a894779928f5dddfd126a86bfcf2cd89e9276dd5c60f0bfc0",
+      "captionFile": "room-03.json",
+      "captionSha256": "7591a54de50cd5106d56c18765993343e0f30174d5d9d23b8a008472aa9e2acb"
+    },
+    {
+      "alias": "seat-01",
+      "label": "Across the table",
+      "ownerRole": "b",
+      "selectedMs": 12000,
+      "permissionClass": "publication",
+      "clearanceRef": "AMI-ES2011a-CC-BY-4.0",
+      "orientation": "landscape",
+      "durationMs": 20000,
+      "sha256": "21813e68a0b80af7098013abe90b1f97775e9ba576a127d812cc2d3562d1afd8",
+      "captionFile": "seat-01.json",
+      "captionSha256": "1e064a7eb681f38cd269ffb46ec2954d392b08ebaf16f2a67015f33a01b216b8"
+    },
+    {
+      "alias": "seat-02",
+      "label": "Beside the board",
+      "ownerRole": "b",
+      "selectedMs": 13000,
+      "permissionClass": "publication",
+      "clearanceRef": "AMI-ES2011a-CC-BY-4.0",
+      "orientation": "landscape",
+      "durationMs": 20000,
+      "sha256": "5f9532e5f7bb9c2046a8f601a34226e4e6ba9c4e3e19d7c4b7776152de8c2f02",
+      "captionFile": "seat-02.json",
+      "captionSha256": "d342d47ec0c343ab00c2b10e09ec8a87627f81644ac99df9510f64ca12ca799f"
     }
-  ],
-  "items": []
+  ]
 }
