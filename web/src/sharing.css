@@ -1,0 +1,150 @@
+.mail-actions .moment-invite {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: #173fbf;
+}
+.moment-invite .cs-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.group-portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  padding-right: 0.55rem;
+}
+.group-portrait span {
+  width: 42%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  font: 580 clamp(1.35rem, 2vw, 2.25rem) var(--title);
+  background: #fee5b8;
+  color: #52331c;
+  box-shadow: 0 0 0 3px white;
+}
+.group-portrait span + span {
+  margin-left: -12%;
+  color: #173887;
+  background: #d1e0ff;
+}
+.group-portrait span:nth-child(3) {
+  background: #cfeadc;
+  color: #144530;
+}
+.share-names {
+  font-size: 0.95rem;
+  margin-bottom: 0.45rem;
+  overflow-wrap: anywhere;
+}
+.group-confirm,
+.shared-moment > .cs-alert {
+  grid-column: 2/-1;
+}
+.group-confirm {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.group-confirm p {
+  flex-basis: 100%;
+}
+dialog.share-permission {
+  width: min(33rem, 100% - 1.5rem);
+  padding: clamp(1.1rem, 2.5vw, 1.85rem);
+  border-radius: 1.65rem;
+}
+.share-permission header,
+.share-deadline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.55rem;
+}
+.share-permission header h2 {
+  font: 560 clamp(1.72rem, 4vw, 2.3rem)/1.08 var(--title);
+  letter-spacing: -0.05em;
+}
+.share-permission header button {
+  padding: 0.55rem;
+  min-width: 44px;
+  min-height: 44px;
+}
+.share-permission header {
+  margin-bottom: 0.75rem;
+}
+.share-people {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0.85rem 0 1rem;
+}
+.share-people span {
+  background: var(--wash);
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0.42rem 0.75rem;
+  border-radius: 1rem;
+}
+.share-people strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.share-preview {
+  display: block;
+  width: 100%;
+  height: clamp(9rem, 28dvh, 18rem);
+  object-fit: contain;
+  background: #10100f;
+  border-radius: 1rem;
+  margin-top: 0.5rem;
+}
+.share-deadline {
+  font-size: 0.87rem;
+  margin: 0.6rem 0 0.9rem;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.share-permission .cs-checkbox-row {
+  margin: 1rem 0;
+  font-weight: 580;
+}
+.share-permission > .cs-button--primary {
+  width: 100%;
+  margin-top: 0.3rem;
+}
+.shared-moment .mail-actions {
+  max-width: 17rem;
+}
+.mail-actions > .cs-alert {
+  max-width: 16rem;
+}
+@media (max-width: 600px) {
+  .group-portrait {
+    padding: 0.7rem 0;
+    align-self: start;
+  }
+  .group-portrait span {
+    font-size: 1rem;
+    box-shadow: 0 0 0 2px white;
+  }
+  .group-confirm,
+  .shared-moment > .cs-alert {
+    grid-column: 1/-1;
+  }
+  .shared-moment .mail-actions {
+    max-width: none;
+  }
+  .share-permission .cs-hint,
+  .share-deadline {
+    font-size: 0.84rem;
+  }
+  .share-permission {
+    font-size: 0.93rem;
+  }
+}

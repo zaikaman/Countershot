@@ -30,7 +30,7 @@ export function liveSession(db: DatabaseSync, hash: string, now: number) {
     .get(hash, time, time);
 }
 
-function local(ctx: Authority, input: AuthorizationInput) {
+export function validateLocalAuthorization(ctx: Authority, input: AuthorizationInput) {
   const { db, clock } = ctx;
   const g = input.kind === 'release' ? grant(db, input.grantAlias) : null;
   if (input.kind === 'release' && (!g || g.revision !== input.grantRevision)) return deny();
@@ -128,7 +128,7 @@ export async function authorize(
 ) {
   const start = ctx.clock(),
     mono = performance.now();
-  const initial = local(ctx, input);
+  const initial = validateLocalAuthorization(ctx, input);
   const { instruction: w, source, cut } = initial;
   if (!ctx.peer) return deny('service_unavailable');
   const active = await ctx.peer
@@ -178,7 +178,7 @@ export async function authorize(
     if (
       ctx.clock() >= expires ||
       performance.now() - mono >= 2000 ||
-      JSON.stringify(local(ctx, input)) !== JSON.stringify(initial)
+      JSON.stringify(validateLocalAuthorization(ctx, input)) !== JSON.stringify(initial)
     )
       deny('conflict');
   };

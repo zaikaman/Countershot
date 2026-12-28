@@ -62,7 +62,7 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
 .cs-transport-row { justify-content: center; margin: .25rem 0 .8rem; }
 .cs-transport-row input { flex: 1 1 7rem; max-width: 10rem; }
 .cs-transport-row .cs-button--primary { min-width: 7rem; }
-.cs-theater > div:last-child > .cs-button { background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: .2rem; }
+.cs-theater > div > .cs-quiet { margin-inline: auto; }
 .cs-evidence { text-align: left; }
 .cs-evidence .cs-section-head { position: sticky; top: 0; z-index: 1; background: var(--paper); }
 .cs-evidence .cs-subheading { font-size: clamp(1.5rem, 5vw, 2.15rem); }

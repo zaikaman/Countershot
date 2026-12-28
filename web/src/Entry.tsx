@@ -110,7 +110,6 @@ export function Landing({
   const start = (
     <a className="cs-button cs-button--primary" href={canCreate ? '/signup' : '/login'}>
       {canCreate ? (restricted ? 'Set up workspace' : 'Create account') : 'Sign in'}
-      <Icon name="arrow" />
     </a>
   );
   return (
@@ -206,7 +205,7 @@ export function Landing({
               decision. Either person can disconnect to end access.
             </p>
             <a href="#questions">
-              Read about access <Icon name="arrow" />
+              Read about access
             </a>
           </div>
         </section>
@@ -234,13 +233,10 @@ export function Landing({
                 : 'Your private server stores your library. Check the connection details before agreeing to any processing by external providers.',
             ],
           ].map(([q, a]) => (
-            <details key={q}>
-              <summary>
-                {q}
-                <Icon name="plus" />
-              </summary>
+            <div key={q}>
+              <h3>{q}</h3>
               <p>{a}</p>
-            </details>
+            </div>
           ))}
         </section>
         <section className="closing">
@@ -378,7 +374,7 @@ export function Access({
               />
             </label>
             <button type="button" onClick={() => setShow(!show)}>
-              {show ? 'Hide' : 'Show'}
+              {show ? 'Hide' : 'Show'}<span className="cs-sr-only"> password</span>
             </button>
           </div>
           {signup && !create && !recover && (
@@ -388,7 +384,6 @@ export function Access({
           )}
           <button type="submit" className="cs-button cs-button--primary" disabled={busy}>
             {busy ? 'Please wait…' : create ? 'Create account' : recover ? 'Reset and sign in' : 'Sign in'}
-            <Icon name="arrow" />
           </button>
           {restricted && !setupOpen && !create && !recover ? (
             <p className="alternate">Joining a friend? Open the private link they sent you on this device.</p>

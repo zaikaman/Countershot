@@ -1,3 +1,4 @@
+import { Icon } from './Identity';
 import { usePeople } from './workspace';
 import { useRef } from 'react';
 import type { ApprovedView } from '@shared/contracts';
@@ -26,13 +27,14 @@ export function Evidence({
     <div>
       <button
         ref={opener}
-        className="cs-button cs-button--secondary"
+        aria-haspopup="dialog"
+        className="cs-quiet"
         onClick={() => {
           pause();
           details.current?.showModal();
         }}
       >
-        How we found this
+        <Icon name="info" /> How we found this
       </button>
       <dialog
         onCancel={(e) => e.stopPropagation()}

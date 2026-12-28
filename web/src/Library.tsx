@@ -474,18 +474,21 @@ export function Library({
                       ) : (
                         <Icon name={active ? 'check' : 'camera'} />
                       )}
-                      {item.perspectiveLabel}
+                      <span>
+                        {item.perspectiveLabel}
+                        <span className="cs-muted cs-tabular">
+                          {formatDuration(item.durationMs)} · {item.displayWidth}×{item.displayHeight}
+                        </span>
+                      </span>
                     </span>
-                    <span className="cs-muted cs-tabular">
-                      {formatDuration(item.durationMs)} · {item.displayWidth}×{item.displayHeight}
-                      {local && <strong className="recording-action">Find a moment →</strong>}
-                    </span>
+                    {local && <span className="cs-button cs-button--compact recording-action">Find a moment</span>}
                   </button>
                 </div>
                 {local && (
                   <button
                     type="button"
                     className="video-access"
+                    aria-haspopup="dialog"
                     disabled={uploading || deleting}
                     onClick={() => {
                       setAccessError('');
@@ -509,6 +512,7 @@ export function Library({
                 )}
                 <Captions
                   client={client}
+                  title={item.perspectiveLabel}
                   onCuesChange={onCuesChange}
                   recordingId={item.recordingId}
                   versionId={item.versionId}
@@ -518,6 +522,7 @@ export function Library({
                   <button
                     type="button"
                     className="remove-recording cs-quiet"
+                    aria-haspopup="dialog"
                     disabled={uploading}
                     onClick={() => {
                       setRemoveError('');

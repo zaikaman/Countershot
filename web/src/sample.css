@@ -164,7 +164,7 @@
   .sample-switch { width: 100%; justify-content: space-between; gap: .35rem; }
   .sample-switch strong { margin-right: auto; font-size: .9rem; }
   .sample-switch .cs-quiet span { display: none; }
-  .sample-switch .cs-quiet { width: 44px; }
+  .sample-switch .cs-quiet { width: 44px; padding: 0; }
   .sample-label { border: none; padding: 0; font-size: .85rem; }
   .sample .cs-workspace { padding-top: 1.25rem; }
   .sample .cs-film-stage {

@@ -90,6 +90,8 @@
   padding-top: 3rem;
 }
 .side-base > .cs-quiet {
+  background: transparent;
+  border: 0;
   flex-direction: row-reverse;
   gap: 0.85rem;
   width: 100%;
@@ -122,6 +124,9 @@
 }
 .side-user button,
 .side-logo button {
+  background: transparent;
+  border: 0;
+  padding: 0;
   margin-left: auto;
   flex: none;
   width: 44px;
@@ -239,6 +244,7 @@
   gap: 0.45rem;
   font-size: 0.92rem;
 }
+.row-title a { min-height: 44px; }
 .row-title a:hover,
 .next-link:hover,
 .desk .cs-film-stage a:hover {
@@ -298,13 +304,17 @@
   background: #e1f3e9;
   color: #1d683e;
 }
-.task > svg,
-.recent > svg {
+.task > svg {
   margin-left: auto;
   color: var(--muted);
 }
+.recent > .cs-button {
+  flex: none;
+  margin-left: auto;
+}
+.recent:hover > .cs-button { background: #e6e6e1; }
 .recent video {
-  width: 5rem;
+  width: min(5rem, 24%);
   height: 3.6rem;
   flex: none;
   object-fit: cover;
@@ -691,8 +701,10 @@
   margin-top: 1.5rem;
 }
 .recording-action {
-  margin-left: 1rem;
-  display: inline-block;
+  background: #eaf0ff;
+}
+.cs-recording-select:hover .recording-action {
+  background: #dbe5ff;
 }
 .cs-recording-title video {
   width: 6rem;
@@ -708,17 +720,8 @@
 .desk:not(.provisioned) .cs-recording-title video {
   flex: none;
 }
-.desk:not(.provisioned) .cs-recording-select {
-  align-items: center;
-}
-.desk:not(.provisioned) .cs-recording-select .cs-muted {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  justify-content: space-between;
-}
 @media (max-width: 600px) {
-  .desk:not(.provisioned) .cs-recording-select .cs-muted {
+  .recording-action {
     width: 100%;
   }
   .desk nav a {
@@ -734,9 +737,7 @@
   margin: 4svh auto;
   text-align: center;
 }
-.invite .cs-quiet {
-  margin-inline: auto;
-}
+.invite-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; margin-bottom: .75rem; }
 .invite .next-link {
   display: flex;
   justify-content: center;
@@ -790,33 +791,27 @@
 }
 
 .remove-recording {
-  margin-top: 0.65rem;
+  justify-self: end;
   color: #973219;
   font-size: 0.9rem;
 }
-.cs-recording-item:has(.remove-recording) {
+.remove-recording:enabled:hover {
+  background: #fff2ed;
+  border-color: #e4b4a9;
+}
+.cs-recording-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 1rem;
-  align-items: start;
+  gap: .75rem .5rem;
+  justify-items: start;
 }
-.cs-recording-row,
-.cs-recording-item:has(.remove-recording) details[open] {
+.cs-recording-row {
   grid-column: 1/-1;
+  width: 100%;
 }
-.cs-recording-item:has(.remove-recording) details[open] + button {
-  justify-self: start;
-}
-@media (max-width: 375px) {
-  .cs-recording-item:has(.remove-recording) {
-    display: block;
-  }
-  .remove-recording {
-    margin-top: 0;
-  }
-}
-.cs-recording-item .cs-details[open] .cs-cue-form {
-  clear: both;
+@media (max-width: 23rem) {
+  .cs-recording-item { grid-template-columns: minmax(0, 1fr); }
+  .cs-recording-item > button { width: 100%; }
 }
 .cs-button.remove-confirm {
   background: #a7331d;
@@ -1032,6 +1027,7 @@
 }
 .friend-selection {
   justify-content: space-between;
+  flex-wrap: wrap;
   min-height: 2.75rem;
   margin-top: 0.3rem;
   font-size: 0.92rem;
@@ -1051,7 +1047,6 @@
   text-align: left;
   font-size: 0.93rem;
   border-radius: 1rem;
-  margin-top: 0.7rem;
   flex-wrap: wrap;
   width: 100%;
 }

@@ -17,6 +17,7 @@ export interface Session extends Angle {
   play: boolean;
   original: HTMLVideoElement | null;
   source: string;
+  protectedSource?: boolean;
   close: (message?: string) => void;
   returnToOriginal: (elapsed: number, muted: boolean, volume: number) => void;
 }
@@ -54,6 +55,13 @@ export function usePlayback(session: Session, volume: number) {
           signal,
           background: body.action === 'renew',
         });
+        if (
+          session.protectedSource &&
+          i === 0 &&
+          !signal.aborted &&
+          (body.action === 'start' || body.action === 'reentry')
+        )
+          a.src = session.source;
         return reply.data;
       },
     }));
@@ -90,10 +98,18 @@ export function usePlayback(session: Session, volume: number) {
       });
       watch(video, 'error', () => player.fail());
     }
+    const clearLead = () => {
+      if (session.protectedSource) {
+        a.pause();
+        a.removeAttribute('src');
+        a.load();
+      }
+    };
     const suspend = () => {
       if (suspended) return;
       suspended = true;
       player.dispose();
+      clearLead();
       setRevealed(false);
       setState({ phase: 'checking', elapsed, wantsPlay: false });
     };
@@ -124,6 +140,7 @@ export function usePlayback(session: Session, volume: number) {
       frames.forEach((frame) => frame.stop());
       controller.current = null;
       player.dispose();
+      clearLead();
     };
   }, [session]);
 

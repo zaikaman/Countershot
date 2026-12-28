@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Icon } from './Identity';
 import { ClientApiError, type CountershotClient } from './client';
 
 export interface CaptionCue {
@@ -17,6 +18,7 @@ interface CaptionsPayload {
 
 interface CaptionsProps {
   client: CountershotClient;
+  title: string;
   recordingId: string;
   versionId: string;
   durationMs: number;
@@ -27,11 +29,24 @@ function fmtSec(ms: number): string {
   return (ms / 1000).toFixed(3).replace(/0{1,2}$/, '');
 }
 
-export function Captions({ client, recordingId, versionId, durationMs, onCuesChange }: CaptionsProps) {
+function nextInterval(cues: CaptionCue[], durationMs: number, startMs: number) {
+  for (const cue of cues) {
+    if (cue.startMs > startMs) return [startMs, Math.min(startMs + 3000, cue.startMs)] as const;
+    startMs = Math.max(startMs, cue.endMs);
+  }
+  return startMs < durationMs ? [startMs, Math.min(startMs + 3000, durationMs)] as const : null;
+}
+
+export function Captions({ client, title, recordingId, versionId, durationMs, onCuesChange }: CaptionsProps) {
+  const editor = useRef<HTMLDialogElement>(null);
+  const heading = useId();
   const [cues, setCues] = useState<CaptionCue[]>([]);
   const [etag, setEtag] = useState<string>('"0"');
-  const [startSec, setStartSec] = useState('0.0');
-  const [endSec, setEndSec] = useState(fmtSec(Math.min(durationMs, 3000)));
+  const [start, setStartSec] = useState<string>();
+  const [end, setEndSec] = useState<string>();
+  const suggested = nextInterval(cues, durationMs, 0);
+  const startSec = start ?? (suggested ? fmtSec(suggested[0]) : '');
+  const endSec = end ?? (suggested ? fmtSec(suggested[1]) : '');
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,10 +94,17 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
       setCues(res.data.cues);
       setEtag(res.etag ?? `"${res.data.cueRevision}"`);
       onCuesChange?.(versionId, res.data.cues);
-      if (nextCues.length > cues.length) setText('');
+      if (nextCues.length > cues.length) {
+        const next = nextInterval(res.data.cues, durationMs, Math.round(Number(endSec) * 1000));
+        setStartSec(next ? fmtSec(next[0]) : undefined);
+        setEndSec(next ? fmtSec(next[1]) : undefined);
+        setText('');
+      }
       setNotice('Captions saved privately.');
     } catch (err) {
       if (err instanceof ClientApiError && err.status === 409) {
+        setStartSec(startSec);
+        setEndSec(endSec);
         setLoaded(false);
         setError('These captions changed. Reload them to review the latest edits. Your draft will stay here.');
       } else if (err instanceof ClientApiError) {
@@ -97,6 +119,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
 
   function handleAddCue(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setNotice(null);
     const sMs = Math.round(Number(startSec) * 1000);
     const eMs = Math.round(Number(endSec) * 1000);
     if (!startSec || !endSec || !Number.isFinite(sMs) || !Number.isFinite(eMs) || sMs < 0 || eMs <= sMs || eMs > durationMs) {
@@ -105,6 +128,10 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
     }
     if (!text.trim()) {
       setError('Enter plain caption text, such as [laughs].');
+      return;
+    }
+    if (cues.some((cue) => sMs < cue.endMs && eMs > cue.startMs)) {
+      setError('Choose a time that doesn’t overlap another caption.');
       return;
     }
     const next = [...cues, { startMs: sMs, endMs: eMs, text: text.trim() }].sort((a, b) => a.startMs - b.startMs);
@@ -117,14 +144,27 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
   }
 
   return (
-    <details className="cs-details">
-      <summary className="cs-summary">
-        Private captions {cues.length === 0 ? '(none yet)' : `(${cues.length})`}
-      </summary>
-      <div className="cs-details-body">
+    <>
+      <button
+        type="button"
+        className="cs-button cs-button--compact"
+        aria-describedby={`${heading}-source`}
+        aria-haspopup="dialog"
+        onClick={() => editor.current?.showModal()}
+      >
+        <Icon name="captions" />
+        {cues.length ? `Private captions (${cues.length})` : loaded ? 'Add private captions' : 'Private captions'}
+      </button>
+      <dialog ref={editor} className="cs-captions" aria-labelledby={heading} onClose={() => setNotice(null)}>
+        <header>
+          <h2 id={heading} className="cs-subheading">Private captions</h2>
+          <button type="button" aria-label="Close" className="cs-quiet" onClick={() => editor.current?.close()}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <p id={`${heading}-source`} className="cs-caption-source">{title} · {fmtSec(durationMs)} s</p>
         <p className="cs-hint">
-          Captions stay inside your account and are never sent to the sound matcher. Preserve sounds like [laughs] in
-          plain text.
+          Captions stay in your account. We don’t send them to friends or the sound matcher.
         </p>
         {error ? (
           <p className="cs-alert" role="alert">
@@ -143,11 +183,9 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
             Reload captions
           </button>
         )}
-        {notice ? <p className="cs-status">{notice}</p> : null}
+        {notice ? <p className="cs-status" role="status">{notice}</p> : null}
 
-        {cues.length === 0 ? (
-          <p className="cs-muted">No captions attached to this version yet. Add one below if needed for muted viewing.</p>
-        ) : (
+        {cues.length > 0 && (
           <ul className="cs-cue-list">
             {cues.map((cue, idx) => (
               <li key={`${cue.startMs}-${cue.endMs}-${idx}`} className="cs-cue-item">
@@ -158,6 +196,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
                 <button
                   type="button"
                   className="cs-button cs-button--secondary cs-button--compact"
+                  aria-label={`Remove caption at ${fmtSec(cue.startMs)} seconds`}
                   onClick={() => handleRemoveCue(idx)}
                   disabled={saving || !loaded}
                 >
@@ -169,7 +208,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
         )}
 
         <form className="cs-cue-form" onSubmit={handleAddCue}>
-          <div className="cs-inline-fields">
+          <div className="cs-cue-times">
             <div className="cs-field">
               <label htmlFor={`cap-start-${recordingId}`} className="cs-label">
                 Start (s)
@@ -215,17 +254,17 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
               maxLength={240}
               disabled={saving}
               className="cs-input"
-              placeholder="[laughs] paper tears"
+              placeholder="e.g. [laughs]"
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
           </div>
-          <button type="submit" className="cs-button cs-button--secondary" disabled={saving || !loaded}>
+          <button type="submit" className="cs-button cs-button--primary" disabled={saving || !loaded}>
             {saving ? 'Saving…' : 'Add caption'}
           </button>
         </form>
-      </div>
-    </details>
+      </dialog>
+    </>
   );
 }
 

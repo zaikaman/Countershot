@@ -78,14 +78,22 @@ test('two-profile opt-in, upload, moment search, waiting status and private Jo r
     await pageB.getByLabel('Perspective label').fill('舞台 100%');
     await pageB.locator('input[type="file"]').setInputFiles(clipBPath);
     await pageB.getByRole('button', { name: /add recording/i }).click();
-    await expect(pageB.locator('.cs-recording-list').getByText('舞台 100%')).toBeVisible();
+    await expect(pageB.locator('.cs-recording-list').getByRole('button', { name: /舞台 100%/ })).toBeVisible();
 
     // Editing the chosen moment also seeks the actual player.
     const moment = pageA.getByLabel(/chosen moment/i);
     await moment.fill('5.125');
     await moment.blur();
     await expect.poll(() => pageA.locator('video').evaluate(v => v.currentTime)).toBeCloseTo(5.125, 2);
-    await pageA.locator('summary').click();
+    const captions = pageA.getByRole('button', { name: /private captions/i });
+    await captions.press('Space');
+    const dialog = pageA.getByRole('dialog', { name: 'Private captions' });
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+    await dialog.getByLabel('Caption text').fill('[laughs]');
+    await pageA.keyboard.press('Escape');
+    await expect(captions).toBeFocused();
+    await captions.click();
+    await expect(dialog.getByLabel('Caption text')).toHaveValue('[laughs]');
     const captionForm = pageA.locator('.cs-cue-form');
     const captionStart = captionForm.getByLabel('Start (s)');
     const addCaption = pageA.getByRole('button', { name: 'Add caption' });
@@ -93,12 +101,11 @@ test('two-profile opt-in, upload, moment search, waiting status and private Jo r
     // Simulate a second editor on this owner's signed-in profile.
     const editor = await ctxA.newPage();
     await editor.goto(cluster.aUrl);
-    await editor.locator('summary').click();
+    await editor.getByRole('button', { name: /private captions/i }).click();
     await editor.getByLabel('Caption text').fill('[door opens]');
     await editor.getByRole('button', { name: 'Add caption' }).click();
     await expect(editor.getByText('Captions saved privately.')).toBeVisible();
     await editor.close();
-    await pageA.getByLabel('Caption text').fill('[laughs]');
     await captionStart.fill('');
     await addCaption.click();
     await expect(captionStart).toBeFocused();
@@ -112,6 +119,10 @@ test('two-profile opt-in, upload, moment search, waiting status and private Jo r
     await addCaption.click();
     await expect(pageA.locator('.cs-cue-list')).toContainText('5.125–7.125 s');
     await expect(pageA.locator('.cs-cue-list')).toContainText('[door opens]');
+    await expect(captionStart).toHaveValue('7.125');
+    await pageA.keyboard.press('Escape');
+    await expect(captions).toBeFocused();
+    await expect(captions).toHaveText('Private captions (2)');
     await expect(pageA.locator('.cs-caption-overlay')).toHaveText('[laughs]');
     // Alex chooses moment and searches.
     await pageA.getByRole('button', { name: /find another view/i }).click();

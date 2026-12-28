@@ -74,12 +74,14 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
       await press(page, 'Add recording');
       await expect(page.locator('.cs-recording-list')).toContainText(label);
     }
-    await a.locator('.cs-summary').filter({ hasText: 'Private captions' }).press('Enter');
+    await a.getByRole('button', { name: 'Add private captions' }).press('Enter');
     await a.locator('[id^=cap-start]').fill('3.5');
     await a.locator('[id^=cap-end]').fill('7.5');
     await a.getByLabel('Caption text').fill('[Cue from the front]');
     await press(a, 'Add caption');
     await expect(a.getByText('Captions saved privately.')).toBeVisible();
+    await a.getByRole('dialog', { name: 'Private captions' }).getByRole('button', { name: 'Close' }).click();
+    await expect(a.getByRole('button', { name: 'Private captions (1)' })).toBeFocused();
     for (const [id, time] of [
       ['start', '3'],
       ['end', '11'],

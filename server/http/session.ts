@@ -167,6 +167,7 @@ export function createSessionHandlers(options: SessionServiceOptions) {
     // heartbeat must not count as activity on the owner's sign-in session.
     const background =
       (req.method === 'GET' && req.headers['x-countershot-poll'] === '1') ||
+      (req.method === 'POST' && /^\/api\/moments\/[^/]+\/\d+\/playback$/.test(req.path)) ||
       // At the workspace boundary the playback request is still unparsed.
       (req.method === 'POST' && /^\/api\/wishes\/[^/]+\/playback\/?$/i.test(req.path)) ||
       (req.method === 'POST' &&

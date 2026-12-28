@@ -96,8 +96,8 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await button(a, 'Play example').click();
     await expect.poll(() => a.getByLabel('Example time').inputValue().then(Number)).toBeGreaterThan(0.2);
     await button(a, 'Pause example').click();
-    await a.getByText('What videos work?').click();
-    await expect(a.locator('details[open]')).toContainText('AAC');
+    await expect(a.getByRole('heading', { name: 'What videos work?' })).toBeVisible();
+    await expect(a.locator('#questions').getByText(/AAC/)).toBeVisible();
     await a.getByRole('link', { name: 'Create account' }).last().click();
     await expect(a.getByLabel('Your name')).toBeVisible();
     await snap(a, info, 'signup');
@@ -401,7 +401,7 @@ test('public members invite multiple friends, keep one library and choose access
   const target = process.env.COUNTERSHOT_VERIFY_ORIGIN;
   if (target && target !== 'https://countershot.fly.dev') throw Error('Unexpected verification target.');
   if (target && info.project.use.isMobile) test.skip();
-  test.setTimeout(260000);
+  test.setTimeout(370000);
   const service = target ? { origin: target, stop: async () => {} } : await boot();
   const suffix = target ? randomBytes(6).toString('hex') : '';
   const secret = randomBytes(32).toString('hex');
@@ -655,18 +655,123 @@ test('public members invite multiple friends, keep one library and choose access
     await expect.poll(() => clock.inputValue().then(Number)).toBeGreaterThan(300);
     await a.keyboard.press('Escape');
     await expect(button(a, 'Watch 3 angles')).toBeFocused();
-    await button(a, 'Watch 3 angles').click();
-    await expect(clock).toBeVisible({ timeout: 15000 });
-    await expect.poll(() => clock.inputValue().then(Number)).toBeGreaterThan(350);
-    await button(b, 'Revoke access').click();
-    await expect(theater).toHaveCount(0, { timeout: 12000 });
+    const permit = async (p: Page, owner = false) => {
+      const open = p.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          (owner ? r.url().endsWith('/api/moments') : r.url().endsWith('/prepare')),
+        { timeout: 85000 },
+      );
+      await button(p, owner ? 'Share moment' : 'Review sharing').click({ timeout: 15000 });
+      const response = await open;
+      if (!response.ok())
+        throw Error('Preparing clip ' + response.status() + ' ' + (await response.text()).slice(0, 200));
+      const invite = p.locator('dialog.share-permission');
+      await expect(invite).toContainText(p === b ? 'Harper' : 'Jordan');
+      const approve = button(p, owner ? 'Ask for permission' : 'Allow group playback');
+      await expect(approve).toBeDisabled();
+      const permission = p.getByLabel(/I agree to share my previewed/);
+      await expect(permission).toBeEnabled({ timeout: 20000 });
+      await snap(p, info, owner ? 'owner-consent' : 'group-consent-' + (p === b ? 'b' : 'c'));
+      const id = (await response.json()).id as string;
+      if (owner) {
+        await expect(button(b, 'Review sharing')).toHaveCount(0);
+        expect((await b.request.get(service.origin + '/api/moments/' + id + '/0/preview')).status()).toBe(
+          404,
+        );
+      }
+      await permission.check();
+      await approve.click();
+      await expect(invite).toHaveCount(0);
+      return service.origin + '/api/moments/' + id;
+    };
+    if (!target && info.project.name === 'phone-chrome') {
+      const denied = await permit(a, true);
+      await button(c, 'Decline sharing').click({ timeout: 12000 });
+      await button(c, 'End group access').click();
+      await expect(a.locator('.shared-moment')).toContainText('Group sharing ended', { timeout: 12000 });
+      await expect(button(b, 'Review sharing')).toHaveCount(0, { timeout: 12000 });
+      expect((await c.request.get(denied + '/0/media')).status()).toBe(404);
+      await button(a, 'Sent').click();
+    }
+    const base = await permit(a, true);
+    await expect(button(b, 'Review sharing')).toBeVisible({ timeout: 12000 });
+    await expect(button(c, 'Review sharing')).toBeVisible({ timeout: 12000 });
+    await button(b, 'To review').click();
+    await permit(b);
+    await expect(b.locator('.shared-moment').filter({ hasText: 'Waiting for Vale' })).toHaveCount(1);
+    if ('restart' in service) await service.restart();
+    await b.reload();
+    await expect(b.locator('.shared-moment').filter({ hasText: 'Waiting for Vale' })).toHaveCount(1, {
+      timeout: 12000,
+    });
+    await expect(button(a, 'Watch together')).toHaveCount(0);
+    for (const p of [a, b, c]) expect((await p.request.get(base + '/0/media')).status()).toBe(404);
+    expect((await c.request.get(base + '/1/preview')).status()).toBe(404);
+    await permit(c);
+    for (const p of [a, b, c]) await expect(button(p, 'Watch together')).toBeVisible({ timeout: 15000 });
+    await snap(c, info, 'group-ready');
+    if (!target) {
+      const outsider = await browser.newPage();
+      try {
+        await outsider.goto(service.origin + '/signup');
+        await signup(outsider, 'Quinn');
+        for (const route of ['/0/media', '/0/preview', '/1/media']) {
+          expect((await outsider.request.get(base + route)).status()).toBe(404);
+        }
+        const inbox = await (await outsider.request.get(service.origin + '/api/inbox')).json();
+        expect(inbox.moments).toEqual([]);
+      } finally {
+        await outsider.close();
+      }
+    }
+    for (const p of [b, c]) {
+      await button(p, 'Watch together').click();
+      const player = p.getByRole('dialog', { name: 'All angles' });
+      await expect(player.locator('video')).toHaveCount(3);
+      await expect
+        .poll(() => player.getByLabel('Shared time').inputValue().then(Number), { timeout: 16000 })
+        .toBeGreaterThan(700);
+      await button(p, 'Pause').click();
+      const played = await player
+        .locator('video')
+        .evaluateAll((v) => v.map((n) => (n as HTMLVideoElement).currentTime));
+      expect(Math.min(...played)).toBeGreaterThan(0.5);
+      expect(Math.max(...played) - Math.min(...played)).toBeLessThan(0.1);
+      await button(p, 'Jump to chosen moment').click();
+      await expect
+        .poll(() => player.getByLabel('Shared time').inputValue().then(Number))
+        .toBeGreaterThan(2000);
+      await snap(p, info, 'contributor-' + (p === b ? 'b' : 'c'));
+      if (p === b) await button(p, 'Close').click();
+    }
+    const revokePrivate = !target && info.project.name === 'phone-chrome';
+    if (revokePrivate) await button(b, 'Revoke access').click();
+    else {
+      await button(b, 'Stop group sharing').click();
+      await button(b, 'End group access').click();
+    }
+    await expect(c.getByRole('dialog', { name: 'All angles' })).toHaveCount(0, { timeout: 8000 });
+    for (const p of [a, b, c]) {
+      await expect(button(p, 'Watch together')).toHaveCount(0, { timeout: 12000 });
+      expect((await p.request.get(base + '/0/media')).status()).toBe(404);
+    }
+    await button(a, 'Sent').click();
+    if (!revokePrivate) {
+      await button(a, 'Watch 3 angles').click();
+      await expect(clock).toBeVisible({ timeout: 15000 });
+      await expect.poll(() => clock.inputValue().then(Number)).toBeGreaterThan(350);
+      await button(b, 'Revoke access').click();
+      await expect(theater).toHaveCount(0, { timeout: 12000 });
+    }
     await expect(button(a, 'Watch 3 angles')).toHaveCount(0, { timeout: 12000 });
     await button(a, 'Show both sides').click();
     await expect(a.getByLabel('Shared view from Vale')).toBeVisible({ timeout: 12000 });
     await button(a, 'Back to my video').click();
     await visit(a, 'Inbox');
     const vale = a.locator('.moment-reply').filter({ hasText: 'From Vale' });
-    await vale.locator('summary').click();
+    await vale.getByRole('button', { name: /Details for/ }).press('Enter');
+    await expect(vale.getByRole('button', { name: /Hide details/ })).toHaveAttribute('aria-expanded', 'true');
     await vale.getByRole('button', { name: 'Cancel request' }).click();
     await expect(button(c, 'Revoke access')).toHaveCount(0, { timeout: 12000 });
     await expect(mail.filter({ hasText: 'From Vale' })).toHaveCount(1);

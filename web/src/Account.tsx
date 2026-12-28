@@ -80,21 +80,23 @@ export function Invite({
           </button>
         </div>
       )}
-      <button
-        className={link ? 'cs-quiet' : 'cs-button cs-button--primary'}
-        disabled={busy}
-        onClick={() => void issue()}
-      >
-        {link || pending ? 'Replace link' : 'Create invite link'}
-      </button>
-      {(link || pending) && (
-        <button className="cs-quiet" disabled={busy} onClick={() => void issue(true)}>
-          Cancel invitation
+      <div className="invite-actions">
+        <button
+          className={link ? 'cs-quiet' : 'cs-button cs-button--primary'}
+          disabled={busy}
+          onClick={() => void issue()}
+        >
+          {link || pending ? 'Replace link' : 'Create invite link'}
         </button>
-      )}
+        {(link || pending) && (
+          <button className="cs-quiet" disabled={busy} onClick={() => void issue(true)}>
+            Cancel invitation
+          </button>
+        )}
+      </div>
       <p role="status">{message}</p>
       <a className="next-link" href="#recordings">
-        Add your video while you wait →
+        Add your video while you wait
       </a>
     </div>
   );
@@ -170,7 +172,7 @@ export function AcceptInvite({
           )}
           {from && (
             <button type="submit" className="cs-button cs-button--primary" disabled={busy}>
-              Accept invitation <Icon name="arrow" />
+              Accept invitation
             </button>
           )}
           <p className="alternate">
@@ -245,7 +247,6 @@ export function Welcome({
               onClick={() => onFinish('partner')}
             >
               {ask ? 'Invite a partner' : 'Review connection'}
-              <Icon name="arrow" />
             </button>
             <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>
               Go to dashboard

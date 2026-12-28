@@ -8,11 +8,27 @@ The hosted app sets `COUNTERSHOT_REGISTRATION=public` in fly.workspace.toml. New
 
 The unified inbox reads the signed-in member's side of each active connection through `GET /api/inbox`. Each action under `/api/friends/<connection>/` uses the account's membership and the existing permission checks for that exchange. These actions preserve the login session. Sending to multiple friends uses separate requests with per-recipient retry keys. A failed recipient can be retried independently. No schema migration is required for the inbox.
 
-The multi-angle player groups replies on the client, including older requests. It opens a separate authorized media stream for each approved reply. Playback commands have their own per-member, per-connection budget for the frequent renewals. The earliest lease expiry applies to the whole group. Revocation stops the player and clears all buffered shared sources. The owner can reopen the moment with the remaining valid replies. There is no combined file or extra media storage.
+The multi-angle player groups replies on the client, including older requests. It opens a separate authorized media stream for each approved reply. Playback commands have their own per-member, per-connection budget for the frequent renewals. The earliest lease expiry applies to the whole group. Revocation stops the player and clears all buffered shared sources. The owner can reopen the moment with the remaining valid replies. The requester’s private player uses the existing clips.
+
+Group sharing adds three tables to `accounts.sqlite` for invitations, participants and preview digests. Preserve the private `shared-moments` directory alongside the database when backing up. Each person previews a separately rendered excerpt of the common interval. The group uses these same verified files after unanimous approval. Budget additional media storage for these excerpts. Unsent drafts expire after one hour. Pending and approved shares expire with the earliest contributing grant. Ending a share removes its files and leaves the one-to-one grants alone. Maintenance retries cleanup and a restart clears unfinished renders. Session playback leases are in memory and last at most two seconds. Do not restore earlier consent state without reconciling revocations.
 
 The personal library release stores the catalog, private captions and video permissions in `accounts.sqlite`. New uploads reside under `library/<account digest>`. On first start it imports existing personal recordings from primary role stores in a transaction. The original files stay in their existing media directories. Previously eligible videos keep the original friendship as their only allowed audience. Connection consent and expiry still apply. Prior duplicate uploads remain separate to preserve captions, approvals and history. Never restore only the catalog or run an older release against this volume, since older code treats projected search records as uploads and does not enforce video permissions.
 
 This is a small public beta. The process limits account creation, sign-in attempts, concurrent password hashing and uploads. Each account has 128 MiB for original recordings. The pool closes idle stores and admits up to 32 active connections. One machine and its 3 GB volume are shared by everyone. Monitor memory, storage, egress and rejected requests before increasing traffic. Reassess abuse controls, off-host backups and availability before expanding beyond this capacity.
+
+### Automated releases
+
+[GitHub Actions](https://github.com/zaikaman/Countershot/actions/workflows/ci-cd.yml) runs on branch pushes and pull requests targeting `main`. The server job installs from the lockfile, lints, type-checks, builds and runs unit, contract and integration tests. Two other jobs run Playwright in Chrome at desktop and phone sizes using temporary local accounts. Production credentials and live test origins are absent from those jobs.
+
+After all three jobs pass on `main`, the production job builds the workspace image from the tested server artifact. It boots that image with disposable storage, checks health and compares the frontend against the build. Only the latest main commit proceeds to Fly. Deployments run one at a time. The job uses the existing app and volume, checks production health and compares the public app HTML with the tested build. The run summary records the image tag.
+
+Use **Run workflow** on `main` to retest and redeploy the current commit. A test failure blocks deployment. If a post-release check fails, inspect Fly status and logs before retrying. A failed public check does not automatically revert the image. Use the rollback procedure below for a compatible earlier image.
+
+The GitHub `production` environment allows only the `main` branch. Its `FLY_API_TOKEN` is an app-scoped deploy token. Rotate it before 2027-12-28. From an authenticated PowerShell session, pipe a replacement directly to GitHub, then run the workflow and revoke the previous token after a successful deployment.
+
+```powershell
+fly tokens create deploy -a countershot --expiry 8760h --name 'Countershot production rotation' | gh secret set FLY_API_TOKEN --env production --repo zaikaman/Countershot
+```
 
 ### Operations
 
@@ -36,6 +52,8 @@ Invoke-RestMethod https://countershot.fly.dev/health
 Check each exit code before continuing. Use a new image tag for each release. To roll back a compatible release, deploy the previous image digest with the same volume and secrets. A single machine can be unavailable during restarts or host failures. Keep one writer. Monitor free space and Fly checks. Uploads pause below 512 MiB free. Scheduled volume snapshots retain seven days. Check them with `fly volumes snapshots list <volume-id> -a countershot`. See [Fly's snapshot restoration procedure](https://fly.io/docs/volumes/snapshots/) for restoring to a separate volume. Verify accounts, media and consent state before switching. A restore may bring back revoked permissions or deleted files. Keep independent copies of originals.
 
 ### Release verification
+
+The `group-01` release passed both live browser tests. The requester and two contributors approved separate previews. Group media was unavailable before the last approval. Both contributors played three synchronized angles with less than 100 ms difference between their local video clocks. Withdrawing consent closed the other contributor’s open player and denied further playback. The requester’s private views remained available. Local tests covered decline, revoking a backing grant, a server restart during approval and an unrelated fourth account. Five live test users remain registered. Uploads were deleted and sessions signed out. Mobile coverage used phone-sized browser sessions on one computer.
 
 The `angles-01` release passed both live browser tests. The three-account flow grouped two approved replies with the original across reload. Both friends used the same cleared footage with different trim points. The measured starting offset matched the approved frame boundaries. All three clocks advanced within 100 ms of each other after switching camera focus. Jump to the chosen instant, seek, replay, keyboard return and live revocation passed. After one friend revoked access, the other cut remained playable. The tests deleted the uploads and signed out of five test accounts. Mobile coverage used phone-sized browser sessions on one computer.
 

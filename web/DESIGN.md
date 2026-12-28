@@ -4,7 +4,11 @@
 
 ## Components
 
+- Reserve underlines for links. Use the filled button for the next step, the neutral button for secondary actions and the outlined `cs-quiet` button for lower priority actions. Use labels and `aria-expanded` for optional details. Keep search decisions and short answers visible.
+- Open private captions from the recording’s CC button. Keep the video title, duration, saved lines and timing fields together in the dialog. Closing the editor returns focus to the recording’s button and preserves the draft while the recording stays mounted.
+
 - `opening.html` and `opening.css` provide the first frame while account access is checked. Three prints fan out around the chrome mark and a sound wave signals activity. The first React view dismisses the frame immediately. Reduced motion keeps it still. The isolated sample omits this markup.
+- Shared moments show the participants, duration and permission state. Keep contributor consent separate from private clip approval. Show the exact personal excerpt and the audience before asking for permission. Use the shared player only after every participant agrees. Place group access controls alongside the moment and keep one-to-one revocation on its own row.
 - Inbox combines incoming reviews, outgoing requests and active shares. Show direction, name and handle on every row. Put pending reviews first and count them in navigation. The moment editor offers a multi-select list of eligible friends. Partners holds individual connection permissions. Each video shows who can request clips. Use the same friend picker for uploads and Manage access, with no friends selected by default.
 - `Identity.tsx` provides the wordmark and one-color icons. Put the action in the button's text or accessible name. Icons are decorative.
 - `styles.css` defines the base type, colors, controls, lists and editing layout. Use Fraunces for the question and section titles, Instrument Sans for controls and reading, and tabular figures for the clock. Cobalt marks the current destination and primary actions in the workspace. Black anchors the next step against a pale blue panel. Red marks the chosen instant.

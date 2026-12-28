@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { Icon } from './Identity';
 import type { WishSummary } from './WishStatus';
 import type { RecordingItem } from './Library';
 
@@ -22,12 +23,14 @@ export function FollowUp({
   act,
 }: {
   wish: WishSummary;
-  recording: RecordingItem | undefined;
+  recording?: RecordingItem | undefined;
   busy: boolean;
   act: (action: 'save' | 'check' | 'cancel', deadlineAt?: string) => void;
 }) {
   const [custom, setCustom] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const historyId = useId();
   const date = custom ?? localInput(new Date(w.deadlineAt));
   const complete = w.history?.find((h) => ['review', 'waiting'].includes(h.outcome));
   const secondary = 'cs-button cs-button--secondary';
@@ -107,35 +110,44 @@ export function FollowUp({
           {complete ? <p className="cs-hint">Last complete check {display(complete.at)}</p> : null}
         </div>
       </div>
-      {w.history.length ? (
-        <details className="cs-details">
-          <summary className="cs-summary">Check history</summary>
-          <ol>
-            {w.history.map((event, index) => (
-              <li key={index}>
-                {event.trigger === 'scheduled' ? 'Scheduled check' : 'Manual check'} · {display(event.at)} ·{' '}
-                {event.outcome === 'waiting'
-                  ? 'No new view'
-                  : event.outcome === 'review'
-                    ? 'Waiting for a reply'
-                    : event.outcome === 'paused'
-                      ? 'Paused'
-                      : 'Incomplete'}
-              </li>
-            ))}
-          </ol>
-        </details>
-      ) : null}
       <div className="cs-follow-actions">
         {['waiting', 'incomplete'].includes(w.state) ? (
           <button type="button" className="cs-button cs-button--primary" disabled={busy} onClick={() => act('check')}>
             {busy ? 'Checking…' : 'Check now'}
           </button>
         ) : null}
-        <button type="button" className={secondary} disabled={busy} onClick={() => act('cancel')}>
+        {w.history.length > 0 && (
+          <button
+            type="button"
+            className={secondary}
+            aria-expanded={showHistory}
+            aria-controls={historyId}
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            <Icon name="clock" /> {showHistory ? 'Hide history' : 'View history'}
+          </button>
+        )}
+        <button type="button" className="cs-quiet" disabled={busy} onClick={() => act('cancel')}>
           Cancel wish
         </button>
       </div>
+      <ol id={historyId} className="cs-history" hidden={!showHistory || !w.history.length}>
+        {w.history.map((event, index) => (
+          <li key={index}>
+            <div>
+              <strong>{event.trigger === 'scheduled' ? 'Scheduled check' : 'Manual check'}</strong>
+              <time dateTime={event.at}>{display(event.at)}</time>
+            </div>
+            {event.outcome === 'waiting'
+              ? 'No new view'
+              : event.outcome === 'review'
+                ? 'Waiting for a reply'
+                : event.outcome === 'paused'
+                  ? 'Paused'
+                  : 'Incomplete'}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

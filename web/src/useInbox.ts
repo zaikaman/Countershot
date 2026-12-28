@@ -1,3 +1,4 @@
+import type { MomentShare } from '@shared/group';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CountershotClient } from './client';
 import type { WishSummary } from './WishStatus';
@@ -20,13 +21,14 @@ export type Shared = Sender & {
 };
 export type Connection = { id: string; pairAlias: string; canAsk: boolean };
 type Feed = {
+  moments: MomentShare[];
   connections: Connection[];
   reviews: Incoming[];
   wishes: Sent[];
   shares: Shared[];
   unavailable: string[];
 };
-const empty: Feed = { connections: [], reviews: [], wishes: [], shares: [], unavailable: [] };
+const empty: Feed = { moments: [], connections: [], reviews: [], wishes: [], shares: [], unavailable: [] };
 
 export function useInbox(client: CountershotClient, enabled: boolean, trigger: string) {
   const [data, setData] = useState(empty);

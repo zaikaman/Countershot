@@ -281,6 +281,7 @@ export function RequestMoment({
               type="button"
               className="cs-quiet"
               aria-expanded={manual}
+              aria-controls="request-times"
               onClick={() => {
                 if (manual) center(currentMs);
                 setManual(!manual);
@@ -290,7 +291,7 @@ export function RequestMoment({
             </button>
           </div>
         )}
-        <div className="cs-inline-fields cs-inline-fields--three" hidden={!manual}>
+        <div id="request-times" className="cs-inline-fields cs-inline-fields--three" hidden={!manual}>
           <div className="cs-field">
             <label htmlFor="cs-req-start" className="cs-label">
               Start (s)

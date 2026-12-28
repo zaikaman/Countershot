@@ -195,7 +195,6 @@ export function Dashboard({
             href={'#' + (profile && ['reviews', 'requests'].includes(next) ? 'inbox' : next)}
           >
             {button}
-            <Icon name="arrow" />
           </a>
         </div>
         {featured ? (
@@ -230,7 +229,6 @@ export function Dashboard({
             <h2>{box ? 'Collection' : 'Recent recordings'}</h2>
             <a href={box ? '#collection' : '#recordings'}>
               {added ? 'View all' : 'Open library'}
-              <Icon name="arrow" />
             </a>
           </div>
           {box ? (
@@ -267,7 +265,7 @@ export function Dashboard({
                     {(rec.durationMs / 1000).toFixed(1)} s · {new Date(rec.createdAt).toLocaleDateString()}
                   </small>
                 </span>
-                <Icon name="arrow" />
+                <span className="cs-button cs-button--compact">Open</span>
               </button>
             ))
           )}

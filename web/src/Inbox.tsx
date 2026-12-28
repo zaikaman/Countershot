@@ -1,3 +1,6 @@
+import { needsConsent } from '@shared/group';
+import { ShareMoment, SharedMoment } from './GroupSharing';
+import './sharing.css';
 import { groupMoments, momentKey } from '@shared/moments';
 import { useRef, useState } from 'react';
 import type { CountershotClient } from './client';
@@ -68,6 +71,23 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
     .sort(
       (a, b) => Number('reviewId' in b) - Number('reviewId' in a) || b.updatedAt.localeCompare(a.updatedAt),
     );
+  const requests = feed.moments.filter(needsConsent).length;
+  const moments = feed.moments.filter(
+    (g) =>
+      g.status !== 'draft' &&
+      filter !== 'Sent' &&
+      (filter !== 'To review' || needsConsent(g)) &&
+      (g.status !== 'ended' || filter === 'Shared') &&
+      g.people.some((p) =>
+        (p.name + ' @' + p.handle).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+      ),
+  );
+  const showShared = () => {
+    setQuery('');
+    setFilter('Shared');
+    setMessage('');
+    window.scrollTo(0, 0);
+  };
   const notify = (text: string) => {
     setMessage(text);
     announce(text);
@@ -177,13 +197,13 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
               }}
             >
               {f}
-              {f === 'To review' && !!feed.reviews.length && (
-                <small aria-hidden="true">{feed.reviews.length}</small>
+              {f === 'To review' && !!(feed.reviews.length + requests) && (
+                <small aria-hidden="true">{feed.reviews.length + requests}</small>
               )}
             </button>
           ))}
         </div>
-        {(rows.length > 1 || query) && (
+        {(rows.length + feed.moments.length > 1 || query) && (
           <input
             className="cs-input"
             type="search"
@@ -206,7 +226,7 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
       )}
       {!feed.loaded ? (
         <p className="cs-muted">Loading your inbox…</p>
-      ) : !visible.length ? (
+      ) : !visible.length && !moments.length ? (
         <div className="inbox-empty">
           <Icon name="inbox" />
           <h2 className="cs-subheading">
@@ -227,12 +247,15 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
           </p>
           {!query && (
             <a className="next-link" href={feed.connections.length ? '#recordings' : '#partner'}>
-              {feed.connections.length ? 'Choose a video' : 'Connect with friends'} →
+                {feed.connections.length ? 'Choose a video' : 'Connect with friends'}
             </a>
           )}
         </div>
       ) : (
         <ul className="cs-wish-list inbox-list">
+          {moments.map((g) => (
+            <SharedMoment approved={showShared} key={g.id} group={g} client={client} refresh={feed.refresh} />
+          ))}
           {visible.map((row) => {
             const sent = 'wishId' in row ? row : null,
               review = 'reviewId' in row ? row : null,
@@ -241,9 +264,25 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
               api = client.forFriend(friend.id);
             const rec = recordings.find((r) => r.versionId === (sent?.sourceVersionId ?? review?.versionId));
             const replies = sent ? groups.get(momentKey(sent)) : undefined;
+            const sharing =
+              sent && replies?.some((w) => w.release) ? (
+                <ShareMoment
+                  client={client}
+                  wishes={replies}
+                  existing={feed.moments.find(
+                    (g) =>
+                      g.mine?.version === sent.sourceVersionId &&
+                      g.mine.instant === sent.selectedMs &&
+                      g.status !== 'ended',
+                  )}
+                  refresh={feed.refresh}
+                  shared={showShared}
+                />
+              ) : null;
             if (sent && replies && replies.length > 1)
               return (
                 <MomentThread
+                  share={sharing}
                   key={momentKey(sent)}
                   replies={replies}
                   client={client}
@@ -323,22 +362,6 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
                   {sent?.safeAction && !sent.canSave && (
                     <p className="cs-hint">{sent.safeAction.replace(/\bJo\b/g, () => friend.name)}</p>
                   )}
-                  {sent && (sent.keepLooking || sent.canSave) && (
-                    <details className="cs-details">
-                      <summary className="cs-summary">Search options</summary>
-                      <FollowUp
-                        wish={sent}
-                        recording={rec}
-                        busy={busy}
-                        act={(action, at) => change(sent, action, at)}
-                      />
-                      {sent.canSave && (
-                        <button className="cs-quiet" disabled={busy} onClick={() => change(sent, 'cancel')}>
-                          Cancel request
-                        </button>
-                      )}
-                    </details>
-                  )}
                 </div>
                 <div className="mail-actions">
                   {review && (
@@ -383,6 +406,7 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
                       />
                     </People>
                   )}
+                  {sharing}
                   {sent &&
                     sent.state !== 'closed' &&
                     !sent.canSave &&
@@ -392,6 +416,13 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
                       </button>
                     )}
                 </div>
+                {sent && (
+                  <FollowUp
+                    wish={sent}
+                    busy={busy}
+                    act={(action, at) => change(sent, action, at)}
+                  />
+                )}
               </li>
             );
           })}

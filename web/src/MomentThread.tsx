@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ApprovedView } from '@shared/contracts';
 import { commonWindow } from '@shared/playback';
 import type { CountershotClient } from './client';
@@ -13,9 +13,10 @@ import { SharedPlayer } from './SharedViews';
 import { FollowUp } from './FollowUp';
 import { Icon } from './Identity';
 
-type GroupSession = Session & { name: string };
+export type GroupSession = Session & { name: string; lead?: string };
 type Ready = Sent & { release: ApprovedView };
 interface Props {
+  share: React.ReactNode;
   replies: Sent[];
   name: string;
   client: CountershotClient;
@@ -38,7 +39,42 @@ function theaterAngle(w: Ready, client: CountershotClient, name: string) {
   };
 }
 
+function Reply({ wish: w, children }: { wish: Sent; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="moment-reply">
+      <div className="reply-head">
+        <span className="friend-initial" aria-hidden="true">
+          {Array.from(w.friend.name)[0]}
+        </span>
+        <span>
+          <strong>{w.release ? 'From' : 'To'} {w.friend.name}</strong>{' '}
+          <small>@{w.friend.handle}</small>
+        </span>
+        <span className={'cs-wish-state' + (w.release ? ' available' : '')}>
+          {w.release ? 'Ready to watch' : w.statusMessage.replace(/\bJo\b/g, () => w.friend.name)}
+        </span>
+        {children && (
+          <button
+            type="button"
+            className="cs-quiet"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? 'Hide details' : 'Details'}
+            <span className="cs-sr-only"> for @{w.friend.handle}</span>
+          </button>
+        )}
+      </div>
+      <div id={id} className="reply-actions" hidden={!open || !children}>{children}</div>
+    </div>
+  );
+}
+
 export function MomentThread({
+  share,
   replies,
   client,
   name,
@@ -156,6 +192,7 @@ export function MomentThread({
           ) : (
             <span>Clips don’t overlap</span>
           ))}
+        {share}
       </div>
       <div className="moment-replies">
         {message && (
@@ -164,43 +201,29 @@ export function MomentThread({
           </p>
         )}
         {ordered.map((w) => (
-          <details key={w.wishId} className="moment-reply">
-            <summary>
-              <span className="friend-initial" aria-hidden="true">
-                {Array.from(w.friend.name)[0]}
-              </span>
-              <span>
-                <strong>
-                  {w.release ? 'From' : 'To'} {w.friend.name}
-                </strong>{' '}
-                <small>@{w.friend.handle}</small>
-              </span>
-              <span className={'cs-wish-state' + (w.release ? ' available' : '')}>
-                {w.release ? 'Ready to watch' : w.statusMessage.replace(/\bJo\b/g, () => w.friend.name)}
-              </span>
-              <Icon name="arrow" />
-            </summary>
-            <div className="reply-actions">
-              {!sameQuestion && w.confirmedQuestion && <p>{w.confirmedQuestion}</p>}
-              {w.safeAction && !w.canSave && (
-                <p className="cs-hint">{w.safeAction.replace(/\bJo\b/g, () => w.friend.name)}</p>
-              )}
-              {w.release && ready.length > 1 && individual({ ...w, release: w.release })}
-              {(w.keepLooking || w.canSave) && (
-                <FollowUp
-                  wish={w}
-                  recording={recording}
-                  busy={busy}
-                  act={(action, at) => change(w, action, at)}
-                />
-              )}
-              {w.state !== 'closed' && (!w.keepLooking || w.state === 'ready' || w.canSave) && (
-                <button className="cs-quiet" disabled={busy} onClick={() => change(w, 'cancel')}>
-                  Cancel request
-                </button>
-              )}
-            </div>
-          </details>
+          <Reply key={w.wishId} wish={w}>
+            {(w.state !== 'closed' || (!sameQuestion && w.confirmedQuestion) || w.safeAction) && (
+              <>
+                {!sameQuestion && w.confirmedQuestion && <p>{w.confirmedQuestion}</p>}
+                {w.safeAction && !w.canSave && (
+                  <p className="cs-hint">{w.safeAction.replace(/\bJo\b/g, () => w.friend.name)}</p>
+                )}
+                {w.release && ready.length > 1 && individual({ ...w, release: w.release })}
+                {(w.keepLooking || w.canSave) && (
+                  <FollowUp
+                    wish={w}
+                    busy={busy}
+                    act={(action, at) => change(w, action, at)}
+                  />
+                )}
+                {w.state !== 'closed' && !w.canSave && (!w.keepLooking || w.state === 'ready') && (
+                  <button className="cs-quiet" disabled={busy} onClick={() => change(w, 'cancel')}>
+                    Cancel request
+                  </button>
+                )}
+              </>
+            )}
+          </Reply>
         ))}
       </div>
       {session && (
@@ -216,7 +239,7 @@ export function MomentThread({
   );
 }
 
-function AngleTheater({
+export function AngleTheater({
   session,
   title,
   cues,
@@ -237,7 +260,7 @@ function AngleTheater({
   const { front, side, extras, state, controller, revealed } = usePlayback(session, volume);
   const angles = [session, ...(session.others ?? [])];
   const view = { ...session.view, ...commonWindow(angles.map((a) => a.view)) };
-  const labels = ['You', ...angles.map((t) => t.name)];
+  const labels = [session.lead ?? 'You', ...angles.map((t) => t.name)];
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -283,7 +306,11 @@ function AngleTheater({
                         else extras.current.delete(i - 2);
                       }
               }
-              src={i === 0 ? session.source + '#t=' + view.startA / 1000 + ',' + view.endA / 1000 : undefined}
+              src={
+                i === 0 && !session.protectedSource
+                  ? session.source + '#t=' + view.startA / 1000 + ',' + view.endA / 1000
+                  : undefined
+              }
               muted={i === 0 ? muted : true}
               aria-label={i === 0 ? 'Original view from ' + owner : 'Shared view from ' + label}
               playsInline

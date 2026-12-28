@@ -6,6 +6,7 @@ import { assertSafeBootstrapRoot, renewInvitations, type BootstrapMaterial } fro
 import { createSessionHandlers } from './http/session.js';
 import { ApiError, assertExactKeys } from './http/errors.js';
 import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.js';
+import { groupSharing } from './group-sharing.js';
 import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
 import { bindSession, mutualScope } from './reciprocal.js';
@@ -72,6 +73,7 @@ export function createWorkspaces(
       console.error('Recording cleanup will retry on the next pass.');
     }
   });
+  const groups = groupSharing(root, db, spaces, room);
   const reverseExists = (id: string) =>
     fs.existsSync(path.join(root, id, 'reverse', 'private', 'bootstrap.json'));
   const claimed = () => !!db.prepare("SELECT 1 FROM accounts WHERE role='a' LIMIT 1").get();
@@ -80,6 +82,7 @@ export function createWorkspaces(
   let pending: Promise<void> | undefined;
   async function maintain() {
     db.prepare('DELETE FROM access_tokens WHERE expiry<=?').run(Date.now());
+    groups.sweep();
     const scan = Math.floor(Date.now() / 300000) % 3 === 0;
     for (const pair of db.prepare("SELECT workspace FROM members WHERE role='b'").all()) {
       if (closing) return;
@@ -313,7 +316,26 @@ export function createWorkspaces(
     if (req.path === '/api/inbox' && req.method === 'GET') {
       return homeSession.requireSession(req, res, (error) => {
         if (error) return next(error);
-        return res.json(readInbox(root, db, spaces(user)));
+        return res.json({ ...readInbox(root, db, spaces(user)), moments: groups.list(user) });
+      });
+    }
+    if (/^\/api\/moments(?:\/|$)/.test(req.path)) {
+      const auth = () => {
+        if (!lookup() || !homeSession.lookupSession(req)) throw unauth();
+      };
+      return homeSession.requireSession(req, res, (error) => {
+        if (error) return next(error);
+        const run = () => {
+          void groups.run(req, res, user, auth).catch(next);
+        };
+        if (req.method !== 'POST') return run();
+        if (req.path === '/api/moments' || req.path.endsWith('/prepare')) limit('preview:' + user, 15);
+        else if (req.path.endsWith('/playback')) limit('group-play:' + user, 1200);
+        else limit('group:' + user, 60);
+        homeSession.requireCsrf(req, res, (err) => {
+          if (err) return next(err);
+          strictJsonBody({ maxBytes: 16384 })(req, res, (failure) => (failure ? next(failure) : run()));
+        });
       });
     }
     // A friend URL identifies an exchange, never the user or their role.
@@ -557,6 +579,7 @@ export function createWorkspaces(
       clearInterval(timer);
       clearInterval(reset);
       await pending;
+      await groups.stop();
       await pool.stop();
       db.close();
     },

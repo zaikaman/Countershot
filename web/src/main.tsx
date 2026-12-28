@@ -79,7 +79,12 @@ function Workspace({
     session,
     recordings,
     wishes: local ? feed.wishes : wishes,
-    reviews: local ? feed.reviews.length : reviews,
+    reviews: local
+      ? feed.reviews.length +
+        feed.moments.filter(
+          (g) => g.status === 'pending' && g.people.some((p) => p.handle === g.me && !p.approved),
+        ).length
+      : reviews,
     connections: feed.connections.length,
     eligible: feed.connections.some((c) => c.canAsk),
   };
@@ -152,7 +157,7 @@ function Workspace({
         <SharedViews client={client} announce={announce} />
       ) : local ? (
         <a className="next-link" href="#partner">
-          Review connection permissions →
+          Review connection permissions
         </a>
       ) : null}
     </>
@@ -214,7 +219,7 @@ function Workspace({
           </People>
           {local && (
             <a href="#recordings" className="next-link">
-              Go to recordings →
+              Go to recordings
             </a>
           )}
         </>

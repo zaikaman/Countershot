@@ -33,9 +33,11 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     await expect(again.locator('.cs-wish-list')).toContainText(/1:45 PM|13:45/i);
     const check = again.getByRole('button', { name: 'Check now' });
     await check.click();
-    await again.getByText('Check history').click();
-    await expect(again.locator('.cs-wish-list')).toContainText(/manual|Checked by you/i);
+    await again.getByRole('button', { name: 'View history' }).press('Space');
+    await expect(again.getByText('Manual check').first()).toBeVisible();
     await again.locator('.cs-wish-list').screenshot({ path: info.outputPath('saved.png') });
+    await again.getByRole('button', { name: 'Hide history' }).press('Enter');
+    await expect(again.getByText('Manual check').first()).toBeHidden();
     box.failure = 503;
     await check.click();
     await expect(again.locator('.cs-wish-list')).toContainText('Check incomplete');
@@ -181,7 +183,7 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     a = await login('a');
     b = await login('b');
     await a.getByRole('button', { name: /saved wishes/i }).click();
-    await a.getByText('Check history').click();
+    await a.getByText('View history').click();
     await expect(a.getByText(/Scheduled check/)).toBeVisible();
     const btn = (name: string) => b.getByRole('button', { name, exact: true });
     await expect(b.getByRole('region', { name: 'Collection checks' })).toContainText('Searchable');

@@ -11,7 +11,7 @@ type Membership = ReturnType<ReturnType<typeof accountDirectory>['spaces']>[numb
 
 // Read only the signed-in person's side of each exchange. Avoid starting the
 // media workers and loopback servers for every friend on every inbox refresh.
-function snapshot(folder: string, read: (a: DatabaseSync, b: DatabaseSync) => void) {
+export function snapshot(folder: string, read: (a: DatabaseSync, b: DatabaseSync) => void) {
   const a = new DatabaseSync(path.join(folder, 'a', 'store.sqlite'), { readOnly: true });
   try {
     const b = new DatabaseSync(path.join(folder, 'b', 'store.sqlite'), { readOnly: true });
@@ -28,7 +28,9 @@ function snapshot(folder: string, read: (a: DatabaseSync, b: DatabaseSync) => vo
 export function readInbox(root: string, directory: DatabaseSync, members: Membership[]) {
   const now = Date.now();
   const connections: { id: string; pairAlias: string; canAsk: boolean }[] = [];
-  const wishes: unknown[] = [],
+  const wishes: (ReturnType<typeof serializeWishForA> & {
+      friend: { id: string; name: string; handle: string | null };
+    })[] = [],
     reviews: unknown[] = [],
     shares: unknown[] = [],
     unavailable: string[] = [];
