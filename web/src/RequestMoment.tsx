@@ -4,8 +4,15 @@ import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
 import type { WishSummary } from './WishStatus';
 
+export interface PlaybackPosition {
+  timeMs: number;
+  muted: boolean;
+  volume: number;
+}
+
 interface RequestMomentProps {
   videoRef: RefObject<HTMLVideoElement | null>;
+  initialPosition: PlaybackPosition | undefined;
   client: CountershotClient;
   pairAlias: string;
   pairActive: boolean;
@@ -23,6 +30,7 @@ function fmtClock(ms: number): string {
 export function RequestMoment({
   client,
   videoRef,
+  initialPosition,
   pairAlias,
   pairActive,
   recording,
@@ -31,11 +39,12 @@ export function RequestMoment({
   onAnnounce,
 }: RequestMomentProps) {
 
-  const initialMid = Math.floor(recording.durationMs / 2);
-  const [currentMs, setCurrentMs] = useState(initialMid);
-  const [start, setStart] = useState(String(Math.max(0, initialMid - 4000) / 1000));
-  const [end, setEnd] = useState(String(Math.min(recording.durationMs, initialMid + 4000) / 1000));
-  const [moment, setMoment] = useState(String(initialMid / 1000));
+  const initialMs = initialPosition?.timeMs ?? Math.floor(recording.durationMs / 2);
+  const initialStart = Math.max(0, Math.min(initialMs - 4000, recording.durationMs - 8000));
+  const [currentMs, setCurrentMs] = useState(initialMs);
+  const [start, setStart] = useState(String(initialStart / 1000));
+  const [end, setEnd] = useState(String(Math.min(recording.durationMs, initialStart + 8000) / 1000));
+  const [moment, setMoment] = useState(String(initialMs / 1000));
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +127,13 @@ export function RequestMoment({
           src={`/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`}
           controls
           playsInline
-          onLoadedMetadata={(e) => { e.currentTarget.currentTime = currentMs / 1000; }}
+          onLoadedMetadata={(e) => {
+            if (initialPosition) {
+              e.currentTarget.volume = initialPosition.volume;
+              e.currentTarget.muted = initialPosition.muted;
+            }
+            e.currentTarget.currentTime = currentMs / 1000;
+          }}
           onTimeUpdate={(e) => {
             const ms = Math.min(recording.durationMs - 1, Math.round(e.currentTarget.currentTime * 1000));
             setCurrentMs(ms);

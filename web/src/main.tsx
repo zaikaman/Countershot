@@ -6,7 +6,7 @@ import type { CaptionCue } from './Captions';
 import { ClientApiError, CountershotClient } from './client';
 import { Library, type RecordingItem } from './Library';
 import { Pairing, type PairState } from './Pairing';
-import { RequestMoment } from './RequestMoment';
+import { RequestMoment, type PlaybackPosition } from './RequestMoment';
 import { ReviewInbox } from './ReviewInbox';
 import { WishStatus, type WishSummary } from './WishStatus';
 import './styles.css';
@@ -53,7 +53,11 @@ function OwnerWorkspace() {
     setTracks(prev => ({ ...prev, [version]: cues }));
   }, []);
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
-  const [selectedRecId, setSelectedRecId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{
+    versionId: string;
+    recordingId: string;
+    position: PlaybackPosition | undefined;
+  } | null>(null);
   const [latestWish, setLatestWish] = useState<WishSummary | null>(null);
   const original = useRef<HTMLVideoElement>(null);
   const usernameRef = useRef<HTMLInputElement | null>(null);
@@ -72,13 +76,13 @@ function OwnerWorkspace() {
     setRecordings(next);
   }, []);
 
-  const handleSelectRec = useCallback((rec: RecordingItem) => {
-    setSelectedRecId(rec.recordingId);
+  const handleSelectRec = useCallback((rec: RecordingItem, position?: PlaybackPosition) => {
+    setSelection({ recordingId: rec.recordingId, versionId: rec.versionId, position });
   }, []);
 
   const selectedRecording = useMemo(
-    () => recordings.find((r) => r.recordingId === selectedRecId) ?? recordings[0] ?? null,
-    [recordings, selectedRecId],
+    () => recordings.find((r) => r.recordingId === selection?.recordingId) ?? recordings[0] ?? null,
+    [recordings, selection],
   );
 
   useEffect(() => {
@@ -89,7 +93,7 @@ function OwnerWorkspace() {
       setPair({ status: 'unpaired' });
       setRecordings([]);
       setTracks({});
-      setSelectedRecId(null);
+      setSelection(null);
       setLatestWish(null);
       setError('Your session expired. Sign in again to continue.');
       setAnnouncement('Session expired. Returned to sign in.');
@@ -155,7 +159,7 @@ function OwnerWorkspace() {
       setPair({ status: 'unpaired' });
       setRecordings([]);
       setTracks({});
-      setSelectedRecId(null);
+      setSelection(null);
       setLatestWish(null);
       setPassword('');
       setUsername('');
@@ -214,6 +218,7 @@ function OwnerWorkspace() {
             {session.role === 'a' && selectedRecording ? (
               <RequestMoment
                 key={selectedRecording.versionId}
+                initialPosition={selection?.versionId === selectedRecording.versionId ? selection.position : undefined}
                 videoRef={original}
                 client={client}
                 pairAlias={pair.pairAlias ?? ''}
@@ -227,7 +232,7 @@ function OwnerWorkspace() {
 
             {session.role === 'a' ? (
               <WishStatus key={pair.status} client={client} latestWish={latestWish} onAnnounce={announce}
-                recordings={recordings} tracks={tracks} original={original} />
+                recordings={recordings} tracks={tracks} original={original} onReturn={handleSelectRec} />
             ) : (
               <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
             )}

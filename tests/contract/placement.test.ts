@@ -2,6 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, ok } from '../support/release.js';
 
+test('T039 automatic playback renewals do not extend an idle owner session', async (t) => {
+  const f = await fixture(t);
+  await f.approve(await f.prepare());
+  const { action, media } = await f.ready();
+  const db = f.cluster.stores.a.db;
+  const session = () => db.prepare('SELECT last_seen_at, idle_expires_at FROM sessions').get()!;
+  assert.equal((await action()).status, 200);
+  const before = session();
+  f.advance(1000);
+  assert.equal((await action(2)).status, 200);
+  assert.deepEqual(session(), before);
+  assert.equal((await action(3, { action: 'seek' })).status, 200);
+  assert.equal(session().idle_expires_at, new Date(f.clock() + 30 * 60_000).toISOString());
+  db.prepare('UPDATE sessions SET idle_expires_at=?').run(new Date(f.clock() + 1100).toISOString());
+  f.advance(1000);
+  assert.equal((await action(4)).status, 200);
+  f.advance(100);
+  assert.equal((await action(5)).status, 401);
+  assert.equal((await media('HEAD')).status, 401);
+});
+
 test('T107 only a current recipient sees approved placement and confirmation, even in lists', async (t) => {
   const f = await fixture(t);
   const read = () => ok<{ release?: Record<string, unknown> }>(f.a(f.wish));

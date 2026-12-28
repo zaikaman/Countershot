@@ -151,7 +151,11 @@ export function createSessionHandlers(options: SessionServiceOptions) {
       return null;
     }
 
-    const background = req.method === 'GET' && req.headers['x-countershot-poll'] === '1';
+    // A paused player still renews its two-second media permission. That
+    // heartbeat must not count as activity on the owner's sign-in session.
+    const background =
+      (req.method === 'GET' && req.headers['x-countershot-poll'] === '1') ||
+      (req.method === 'POST' && req.route?.path === '/wishes/:id/playback' && req.body?.action === 'renew');
     const nextIdleIso = background ? row.idle_expires_at : new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
     if (!background) options.db
       .prepare('UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE token_hash = ?')

@@ -1,4 +1,5 @@
 import type { RecordingItem } from './Library';
+import type { PlaybackPosition } from './RequestMoment';
 import type { CaptionCue } from './Captions';
 import { SharedPlayer } from './SharedViews';
 import type { ApprovedView } from '@shared/contracts';
@@ -30,12 +31,13 @@ interface WishStatusProps {
   recordings: RecordingItem[];
   tracks: Record<string, CaptionCue[]>;
   original: React.RefObject<HTMLVideoElement | null>;
+  onReturn: (recording: RecordingItem, position: PlaybackPosition) => void;
   client: CountershotClient;
   latestWish: WishSummary | null;
   onAnnounce: (msg: string) => void;
 }
 
-export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks, original }: WishStatusProps) {
+export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks, original, onReturn }: WishStatusProps) {
   const [items, setItems] = useState<WishSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -159,6 +161,7 @@ export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks,
                   wish={w}
                   view={w.release}
                   original={original}
+                  onReturn={onReturn}
                   recording={recordings.find((item) => item.versionId === w.sourceVersionId)}
                   cues={tracks[w.sourceVersionId] ?? []}
                 />

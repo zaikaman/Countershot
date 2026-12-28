@@ -24,7 +24,7 @@ interface CaptionsProps {
 }
 
 function fmtSec(ms: number): string {
-  return (ms / 1000).toFixed(1);
+  return (ms / 1000).toFixed(3).replace(/0{1,2}$/, '');
 }
 
 export function Captions({ client, recordingId, versionId, durationMs, onCuesChange }: CaptionsProps) {
@@ -36,6 +36,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -45,8 +46,13 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
         cancelKey: `captions-${recordingId}`,
       })
       .then((res) => {
-        if (!active || res.data.versionId !== versionId) return;
+        if (!active) return;
+        if (res.data.versionId !== versionId) {
+          setError('This recording has changed. Reload your library to open the new version.');
+          return;
+        }
         setLoaded(true);
+        if (reload) setNotice('Captions reloaded. Review the updated track before saving.');
         setCues(res.data.cues);
         setEtag(res.etag ?? `"${res.data.cueRevision}"`);
         onCuesChange?.(versionId, res.data.cues);
@@ -58,7 +64,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
     return () => {
       active = false;
     };
-  }, [client, recordingId, versionId, onCuesChange]);
+  }, [client, recordingId, versionId, onCuesChange, reload]);
 
   async function saveCues(nextCues: CaptionCue[]) {
     setError(null);
@@ -76,7 +82,10 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
       if (nextCues.length > cues.length) setText('');
       setNotice('Captions saved privately.');
     } catch (err) {
-      if (err instanceof ClientApiError) {
+      if (err instanceof ClientApiError && err.status === 409) {
+        setLoaded(false);
+        setError('These captions changed. Reload them to review the latest edits. Your draft will stay here.');
+      } else if (err instanceof ClientApiError) {
         setError(`${err.message} ${err.action}`);
       } else {
         setError('Could not save captions right now.');
@@ -90,7 +99,7 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
     e.preventDefault();
     const sMs = Math.round(Number(startSec) * 1000);
     const eMs = Math.round(Number(endSec) * 1000);
-    if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || sMs < 0 || eMs <= sMs || eMs > durationMs) {
+    if (!startSec || !endSec || !Number.isFinite(sMs) || !Number.isFinite(eMs) || sMs < 0 || eMs <= sMs || eMs > durationMs) {
       setError(`Enter times between 0.0 and ${fmtSec(durationMs)} seconds with start before end.`);
       return;
     }
@@ -122,6 +131,18 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
             {error}
           </p>
         ) : null}
+        {error && !loaded && (
+          <button
+            type="button"
+            className="cs-button cs-button--secondary"
+            onClick={() => {
+              setError(null);
+              setReload((n) => n + 1);
+            }}
+          >
+            Reload captions
+          </button>
+        )}
         {notice ? <p className="cs-status">{notice}</p> : null}
 
         {cues.length === 0 ? (
@@ -156,9 +177,11 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
               <input
                 id={`cap-start-${recordingId}`}
                 type="number"
-                step="0.1"
+                required
+                disabled={saving}
+                step="0.001"
                 min="0"
-                max={fmtSec(durationMs)}
+                max={fmtSec(durationMs - 1)}
                 className="cs-input"
                 value={startSec}
                 onChange={(e) => setStartSec(e.target.value)}
@@ -171,8 +194,10 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
               <input
                 id={`cap-end-${recordingId}`}
                 type="number"
-                step="0.1"
-                min="0.1"
+                required
+                disabled={saving}
+                step="0.001"
+                min="0.001"
                 max={fmtSec(durationMs)}
                 className="cs-input"
                 value={endSec}

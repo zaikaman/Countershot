@@ -86,9 +86,32 @@ test('two-profile opt-in, upload, moment search, waiting status and private Jo r
     await moment.blur();
     await expect.poll(() => pageA.locator('video').evaluate(v => v.currentTime)).toBeCloseTo(5.125, 2);
     await pageA.locator('summary').click();
+    const captionForm = pageA.locator('.cs-cue-form');
+    const captionStart = captionForm.getByLabel('Start (s)');
+    const addCaption = pageA.getByRole('button', { name: 'Add caption' });
+    await expect(addCaption).toBeEnabled();
+    // Simulate a second editor on this owner's signed-in profile.
+    const editor = await ctxA.newPage();
+    await editor.goto(cluster.aUrl);
+    await editor.locator('summary').click();
+    await editor.getByLabel('Caption text').fill('[door opens]');
+    await editor.getByRole('button', { name: 'Add caption' }).click();
+    await expect(editor.getByText('Captions saved privately.')).toBeVisible();
+    await editor.close();
     await pageA.getByLabel('Caption text').fill('[laughs]');
-    await pageA.locator('.cs-cue-form').getByLabel('End (s)').fill('7');
-    await pageA.getByRole('button', { name: 'Add caption' }).click();
+    await captionStart.fill('');
+    await addCaption.click();
+    await expect(captionStart).toBeFocused();
+    await captionStart.fill('5.125');
+    await captionForm.getByLabel('End (s)').fill('7.125');
+    await addCaption.click();
+    await expect(addCaption).toBeDisabled();
+    await pageA.getByRole('button', { name: 'Reload captions' }).click();
+    await expect(pageA.locator('.cs-cue-list')).toContainText('[door opens]');
+    await expect(pageA.getByLabel('Caption text')).toHaveValue('[laughs]');
+    await addCaption.click();
+    await expect(pageA.locator('.cs-cue-list')).toContainText('5.125–7.125 s');
+    await expect(pageA.locator('.cs-cue-list')).toContainText('[door opens]');
     await expect(pageA.locator('.cs-caption-overlay')).toHaveText('[laughs]');
     // Alex chooses moment and searches.
     await pageA.getByRole('button', { name: /find another view/i }).click();

@@ -3,6 +3,7 @@ import { BothSides } from './BothSides';
 import type { Session } from './usePlayback';
 import type { CaptionCue } from './Captions';
 import type { RecordingItem } from './Library';
+import type { PlaybackPosition } from './RequestMoment';
 import type { ApprovedView } from '@shared/contracts';
 import type { CountershotClient } from './client';
 import type { WishSummary } from './WishStatus';
@@ -115,6 +116,7 @@ export function SharedPlayer({
   wish,
   view,
   original,
+  onReturn,
   recording,
   cues,
   fallback,
@@ -123,6 +125,7 @@ export function SharedPlayer({
   wish: WishSummary;
   view: ApprovedView;
   original: React.RefObject<HTMLVideoElement | null>;
+  onReturn: (recording: RecordingItem, position: PlaybackPosition) => void;
   recording: RecordingItem | undefined;
   cues: CaptionCue[];
   fallback: React.RefObject<HTMLButtonElement | null>;
@@ -151,7 +154,7 @@ export function SharedPlayer({
       client,
       view,
       play,
-      original: same,
+      original: video,
       current: same ? Math.round(same.currentTime * 1000) : -1,
       source:
         '/api/recordings/' +
@@ -161,8 +164,9 @@ export function SharedPlayer({
       base: '/api/wishes/' + encodeURIComponent(wish.wishId),
       tag: wish.scopeRevision + ':' + wish.progressRevision,
       returnToOriginal: (elapsed, muted, volume) => {
-        if (!same?.isConnected) return;
-        same.currentTime = Math.min(view.endA - 1, view.startA + elapsed) / 1000;
+        const timeMs = Math.min(view.endA - 1, view.startA + elapsed);
+        if (!same?.isConnected) return onReturn(recording, { timeMs, muted, volume });
+        same.currentTime = timeMs / 1000;
         same.muted = muted;
         same.volume = volume;
       },

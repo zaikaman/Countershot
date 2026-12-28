@@ -278,6 +278,51 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
   }
 });
 
+test('T109 opening an older request restores its own recording and respects idle logout', async ({ page }) => {
+  let dispose: (() => Promise<void>) | undefined;
+  try {
+    const f = await fixture({ after: (fn) => { dispose = fn; } });
+    await f.approve(await f.prepare());
+    const user = f.cluster.users.a;
+    await page.goto(f.cluster.aUrl);
+    await page.getByLabel('Username').fill(user.username);
+    await page.getByLabel('Password').fill(user.password);
+    await press(page, 'Sign in');
+    const film = page.locator('.cs-film-stage');
+    await expect(film.getByRole('heading')).toHaveText("Alex's camera");
+    await page.getByLabel('Perspective label').fill('Second camera');
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'second.mp4', mimeType: 'video/mp4', buffer: f.bytes,
+    });
+    await press(page, 'Add recording');
+    await expect(film.getByRole('heading')).toHaveText('Second camera');
+    await press(page, 'Show both sides');
+    const stage = page.getByRole('dialog', { name: 'Both sides' });
+    const seek = stage.getByRole('slider', { name: 'Shared time' });
+    await expect(seek).toHaveValue('0');
+    await press(page, 'Mute');
+    await seek.press('ArrowRight');
+    await expect(seek).toHaveValue('100');
+    await press(page, 'Back to my video');
+    await expect(film.getByRole('heading')).toHaveText("Alex's camera");
+    await expect.poll(() => film.locator('video').evaluate((v: HTMLVideoElement) =>
+      v.paused && v.muted && Math.round(v.currentTime * 1000))).toBe(4100);
+    await press(page, 'Show both sides');
+    await expect(seek).toHaveValue('100');
+    await expect(button(page, 'Unmute')).toBeVisible();
+    const renew = () => page.waitForResponse((r) =>
+      r.url().endsWith('/playback') && r.request().postDataJSON().action === 'renew');
+    const db = f.cluster.stores.a.db;
+    db.prepare('UPDATE sessions SET idle_expires_at=?').run(new Date(f.clock() + 500).toISOString());
+    expect((await renew()).status()).toBe(200);
+    f.advance(500);
+    await expect(page.getByLabel('Username')).toBeVisible({ timeout: 4500 });
+    await expect(page.locator('video')).toHaveCount(0);
+  } finally {
+    await dispose?.();
+  }
+});
+
 test('T109 reopen an approved pair outside the cut, switch during playback and return to Alex', async ({
   page,
 }, info) => {
