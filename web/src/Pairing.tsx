@@ -79,7 +79,10 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
   useEffect(() => {
     if (busy || (pair.status !== 'pending' && pair.status !== 'active')) return;
     let active = true;
+    let refreshing = false;
     const timer = window.setInterval(() => {
+      if (refreshing) return;
+      refreshing = true;
       client
         .request<PairState>('/api/pairs/current', { background: true })
         .then((pRes) => {
@@ -94,7 +97,10 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
           }
         })
         .catch(() => {
-          // Keep waiting calmly; manual Refresh remains available.
+          // Manual refresh remains available.
+        })
+        .finally(() => {
+          refreshing = false;
         });
     }, pair.status === 'active' ? 1500 : 750);
     return () => {

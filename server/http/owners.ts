@@ -1,3 +1,4 @@
+import { mountGrants } from './grants.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -36,6 +37,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
 
   const app = express();
   app.disable('x-powered-by');
+  app.disable('etag');
   app.use(noStoreHeaders);
 
   app.get('/health', (_req: Request, res: Response) => {
@@ -119,11 +121,16 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
   }
 
   if (options.role === 'b') {
-    mountReviewRoutesOnB(api, {
-      clock, peer: options.searchPeer,
+    const reviewOptions = {
+      clock,
+      peer: options.searchPeer,
+      consentPeer: options.consentPeer,
+      requireCsrf: session.requireCsrf,
       db: options.db,
       requireSession: session.requireSession,
-    });
+    };
+    mountReviewRoutesOnB(api, reviewOptions);
+    mountGrants(api, reviewOptions);
   }
 
   api.get('/operations/:id', session.requireSession, (req: Request, res: Response) => {

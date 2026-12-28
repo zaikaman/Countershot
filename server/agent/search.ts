@@ -30,7 +30,7 @@ export interface ActiveWish {
 }
 
 export interface SearchPeerClient {
-  checkActiveOnA(wishAlias: string): Promise<ActiveWish>;
+  checkActiveOnA(wishAlias: string, binding?: { grantAlias: string; grantRevision: number; sessionRef: string }): Promise<ActiveWish>;
   compareBatchOnC(payload: Record<string, unknown>): Promise<BatchComparisonResult>;
 }
 
@@ -116,6 +116,7 @@ export async function executeSearchOnB(
   const recordings = currentRecordings();
   const unchanged = () => eligible() &&
     getWishInstructionOnB(db, input.wishAlias)?.queryAlias === input.queryAlias &&
+    getDismissedVersionsOnB(db, input.wishAlias).size === dismissed.size &&
     currentRecordings().map(r => r.versionId).join() === recordings.map(r => r.versionId).join();
   if (recordings.length === 0) {
     return { state: 'miss', reasonCode: 'no_eligible_recordings' };
@@ -189,6 +190,7 @@ export async function executeSearchOnB(
       if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
       const res = await peer.compareBatchOnC({
         queryAlias: input.queryAlias,
+        ...(dismissed.size ? { comparisonRevision: dismissed.size } : {}),
         pairAlias: input.pairAlias,
         pairRevision: input.pairRevision,
         wishAlias: input.wishAlias,

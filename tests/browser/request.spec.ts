@@ -34,9 +34,11 @@ test.afterAll(async () => {
   if (tmpBase) fs.rmSync(tmpBase, { recursive: true, force: true });
 });
 
-test('two-profile opt-in, upload, moment search, waiting status and private Jo review (T057)', async ({ browser }) => {
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
+test('two-profile opt-in, upload, moment search, waiting status and private Jo review (T057)', async ({ browser }, info) => {
+  const { viewport, isMobile, hasTouch } = info.project.use;
+  const options = { viewport: viewport!, isMobile: !!isMobile, hasTouch: !!hasTouch };
+  const ctxA = await browser.newContext(options);
+  const ctxB = await browser.newContext(options);
   const pageA = await ctxA.newPage();
   const pageB = await ctxB.newPage();
 

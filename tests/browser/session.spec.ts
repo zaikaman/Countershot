@@ -21,9 +21,11 @@ test.afterAll(async () => {
   }
 });
 
-test('owner sign-in, keyboard navigation, logout, cross-origin isolation and operation polling (T044)', async ({ browser }) => {
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
+test('owner sign-in, keyboard navigation, logout, cross-origin isolation and operation polling (T044)', async ({ browser }, info) => {
+  const { viewport, isMobile, hasTouch } = info.project.use;
+  const options = { viewport: viewport!, isMobile: !!isMobile, hasTouch: !!hasTouch };
+  const ctxA = await browser.newContext(options);
+  const ctxB = await browser.newContext(options);
   const pageA = await ctxA.newPage();
   const pageB = await ctxB.newPage();
 

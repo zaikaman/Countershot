@@ -1,7 +1,10 @@
+import { SharedPlayer } from './SharedViews';
+import type { ApprovedView } from '@shared/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClientApiError, type CountershotClient } from './client';
 
 export interface WishSummary {
+  release?: ApprovedView;
   wishId: string;
   pairAlias: string;
   sourceVersionId: string;
@@ -32,19 +35,28 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const loading = useRef<number | null>(null);
   const serial = useRef(0);
-  const load = useCallback(async (background = false) => {
-    const id = ++serial.current;
-    try {
-      const res = await client.request<{ items: WishSummary[] }>('/api/wishes', { background });
-      if (serial.current !== id) return;
-      setError(null);
-      setItems(res.data.items);
-    } catch {
-      if (serial.current !== id) return;
-      setError('Could not load your requests right now.');
-    }
-  }, [client]);
+  const load = useCallback(
+    async (background = false) => {
+      if (background && loading.current !== null) return;
+      const id = ++serial.current;
+      loading.current = id;
+      try {
+        const res = await client.request<{ items: WishSummary[] }>('/api/wishes', { background });
+        if (serial.current !== id) return;
+        setError(null);
+        setItems(res.data.items);
+      } catch {
+        if (serial.current !== id) return;
+        setItems((previous) => previous.filter((item) => item.state !== 'ready'));
+        setError('Could not load your requests right now.');
+      } finally {
+        if (loading.current === id) loading.current = null;
+      }
+    },
+    [client],
+  );
 
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0);
@@ -54,7 +66,7 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
     };
   }, [load, latestWish]);
 
-  const pending = items.some(w => w.state === 'searching' || w.state === 'review');
+  const pending = items.some((w) => w.state === 'searching' || w.state === 'review' || w.state === 'ready');
   useEffect(() => {
     if (!pending) return;
     const timer = window.setInterval(() => void load(true), 2000);
@@ -66,7 +78,10 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
     setError(null);
     setBusyId(wishId);
     try {
-      await client.request<void>(`/api/wishes/${encodeURIComponent(wishId)}`, { method: 'DELETE', ifMatch: `"${wish.scopeRevision}:${wish.progressRevision}"` });
+      await client.request<void>(`/api/wishes/${encodeURIComponent(wishId)}`, {
+        method: 'DELETE',
+        ifMatch: `"${wish.scopeRevision}:${wish.progressRevision}"`,
+      });
       onAnnounce('Request cancelled.');
       await load();
     } catch (err) {
@@ -86,11 +101,7 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
         <h2 id="wish-status-heading" className="cs-subheading">
           Your requests
         </h2>
-        <button
-          type="button"
-          className="cs-button cs-button--secondary cs-button--compact"
-          onClick={() => void load()}
-        >
+        <button type="button" className="cs-button cs-button--secondary cs-button--compact" onClick={() => void load()}>
           Refresh status
         </button>
       </div>
@@ -115,6 +126,9 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
               {w.safeAction ? <p className="cs-muted">{w.safeAction}</p> : null}
+              {w.state === 'ready' && w.release ? (
+                <SharedPlayer key={w.release.grantAlias} client={client} wish={w} view={w.release} />
+              ) : null}
               {w.state !== 'closed' ? (
                 <button
                   type="button"

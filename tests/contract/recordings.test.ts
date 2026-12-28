@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -206,5 +207,34 @@ describe('US1 recordings, streaming import, byte ranges and captions (T051)', ()
       { headers: { cookie: authA.cookie, range: 'bytes=0-1' } });
     assert.equal(obsolete.status, 404);
     assert.equal(fs.readdirSync(path.join(tmpBase, 'a', 'media')).length, 2);
+  });
+  it('refuses to publish an in-flight import after sign-out', async () => {
+    const dir = path.join(tmpBase, 'b', 'media');
+    const headers = { origin: cluster.bUrl, cookie: authB.cookie, 'x-csrf-token': authB.csrf };
+    const request = http.request(cluster.bUrl + '/api/recordings', {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'video/mp4', 'x-collection-alias': 'jo-local',
+        'idempotency-key': 'interrupted-upload' },
+    });
+    const result = new Promise<number | undefined>((resolve, reject) => {
+      request.on('error', reject);
+      request.on('response', response => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+    });
+    try {
+      request.write(validMp4.subarray(0, 128));
+      const started = () => fs.existsSync(dir) && fs.readdirSync(dir).some(name => name.startsWith('.upload-'));
+      for (let i = 0; i < 100 && !started(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.ok(started());
+      assert.equal((await fetch(cluster.bUrl + '/api/session', { method: 'DELETE', headers })).status, 204);
+      request.end(validMp4.subarray(128));
+      assert.equal(await result, 401);
+      assert.deepEqual(fs.readdirSync(dir), []);
+      assert.equal(cluster.stores.b.db.prepare('SELECT COUNT(*) AS n FROM recording_versions').get()?.n, 0);
+    } finally {
+      request.destroy();
+    }
   });
 });

@@ -1,3 +1,9 @@
+import { approvedView, sessionReference } from '../store/grants.js';
+import { liveSession } from '../consent/authorize.js';
+import { restorePlacementOnA } from '../../shared/timing.js';
+import { updateWishProgressOnA } from '../store/wishes.js';
+import { recordingIsIntact } from '../store/pairs.js';
+import { mountReleases } from './grants.js';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
@@ -36,6 +42,7 @@ function timingSafeMatch(a: string, b: string): boolean {
 export function createPeerListenerApp(options: PeerListenerOptions): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.disable('etag');
   app.use(noStoreHeaders);
   app.use(strictJsonBody({ maxBytes: 524_288 }));
 
@@ -62,7 +69,9 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
   const authenticatePeer = (req: Request, res: Response, next: NextFunction): void => {
     const authHeader = req.headers.authorization;
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-      next(new ApiError('unauthorized', 'Service credential is required.', 'Configure the directional peer credential.'));
+      next(
+        new ApiError('unauthorized', 'Service credential is required.', 'Configure the directional peer credential.'),
+      );
       return;
     }
     const token = authHeader.slice('Bearer '.length).trim();
@@ -72,7 +81,9 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
     }
 
     let matchedSender: PeerService | null = null;
-    for (const [sender, secret] of Object.entries(options.acceptedSecrets) as Array<[PeerService, string | undefined]>) {
+    for (const [sender, secret] of Object.entries(options.acceptedSecrets) as Array<
+      [PeerService, string | undefined]
+    >) {
       if (secret && timingSafeMatch(token, secret)) {
         matchedSender = sender;
         break;
@@ -82,7 +93,13 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
     if (!matchedSender) {
       const wrongDirection = (options.knownOtherSecrets ?? []).some((s) => s && timingSafeMatch(token, s));
       if (wrongDirection) {
-        next(new ApiError('forbidden', 'Service credential is not permitted for this listener.', 'Use the matching directional grant.'));
+        next(
+          new ApiError(
+            'forbidden',
+            'Service credential is not permitted for this listener.',
+            'Use the matching directional grant.',
+          ),
+        );
         return;
       }
       next(new ApiError('unauthorized', 'Invalid service credential.', 'Verify service credentials and retry.'));
@@ -104,8 +121,7 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
       ? {
           eventId: found.eventId,
           appliedRevision: found.appliedRevision,
-          status:
-            found.status === 'ignored_stale' || found.status === 'ignored_terminal' ? found.status : 'applied',
+          status: found.status === 'ignored_stale' || found.status === 'ignored_terminal' ? found.status : 'applied',
           appliedAt: found.appliedAt,
         }
       : { eventId, appliedRevision: null, status: 'unknown', appliedAt: null };
@@ -128,44 +144,165 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
 function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOptions, sender: 'a' | 'b') {
   app.post(sender === 'a' ? ['/pair', '/events'] : '/events', auth, async (req, res) => {
     const body = assertExactKeys(req.body, [
-      'eventId', 'operationId', 'sender', 'audience', 'pairAlias', 'pairRevision', 'wishAlias',
-      'wishRevision', 'resourceRevision', 'sequence', 'kind', 'expiry', 'payload',
+      'eventId',
+      'operationId',
+      'sender',
+      'audience',
+      'pairAlias',
+      'pairRevision',
+      'wishAlias',
+      'wishRevision',
+      'resourceRevision',
+      'sequence',
+      'kind',
+      'expiry',
+      'payload',
     ]);
     const audience = sender === 'a' ? 'b' : 'a';
     const { db, clock } = options;
     if (res.locals.peerSender !== sender || body.sender !== sender || body.audience !== audience) {
       throw new ApiError('forbidden', 'Incorrect event direction.', 'Check the directional credential.');
     }
-    if (!validAlias(body.eventId) || !validAlias(body.operationId) || !validAlias(body.pairAlias) ||
-        !validRevision(body.sequence) || !validRevision(body.resourceRevision) || !validRevision(body.pairRevision) ||
-        (body.kind !== 'pair.accepted' && body.kind !== 'pair.closed' && body.kind !== 'wish.closed') ||
-        (req.path === '/pair' && body.kind !== 'pair.accepted') ||
-        (body.kind === 'wish.closed' ? !validAlias(body.wishAlias) : body.wishAlias !== undefined)) {
+    const progress = sender === 'b' && (body.kind === 'wish.ready' || body.kind === 'wish.unavailable');
+    if (
+      !validAlias(body.eventId) ||
+      !validAlias(body.operationId) ||
+      !validAlias(body.pairAlias) ||
+      !validRevision(body.sequence) ||
+      !validRevision(body.resourceRevision) ||
+      !validRevision(body.pairRevision) ||
+      (body.kind !== 'pair.accepted' && body.kind !== 'pair.closed' && body.kind !== 'wish.closed' && !progress) ||
+      (req.path === '/pair' && body.kind !== 'pair.accepted') ||
+      (body.kind === 'wish.closed' || progress ? !validAlias(body.wishAlias) : body.wishAlias !== undefined)
+    ) {
       throw new ApiError('bad_request', 'Invalid event scope.', 'Check the event envelope.');
     }
     const event = body as unknown as PeerEventEnvelope;
-    const result = applyInboundEvent(db, clock, event, env => {
+    const result = applyInboundEvent(db, clock, event, (env) => {
       const pair = getPairByAlias(db, env.pairAlias);
-      if (env.kind === 'pair.accepted') {
+      if (progress) {
+        const w = getWishOnA(db, env.wishAlias!);
+        const v = w && getRecordingVersion(db, w.sourceVersionId);
+        if (
+          !w ||
+          w.state !== 'review' ||
+          w.pairAlias !== env.pairAlias ||
+          w.pairRevision !== env.pairRevision ||
+          w.scopeRevision !== env.wishRevision ||
+          pair?.status !== 'active' ||
+          pair.scopeRevision !== w.pairRevision ||
+          !v?.isCurrent ||
+          v.collectionAlias !== pair.aCollectionAlias ||
+          typeof env.expiry !== 'string' ||
+          !(Date.parse(env.expiry) > clock()) ||
+          Date.parse(env.expiry) > Math.min(Date.parse(pair.expiresAt), Date.parse(w.deadlineAt))
+        )
+          throw new ApiError('conflict', 'Request changed.', 'Check the current scope.');
+        if (env.kind === 'wish.unavailable') {
+          const { state } = assertExactKeys(env.payload, ['state']);
+          if (state !== 'miss' && state !== 'incomplete')
+            throw new ApiError('bad_request', 'Unknown outcome.', 'Check the request.');
+          updateWishProgressOnA(db, clock(), w.wishId, {
+            state: w.keepLooking && state === 'miss' ? 'waiting' : state,
+            statusMessage: "This view isn't available",
+          });
+        } else {
+          const p = assertExactKeys(env.payload, [
+            'grantAlias',
+            'grantRevision',
+            'startRelMs',
+            'durationMs',
+            'shiftMs',
+            'label',
+            'confirmedAt',
+            'adjustmentMs',
+            'expiry',
+          ]);
+          if (
+            !validAlias(p.grantAlias) ||
+            !validRevision(p.grantRevision) ||
+            p.grantRevision !== env.resourceRevision ||
+            typeof p.label !== 'string' ||
+            !p.label.trim() ||
+            p.label.length > 80 ||
+            p.expiry !== env.expiry ||
+            typeof p.confirmedAt !== 'string' ||
+            !Number.isFinite(Date.parse(p.confirmedAt)) ||
+            p.adjustmentMs !== 0 ||
+            typeof p.startRelMs !== 'number' ||
+            typeof p.shiftMs !== 'number' ||
+            !validRevision(p.durationMs)
+          )
+            throw new ApiError('bad_request', 'Invalid placement.', 'Check the release.');
+          let restored;
+          try {
+            restored = restorePlacementOnA({
+              requestStartA: w.startMs,
+              requestEndA: w.endMs,
+              selectedA: w.selectedMs,
+              durationA: v.durationMs,
+              placement: { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs },
+            });
+          } catch {
+            throw new ApiError('unprocessable_entity', 'Invalid interval.', 'Check the release.');
+          }
+          const view = {
+            grantAlias: p.grantAlias,
+            grantRevision: p.grantRevision,
+            label: p.label,
+            sourceLabel: v.perspectiveLabel,
+            confirmedAt: p.confirmedAt,
+            adjustmentMs: p.adjustmentMs,
+            expiry: p.expiry,
+            startA: restored.startA,
+            sourceLagMs: restored.sourceLagMs,
+            durationMs: p.durationMs,
+          };
+          db.prepare('INSERT INTO releases VALUES(?,?,?,?)').run(
+            w.wishId,
+            p.grantAlias,
+            JSON.stringify(view),
+            env.expiry,
+          );
+          updateWishProgressOnA(db, clock(), w.wishId, { state: 'ready', statusMessage: 'Jo shared a view' });
+        }
+      } else if (env.kind === 'pair.accepted') {
         const payload = assertExactKeys(env.payload, ['expiresAt', 'disclosureVersion']);
-        const invitation = db.prepare('SELECT expires_at FROM invitations WHERE pair_alias = ? AND intended_role = ?')
+        const invitation = db
+          .prepare('SELECT expires_at FROM invitations WHERE pair_alias = ? AND intended_role = ?')
           .get(env.pairAlias, audience);
-        if (!invitation || env.pairRevision !== (pair?.scopeRevision ?? 1) || env.resourceRevision !== env.pairRevision ||
-            payload.disclosureVersion !== DISCLOSURE_VERSION || typeof env.expiry !== 'string' ||
-            payload.expiresAt !== env.expiry || env.expiry !== invitation.expires_at || Date.parse(env.expiry) <= clock()) {
+        if (
+          !invitation ||
+          env.pairRevision !== (pair?.scopeRevision ?? 1) ||
+          env.resourceRevision !== env.pairRevision ||
+          payload.disclosureVersion !== DISCLOSURE_VERSION ||
+          typeof env.expiry !== 'string' ||
+          payload.expiresAt !== env.expiry ||
+          env.expiry !== invitation.expires_at ||
+          Date.parse(env.expiry) <= clock()
+        ) {
           throw new ApiError('conflict', 'Pair scope changed or expired.', 'Review the current invitation.');
         }
         recordPeerPairConsent(db, clock(), {
-          peerRole: sender, pairAlias: env.pairAlias, scopeRevision: env.pairRevision,
-          disclosureVersion: DISCLOSURE_VERSION, expiresAtIso: env.expiry,
+          peerRole: sender,
+          pairAlias: env.pairAlias,
+          scopeRevision: env.pairRevision,
+          disclosureVersion: DISCLOSURE_VERSION,
+          expiresAtIso: env.expiry,
         });
       } else {
-        invalidateScope(db, clock, { pairAlias: env.pairAlias, wishAlias: env.wishAlias, cause: env.kind });
+        invalidateScope(db, clock, {
+          pairAlias: env.pairAlias,
+          wishAlias: env.wishAlias,
+          cause: env.kind,
+          triggerAtMs:
+            typeof env.payload?.triggerAtMs === 'number' ? Math.min(clock(), env.payload.triggerAtMs) : clock(),
+        });
       }
       options.onPairChanged?.();
     });
     if (result.status === 'conflict') throw new ApiError('conflict', result.reason, 'Reconcile event receipt.');
-    if (event.kind !== 'pair.accepted') {
+    if (!progress && event.kind !== 'pair.accepted') {
       await runCleanupSweep(db, clock, { deleteQueryOnC: options.deleteQueryOnC });
     }
     res.status(200).json(result);
@@ -182,6 +319,7 @@ export interface ExchangeRouteOptions {
 
 export function mountExchangeRoutes(app: Express, auth: RequestHandler, options: ExchangeRouteOptions): void {
   mountEvents(app, auth, options, 'a');
+  mountReleases(app, auth, { ...options, peer: options.searchPeer });
 
   app.post('/requests', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -210,14 +348,26 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
       }
       const scope = validateScope(body);
       const { aVersionRef, recipientLabel, confirmedQuestion, deadlineAt, queryAlias } = body;
-      if (!validAlias(aVersionRef) || !validAlias(queryAlias) || recipientLabel !== 'Alex' ||
-          typeof confirmedQuestion !== 'string' || confirmedQuestion.length > 240 ||
-          typeof deadlineAt !== 'string' || !Number.isFinite(Date.parse(deadlineAt))) {
+      if (
+        !validAlias(aVersionRef) ||
+        !validAlias(queryAlias) ||
+        recipientLabel !== 'Alex' ||
+        typeof confirmedQuestion !== 'string' ||
+        confirmedQuestion.length > 240 ||
+        typeof deadlineAt !== 'string' ||
+        !Number.isFinite(Date.parse(deadlineAt))
+      ) {
         throw new ApiError('bad_request', 'Invalid search instruction.', 'Check the scoped search request.');
       }
-      if (Date.parse(deadlineAt) <= options.clock()) throw new ApiError('gone', 'Search expired.', 'Request a new search.');
+      if (Date.parse(deadlineAt) <= options.clock())
+        throw new ApiError('gone', 'Search expired.', 'Request a new search.');
       const outcome = await executeSearchOnB(options.db, options.clock, options.searchPeer, {
-        ...scope, aVersionRef, recipientLabel, confirmedQuestion, deadlineAt, queryAlias,
+        ...scope,
+        aVersionRef,
+        recipientLabel,
+        confirmedQuestion,
+        deadlineAt,
+        queryAlias,
       });
       // Return only safe coarse status — never leak candidate details, shiftMs, or B metadata.
       res.status(200).json(outcome);
@@ -232,11 +382,18 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
       throw new ApiError('forbidden', 'Only requester A may close via exchange.', 'Use the permitted peer direction.');
     }
     const body = assertExactKeys(req.body, ['pairAlias', 'pairRevision', 'wishAlias', 'cause']);
-    if (!validAlias(body.pairAlias) || !validRevision(body.pairRevision) ||
-        (body.wishAlias !== undefined && !validAlias(body.wishAlias))) {
+    if (
+      !validAlias(body.pairAlias) ||
+      !validRevision(body.pairRevision) ||
+      (body.wishAlias !== undefined && !validAlias(body.wishAlias))
+    ) {
       throw new ApiError('bad_request', 'Invalid closure scope.', 'Check the request.');
     }
-    invalidateScope(options.db, options.clock, { pairAlias: body.pairAlias, wishAlias: body.wishAlias, cause: 'closed' });
+    invalidateScope(options.db, options.clock, {
+      pairAlias: body.pairAlias,
+      wishAlias: body.wishAlias,
+      cause: 'closed',
+    });
     await runCleanupSweep(options.db, options.clock, { deleteQueryOnC: options.deleteQueryOnC });
     res.status(200).json({ closed: true });
   });
@@ -252,10 +409,14 @@ export interface StatusRouteOptions {
 export function mountStatusRoutes(app: Express, auth: RequestHandler, options: StatusRouteOptions): void {
   mountEvents(app, auth, options, 'b');
 
-  app.get('/active/:alias', auth, (req: Request, res: Response) => {
+  app.get('/active/:alias', auth, async (req: Request, res: Response) => {
     const sender = res.locals.peerSender as PeerService;
     if (sender !== 'b') {
-      throw new ApiError('forbidden', 'Only contributor B may verify active wish status.', 'Use the permitted peer direction.');
+      throw new ApiError(
+        'forbidden',
+        'Only contributor B may verify active wish status.',
+        'Use the permitted peer direction.',
+      );
     }
     const alias = String(req.params.alias ?? '').trim();
     const wish = getWishOnA(options.db, alias);
@@ -263,14 +424,57 @@ export function mountStatusRoutes(app: Express, auth: RequestHandler, options: S
       res.status(200).json({ active: false, pairRevision: 0, wishRevision: 0, deadlineAt: null });
       return;
     }
+    const original = getRecordingVersion(options.db, wish.sourceVersionId);
+    const intact = original?.isCurrent && (await recordingIsIntact(original));
+    const pair = getPairByAlias(options.db, wish.pairAlias);
     const pairRow = options.db
       .prepare('SELECT status, scope_revision, expires_at FROM pairs WHERE pair_alias = ?')
       .get(wish.pairAlias) as { status: string; scope_revision: number; expires_at: string } | undefined;
     const nowMs = options.clock();
     const pairActive = Boolean(pairRow && pairRow.status === 'active' && Date.parse(pairRow.expires_at) > nowMs);
     const version = getRecordingVersion(options.db, wish.sourceVersionId);
-    const wishActive = version?.isCurrent && pairRow?.scope_revision === wish.pairRevision &&
-      (wish.state === 'searching' || wish.state === 'review') && Date.parse(wish.deadlineAt) > nowMs;
+    let permitted = true;
+    if (req.headers['x-playback-check'] !== undefined) {
+      let binding;
+      try {
+        binding = assertExactKeys(JSON.parse(String(req.headers['x-playback-check'])), [
+          'grantAlias',
+          'grantRevision',
+          'sessionRef',
+        ]);
+      } catch {
+        throw new ApiError('bad_request', 'Invalid playback request.', 'Start playback again.');
+      }
+      const view = approvedView(options.db, alias);
+      permitted =
+        !!view &&
+        wish.state === 'ready' &&
+        Date.parse(view.expiry) > nowMs &&
+        view.grantAlias === binding.grantAlias &&
+        view.grantRevision === binding.grantRevision &&
+        options.db
+          .prepare('SELECT token_hash FROM sessions WHERE revoked_at IS NULL')
+          .all()
+          .some(
+            (s) =>
+              sessionReference(String(s.token_hash), view.grantAlias) === binding.sessionRef &&
+              liveSession(options.db, String(s.token_hash), nowMs),
+          );
+    }
+    const wishActive =
+      permitted &&
+      intact &&
+      version?.isCurrent &&
+      version.ownerRole === 'a' &&
+      pair?.featureProcessingConsent &&
+      pair.purpose === 'moment_match' &&
+      pair.aAcceptedRev === wish.pairRevision &&
+      pair.bAcceptedRev === wish.pairRevision &&
+      version.collectionAlias === pair.aCollectionAlias &&
+      getWishOnA(options.db, alias)?.progressRevision === wish.progressRevision &&
+      pairRow?.scope_revision === wish.pairRevision &&
+      (wish.state === 'searching' || wish.state === 'review' || wish.state === 'ready') &&
+      Date.parse(wish.deadlineAt) > nowMs;
     res.status(200).json({
       active: Boolean(pairActive && wishActive),
       pairAlias: wish.pairAlias,

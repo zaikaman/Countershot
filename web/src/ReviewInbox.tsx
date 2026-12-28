@@ -1,23 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CountershotClient } from './client';
 
-interface PrivateReviewItem {
-  reviewId: string;
-  wishAlias: string;
-  versionId: string;
-  recordingId: string | null;
-  recipientLabel: string;
-  question: string;
-  perspectiveLabel: string;
-  proposedStartMs: number;
-  proposedEndMs: number;
-  instantOnBMs: number;
-  revision: number;
-  state: string;
-  deadlineAt: string;
-  releaseAvailable: false;
-  createdAt: string;
-}
+import { ReviewCut, type Item as PrivateReviewItem } from './ReviewCut';
 
 interface ReviewInboxProps {
   active: boolean;
@@ -30,26 +14,37 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
   const [selected, setSelected] = useState<PrivateReviewItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const busy = useRef(false);
+  const [locked, setLocked] = useState(false);
+  const refresh = useRef<HTMLButtonElement>(null);
+  const [message, setMessage] = useState('');
   const opener = useRef<HTMLButtonElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
   const serial = useRef(0);
+  const loading = useRef<number | null>(null);
   const inspecting = useRef<number | null>(null);
-  const load = useCallback(async (background = false) => {
-    if (!active || (background && inspecting.current !== null)) return;
-    const id = ++serial.current;
-    try {
-      const res = await client.request<{ items: PrivateReviewItem[] }>('/api/reviews', { background });
-      if (id !== serial.current) return;
-      setError(null);
-      setItems(res.data.items);
-      setSelected(prev => res.data.items.find(item => item.reviewId === prev?.reviewId) ?? null);
-    } catch {
-      if (id !== serial.current) return;
-      setSelected(null);
-      setItems([]);
-      setError('Could not verify the requests. Refresh your review queue.');
-    }
-  }, [client, active]);
+  const load = useCallback(
+    async (background = false) => {
+      if (!active || busy.current || (background && (inspecting.current !== null || loading.current !== null))) return;
+      const id = ++serial.current;
+      loading.current = id;
+      try {
+        const res = await client.request<{ items: PrivateReviewItem[] }>('/api/reviews', { background });
+        if (id !== serial.current || busy.current) return;
+        setError(null);
+        setItems(res.data.items);
+        setSelected((prev) => res.data.items.find((item) => item.reviewId === prev?.reviewId) ?? null);
+      } catch {
+        if (id !== serial.current) return;
+        setSelected(null);
+        setItems([]);
+        setError('Could not verify the requests. Refresh your review queue.');
+      } finally {
+        if (loading.current === id) loading.current = null;
+      }
+    },
+    [client, active],
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -69,6 +64,7 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
       const res = await client.request<PrivateReviewItem>(`/api/reviews/${encodeURIComponent(item.reviewId)}`);
       if (id !== serial.current) return;
       opener.current = button;
+      setMessage('');
       setSelected(res.data);
       onAnnounce('Private review opened.');
       window.requestAnimationFrame(() => back.current?.focus());
@@ -88,12 +84,19 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
         <button
           type="button"
           className="cs-button cs-button--secondary cs-button--compact"
+          disabled={locked}
+          ref={refresh}
           onClick={() => void load()}
         >
           Refresh reviews
         </button>
       </div>
 
+      {message ? (
+        <p className="cs-status" role="status">
+          {message}
+        </p>
+      ) : null}
       {error ? (
         <p className="cs-alert" role="alert">
           {error}
@@ -115,12 +118,11 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
               <p className="cs-hint">
                 {item.question || 'Matched moment proposal'} · Source: {item.perspectiveLabel}
               </p>
-              <p className="cs-muted">
-                Only you can inspect this recording. Nothing has been shared.
-              </p>
+              <p className="cs-muted">Only you can inspect this recording. Nothing has been shared.</p>
               <button
                 type="button"
                 className="cs-button cs-button--secondary cs-button--compact"
+                disabled={locked}
                 onClick={(event) => void inspect(item, event.currentTarget)}
               >
                 Inspect privately
@@ -138,6 +140,7 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
               type="button"
               className="cs-button cs-button--secondary cs-button--compact"
               ref={back}
+              disabled={locked}
               onClick={() => {
                 setSelected(null);
                 opener.current?.focus();
@@ -146,21 +149,27 @@ export function ReviewInbox({ active, client, onAnnounce }: ReviewInboxProps) {
               Back to queue
             </button>
           </div>
-          <div className="cs-matte">
-            <video
-              key={selected.reviewId}
-              className="cs-video"
-              src={`/api/recordings/${encodeURIComponent(selected.recordingId)}/media?version=${encodeURIComponent(selected.versionId)}`}
-              onLoadedMetadata={e => { e.currentTarget.currentTime = selected.instantOnBMs / 1000; }}
-              controls
-              playsInline
-            />
-          </div>
-          <p className="cs-hint cs-tabular">
-            Proposed interval: {(selected.proposedStartMs / 1000).toFixed(1)} s to{' '}
-            {(selected.proposedEndMs / 1000).toFixed(1)} s · Chosen moment around{' '}
-            {(selected.instantOnBMs / 1000).toFixed(1)} s.
-          </p>
+          <ReviewCut
+            key={selected.reviewId + ':' + selected.revision + ':' + selected.previewState}
+            item={selected}
+            client={client}
+            onBusy={(value) => {
+              setLocked(value);
+              busy.current = value;
+              if (value) serial.current++;
+            }}
+            onUpdate={(next) => {
+              setSelected(next);
+              onAnnounce('Verified cut ready. Play it before sharing.');
+            }}
+            onFinish={(text) => {
+              setMessage(text);
+              onAnnounce(text);
+              setSelected(null);
+              window.requestAnimationFrame(() => refresh.current?.focus());
+              window.setTimeout(() => void load(), 0);
+            }}
+          />
         </div>
       ) : null}
     </section>

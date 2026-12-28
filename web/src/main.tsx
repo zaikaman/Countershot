@@ -1,3 +1,4 @@
+import { SharedViews } from './SharedViews';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SessionInfo } from '@shared/contracts';
@@ -228,6 +229,7 @@ function OwnerWorkspace() {
               <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
             )}
 
+            {session.role === 'b' && pair.status === 'active' ? <SharedViews client={client} announce={announce} /> : null}
             <Library
               client={client}
               role={session.role}

@@ -149,6 +149,12 @@ describe('server/store foundation database, events and history (T027)', () => {
     assert.equal(getReceiptForCaller(dbB.db, 'a', 'b', 'evt-1')?.appliedRevision, 1);
     assert.equal(getReceiptForCaller(dbB.db, 'c', 'b', 'evt-1'), null);
 
+    // An unrelated closure takes effect immediately but leaves the gap open.
+    assert.equal(applyInboundEvent(dbB.db, now, {
+      ...env1, eventId: 'other-close', sequence: 4, kind: 'wish.closed', wishAlias: 'other',
+    }, () => {}).status, 'applied');
+    assert.equal(applyInboundEvent(dbB.db, now, env2, () => {}).status, 'applied');
+
     // Closure overtakes a gap (sequence 5) and blocks delayed positive event (sequence 3).
     const closeEnv = {
       ...env1,

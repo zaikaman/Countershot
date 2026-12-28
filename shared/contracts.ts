@@ -181,3 +181,92 @@ export function hasOnlyAllowedKeys(value: unknown, allowed: readonly string[]): 
 export function isNonEmptyString(value: unknown, maxLen = 256): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLen;
 }
+
+export interface ReviewTerms {
+  pairAlias: string;
+  pairRevision: number;
+  wishAlias: string;
+  wishRevision: number;
+  aVersionRef: string;
+  versionId: string;
+  sourceDigest: string;
+  startMs: number;
+  endMs: number;
+  startRelMs: number;
+  shiftMs: number;
+  durationMs: number;
+  label: string;
+  expiry: string;
+  recipientLabel: 'Alex';
+  purpose: 'moment_match';
+  rights: 'playback';
+  audioIncluded: true;
+}
+
+export interface ReviewSummary {
+  reviewId: string;
+  recipientLabel: string;
+  question: string;
+  perspectiveLabel: string;
+  proposedStartMs: number;
+  proposedEndMs: number;
+  instantOnBMs: number;
+  revision: number;
+  deadlineAt: string;
+  startMs: number;
+  endMs: number;
+  label: string;
+  durationMs: number;
+  expiry: string;
+  rights: 'playback';
+  audioIncluded: true;
+  previewState: 'none' | 'rendering' | 'ready' | 'failed';
+  previewDigest: string | null;
+  previewedAt: string | null;
+}
+
+export interface ApprovedView {
+  grantAlias: string;
+  grantRevision: number;
+  label: string;
+  sourceLabel: string;
+  startA: number;
+  sourceLagMs: number;
+  durationMs: number;
+  adjustmentMs: number;
+  confirmedAt: string;
+  expiry: string;
+}
+
+export interface PlaybackAction {
+  action: 'start' | 'resume' | 'seek' | 'replay' | 'renew' | 'reentry';
+  grantAlias: string;
+  grantRevision: number;
+  playId: string;
+  sequence: number;
+}
+
+export interface PlayPermission {
+  grantRevision: number;
+  playId: string;
+  sequence: number;
+  expiresAt: string;
+  validForMs: number;
+}
+
+export interface ReleaseScope {
+  wishAlias: string;
+  wishRevision: number;
+  pairAlias: string;
+  pairRevision: number;
+  aVersionRef: string;
+  sessionRef: string;
+  recipientLabel: 'Alex';
+  purpose: 'moment_match';
+  rights: 'playback';
+}
+
+export type AuthorizationInput =
+  | { kind: 'review'; reviewId: string; revision: number; session: string; requireBytes: boolean }
+  | { kind: 'release'; grantAlias: string; grantRevision: number; scope: ReleaseScope };
+export type AuthorizationDenial = 'not_found' | 'conflict' | 'gone' | 'service_unavailable';

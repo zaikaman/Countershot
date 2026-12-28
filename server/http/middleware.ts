@@ -86,7 +86,8 @@ export function requireIfMatch(req: Request, currentRevision: string): void {
 export function requireIdempotency(options: {
   db: DatabaseSync;
   actorOf: (req: Request) => string;
-  replay?: (body: Record<string, unknown>, res: Response) => void;
+  replay?: (body: Record<string, unknown>, res: Response) => void | Promise<void>;
+  receipt?: (payload: unknown) => unknown;
   routeOf?: (req: Request) => string;
 }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -128,7 +129,7 @@ export function requireIdempotency(options: {
       if (existing.completed_at !== null && existing.status_code !== null) {
         res.status(existing.status_code);
         if (options.replay && existing.response_json !== null) {
-          options.replay(JSON.parse(existing.response_json) as Record<string, unknown>, res);
+          void Promise.resolve(options.replay(JSON.parse(existing.response_json) as Record<string, unknown>, res)).catch(next);
           return;
         }
         if (existing.response_json !== null) {
@@ -156,7 +157,7 @@ export function requireIdempotency(options: {
     res.json = (payload: unknown): Response => {
       if (!recorded && res.statusCode < 400) {
         recorded = true;
-        const serialized = JSON.stringify(payload);
+        const serialized = JSON.stringify(options.receipt ? options.receipt(payload) : payload);
         options.db
           .prepare(
             'UPDATE idempotency_keys SET status_code = ?, response_json = ?, completed_at = ? WHERE actor = ? AND route = ? AND idem_key = ?',
@@ -185,6 +186,17 @@ export function requireIdempotency(options: {
 }
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  if (_req.method === 'HEAD') {
+    res.removeHeader('ETag');
+    res.removeHeader('Content-Range');
+    res.removeHeader('Accept-Ranges');
+    res.status(err instanceof ApiError ? err.status : 500).set('Content-Length', '0').end();
+    return;
+  }
   if (err instanceof ApiError) {
     res.status(err.status).json(err.toBody());
     return;

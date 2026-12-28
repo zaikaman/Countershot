@@ -1,4 +1,4 @@
--- Countershot schema (version 3)
+-- Countershot schema (version 4)
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -363,4 +363,90 @@ CREATE TABLE IF NOT EXISTS matcher_pages (
   batch_total INTEGER NOT NULL,
   digest TEXT NOT NULL,
   PRIMARY KEY (query_alias, batch_index)
+);
+
+-- The proposal remains fixed. Every preview has its own terms, bytes and acknowledgment.
+CREATE TABLE IF NOT EXISTS review_revisions (
+  review_id TEXT NOT NULL REFERENCES reviews(review_id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  terms TEXT NOT NULL,
+  file_path TEXT UNIQUE,
+  state TEXT NOT NULL CHECK(state IN ('rendering','ready','failed','superseded')),
+  digest TEXT,
+  byte_count INTEGER,
+  previewed_at TEXT,
+  preview_session TEXT,
+  decision TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(review_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS grants (
+  alias TEXT PRIMARY KEY,
+  wish_alias TEXT NOT NULL UNIQUE,
+  review_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  review_revision INTEGER NOT NULL,
+  terms TEXT,
+  file_path TEXT,
+  digest TEXT,
+  byte_count INTEGER,
+  approved_at TEXT NOT NULL,
+  expiry TEXT NOT NULL,
+  revoked_at TEXT,
+  delivered_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS releases (
+  wish_id TEXT PRIMARY KEY,
+  alias TEXT NOT NULL UNIQUE,
+  placement TEXT NOT NULL,
+  expiry TEXT NOT NULL
+);
+
+-- Each new play ID starts at sequence one. Order competing starts separately.
+CREATE TABLE IF NOT EXISTS play_start_orders (
+  alias TEXT NOT NULL,
+  session_ref TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  PRIMARY KEY(alias, session_ref)
+);
+
+-- Retire previous play IDs instead of allowing a replayed start to take over.
+CREATE TABLE IF NOT EXISTS play_sessions (
+  alias TEXT NOT NULL,
+  session_ref TEXT NOT NULL,
+  play_id TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  sequence INTEGER NOT NULL,
+  valid_until INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_play ON play_sessions(alias, session_ref) WHERE retired=0;
+
+CREATE TABLE IF NOT EXISTS cleanup_breaches (
+  obligation_id TEXT PRIMARY KEY,
+  due_at TEXT NOT NULL,
+  detected_at TEXT NOT NULL
+);
+
+-- Re-ranking after a dismissal uses a separate page set on the same live query.
+CREATE TABLE IF NOT EXISTS rerank_pages (
+  query_alias TEXT NOT NULL REFERENCES matcher_queries(query_alias) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  batch_index INTEGER NOT NULL,
+  batch_total INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY(query_alias,generation,batch_index)
+);
+
+CREATE TABLE IF NOT EXISTS preview_reads (
+  review_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  digest TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY(review_id,revision,session_hash),
+  FOREIGN KEY(review_id,revision) REFERENCES review_revisions(review_id,revision) ON DELETE CASCADE
 );

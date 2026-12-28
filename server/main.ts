@@ -1,3 +1,4 @@
+import { recoverRenders } from './store/cleanup.js';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +89,7 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
     }
 
     if (config.role === 'b') {
+      recoverRenders(store.db, clock);
       const peerB = createPeerClientForB({
         aStatusUrl: config.peerUrls.aStatus,
         cCompareUrl: config.peerUrls.cCompare,

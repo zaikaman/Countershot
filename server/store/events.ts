@@ -182,8 +182,13 @@ export function applyInboundEvent(
     }
 
     if (!closure) {
+      // A closure may overtake a gap for another wish in this pair. Only the
+      // contiguous prefix can make that earlier, unrelated event stale.
       const lastSeqRow = db
-        .prepare('SELECT MAX(sequence) as max_seq FROM event_receipts WHERE stream_key = ?')
+        .prepare(`SELECT MAX(sequence) AS max_seq FROM (
+          SELECT sequence, ROW_NUMBER() OVER (ORDER BY sequence) AS position
+          FROM (SELECT DISTINCT sequence FROM event_receipts WHERE stream_key = ?)
+        ) WHERE position = sequence`)
         .get(streamKey) as { max_seq: number | null };
       const lastSeq = lastSeqRow.max_seq ?? 0;
       if (envelope.sequence > lastSeq + 1) {

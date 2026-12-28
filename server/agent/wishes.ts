@@ -11,6 +11,7 @@ import { createWishOnA, getWishOnA, updateWishProgressOnA, type WishRecord } fro
 import { decideNextAction, rankAuthorizedWindows } from './policy.js';
 
 export interface WishPeerClient {
+  release?(alias: string, method: 'POST' | 'GET' | 'HEAD', payload: unknown, signal: AbortSignal, range?: string): Promise<Response>;
   putQueryOnC(queryAlias: string, payload: Record<string, unknown>): Promise<void>;
   deleteQueryOnC(queryAlias: string): Promise<void>;
   sendRequestToB(payload: Record<string, unknown>): Promise<{

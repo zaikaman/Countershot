@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { closeScope, reconcileScope, type ScopePeer } from '../agent/close.js';
+import { liveSession } from '../consent/authorize.js';
 import { atomic } from '../store/database.js';
 import { streamImportMp4 } from '../media/import.js';
 import { MediaError } from '../media/limits.js';
@@ -70,7 +71,7 @@ function sendDeniedHead(res: Response, status: number, body: { code: string; mes
   res.status(status).json(body);
 }
 
-function parseSingleByteRange(header: string, totalSize: number): { start: number; end: number } | 'invalid' {
+export function parseSingleByteRange(header: string, totalSize: number): { start: number; end: number } | 'invalid' {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!m) return 'invalid';
   const startRaw = m[1] ?? '';
@@ -151,6 +152,10 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
         let result;
         try {
           result = atomic(db, () => {
+            // The session may have ended while uploading or probing the file.
+            if (!liveSession(db, sess.tokenHash, clock())) {
+              throw new ApiError('unauthorized', 'Your session ended during the upload.', 'Sign in again and retry.');
+            }
             const prior = db.prepare(
               'SELECT body_hash, response_json, resource_ref FROM idempotency_keys WHERE actor = ? AND route = ? AND idem_key = ?',
             ).get(sess.ownerId, routeKey, idemKey);
@@ -174,7 +179,7 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
                 ? db.prepare("SELECT wish_id AS id, pair_alias, pair_revision FROM wishes WHERE source_version_id = ? AND state != 'closed'")
                     .all(current.versionId)
                 : db.prepare(`SELECT i.wish_alias AS id, i.pair_alias, i.pair_revision FROM wish_instructions i
-                    JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state = 'pending'`)
+                    JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state IN ('pending','approved')`)
                     .all(current.versionId);
               for (const row of affected) {
                 closeScope(db, clock, {

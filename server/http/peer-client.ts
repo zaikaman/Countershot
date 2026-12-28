@@ -17,14 +17,43 @@ async function peerFetch(url: string, init: RequestInit): Promise<Response> {
 async function removeQuery(base: string | null, secret: string | undefined, alias: string) {
   if (!base || !secret) throw new Error('Matcher is unavailable.');
   const res = await peerFetch(`${base}/queries/${encodeURIComponent(alias)}`, {
-    method: 'DELETE', headers: { authorization: `Bearer ${secret}` },
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${secret}` },
   });
   if (res.status !== 204) throw new Error('Matcher deletion was not confirmed.');
 }
 
 async function deliverEvent(base: string, secret: string, event: PeerEventEnvelope) {
   const route = event.kind === 'pair.accepted' && event.sender === 'a' ? 'pair' : 'events';
-  const reply = await postJson<{ status: string }>(`${base}/${route}`, secret, event);
+  const send = async () => {
+    const response = await fetch(base + '/' + route, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      body: JSON.stringify(event),
+    });
+    if (!response.ok) throw Error('Peer did not accept the event');
+    return (await response.json()) as { status: string };
+  };
+  let reply;
+  try {
+    reply = await send();
+  } catch {
+    const lookup = await fetch(base + '/receipts/' + encodeURIComponent(event.eventId), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      headers: { authorization: 'Bearer ' + secret },
+    });
+    if (!lookup.ok) throw Error('Receipt unavailable');
+    const receipt = (await lookup.json()) as { status: string; eventId: string; appliedRevision: number | null };
+    if (
+      receipt.eventId !== event.eventId ||
+      (receipt.status !== 'unknown' && receipt.appliedRevision !== event.resourceRevision)
+    )
+      throw Error('Unexpected receipt');
+    reply = receipt.status === 'unknown' ? await send() : receipt;
+  }
   if (!['applied', 'duplicate', 'ignored_terminal', 'ignored_stale'].includes(reply.status)) {
     throw new Error('Peer event is still pending.');
   }
@@ -54,12 +83,29 @@ export function createPeerClientForA(options: {
   const consentPeer: ConsentPeerNotifier | undefined =
     options.bExchangeUrl && options.aToBSecret
       ? {
-          postEvent: event => deliverEvent(options.bExchangeUrl!, options.aToBSecret!, event),
-          deleteQueryOnC: alias => removeQuery(options.cQueryUrl, options.aToCSecret, alias),
+          postEvent: (event) => deliverEvent(options.bExchangeUrl!, options.aToBSecret!, event),
+          deleteQueryOnC: (alias) => removeQuery(options.cQueryUrl, options.aToCSecret, alias),
         }
       : undefined;
 
   const wishPeer: WishPeerClient = {
+    async release(alias, method, payload, signal, range) {
+      if (!options.bExchangeUrl || !options.aToBSecret) throw Error('Exchange is unavailable');
+      const url =
+        options.bExchangeUrl + '/releases/' + encodeURIComponent(alias) + (method === 'POST' ? '/authorize' : '');
+      const json = JSON.stringify(payload);
+      return fetch(url, {
+        method,
+        signal,
+        redirect: 'error',
+        headers: {
+          authorization: 'Bearer ' + options.aToBSecret,
+          ...(range ? { range } : {}),
+          ...(method === 'POST' ? { 'content-type': 'application/json' } : { 'x-release-scope': json }),
+        },
+        ...(method === 'POST' ? { body: json } : {}),
+      });
+    },
     putQueryOnC: async (queryAlias, payload) => {
       if (!options.cQueryUrl || !options.aToCSecret) {
         throw new Error('Matcher query endpoint is not configured.');
@@ -72,12 +118,12 @@ export function createPeerClientForA(options: {
         },
         body: JSON.stringify(payload),
       });
-      const ack = res.ok ? await res.json() as Record<string, unknown> : null;
+      const ack = res.ok ? ((await res.json()) as Record<string, unknown>) : null;
       if (ack?.acknowledged !== true || ack.queryAlias !== queryAlias || ack.attempt !== payload.attempt) {
         throw new Error(`Matcher query PUT failed with status ${res.status}`);
       }
     },
-    deleteQueryOnC: alias => removeQuery(options.cQueryUrl, options.aToCSecret, alias),
+    deleteQueryOnC: (alias) => removeQuery(options.cQueryUrl, options.aToCSecret, alias),
     sendRequestToB: async (payload) => {
       if (!options.bExchangeUrl || !options.aToBSecret) {
         throw new Error('Contributor exchange endpoint is not configured.');
@@ -98,19 +144,24 @@ export function createPeerClientForB(options: {
   const consentPeer: ConsentPeerNotifier | undefined =
     options.aStatusUrl && options.bToASecret
       ? {
-          postEvent: event => deliverEvent(options.aStatusUrl!, options.bToASecret!, event),
-          deleteQueryOnC: alias => removeQuery(options.cCompareUrl, options.bToCSecret, alias),
+          postEvent: (event) => deliverEvent(options.aStatusUrl!, options.bToASecret!, event),
+          deleteQueryOnC: (alias) => removeQuery(options.cCompareUrl, options.bToCSecret, alias),
         }
       : undefined;
 
   const searchPeer: SearchPeerClient = {
-    checkActiveOnA: async (wishAlias) => {
+    checkActiveOnA: async (wishAlias, binding) => {
       if (!options.aStatusUrl || !options.bToASecret) {
         throw new Error('Requester status endpoint is not configured.');
       }
-      const res = await peerFetch(`${options.aStatusUrl}/active/${encodeURIComponent(wishAlias)}`, {
+      const res = await fetch(`${options.aStatusUrl}/active/${encodeURIComponent(wishAlias)}`, {
         method: 'GET',
-        headers: { authorization: `Bearer ${options.bToASecret}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+        headers: {
+          authorization: `Bearer ${options.bToASecret}`,
+          ...(binding ? { 'x-playback-check': JSON.stringify(binding) } : {}),
+        },
       });
       if (!res.ok) {
         throw new Error(`Requester active check failed with status ${res.status}`);

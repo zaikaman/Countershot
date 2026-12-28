@@ -10,7 +10,7 @@ All outcomes start as **unmeasured**. Record only verified commands, environment
 | SC-002 | ≥ 18/20 correct held-out first choices; 0/20 false accepts | **Unmeasured** | Pending `T176` |
 | SC-003 | Every accepted supported error < 100 ms; median, worst, nearest-date and simple baseline reported | **Unmeasured** | Pending `T176` |
 | SC-004 | ≥ 95/100 sequential warm searches under 3000 ms (10 prepared clips, live Pinecone + rival check) | **Unmeasured** | Pending `T177` |
-| SC-005 | Zero unauthorized media / outside frames; immediate denial; verified cleanup ≤ 15 min | **Unmeasured** | Pending `T105`, `T135`, `T170`, `T178` |
+| SC-005 | Zero unauthorized media / outside frames; immediate denial; verified cleanup ≤ 15 min | **Staged checks passed, simulated outage missed deadline as expected** | [T105](#t105-review-and-release), live checks pending `T135`, `T170`, `T178` |
 | SC-006 | One scheduled late review after wake; 0 duplicates; 0 closed-wish work | **Unmeasured** | Pending `T146`, `T151`–`T152` |
 | SC-007 | Phone and laptop selection, trim, approval, sync playback, seek, switch, replay, keyboard | **Unmeasured** | Pending `T118`–`T119`, `T181` |
 | SC-008 | ≥ 2 first-time viewers understand muted first 30 s (who filmed, why, consent, not generated) | **Unmeasured** | Pending `T190` |
@@ -43,6 +43,16 @@ Tested `main` at `aee8f02` plus working tree changes on Windows 11 with Node `v2
 - **Browser checks** passed with `npm run test:browser` in Chrome (4/4) and with `COUNTERSHOT_BROWSER_CHANNEL=msedge` in Edge (4/4). Tested laptop and emulated phone layouts, separate profiles, keyboard interaction, Unicode upload labels, captions, selected playback time, private inspection, withdrawal during preview and sign-out retry.
 - **Setup and dry runs** passed with `npm run fixtures:prepare -- --root <temp>/data --manifest-out <temp>/cleared.json` then two runs of `npm run bootstrap -- --root <temp>/data --include-matcher`. The first created the stores and the second preserved them. Both `infra/preflight.ps1 -DryRun` and `infra/sprites.ps1 -DryRun` passed with Fly CLI `0.5.42`. No live connector or deployment checks were performed during this recheck.
 
+### Phase 1–4 follow-up on 2026-12-28 UTC
+
+**Staged and simulated locally** on `main` at `da03138` plus working changes. The environment and suite commands match [T105](#t105-review-and-release). Both `infra/preflight.ps1 -DryRun` and `infra/sprites.ps1 -DryRun` succeeded. No changes were made to live services.
+
+- **T051** reproduced a sign-out during a streaming upload. Before the fix the server returned 201 and registered the file. It now rechecks the session inside the transaction and returns 401. The test found zero files and zero recording versions after rejection.
+- **T085 and T088** reproduced cumulative rounding at 30000/1001 fps. A label-only revision changed the end from 9.964 to 9.924 seconds. Rebuilding the preview now preserves [4.004, 9.964) seconds and the same media digest. Acknowledgment still resets. Browser tests check the displayed times, 5.96-second action, disabled confirmation and removal of the player on sign-out.
+- **T084 and T086** reproduced an older start overtaking a newer one. The newer play had returned 404 on its next HEAD. With per-session start ordering it now returns 200 and renews. The older action is rejected. Both sides discard the ordering records on closure.
+- **T044, T057 and T088** now use the configured dimensions and touch settings for both owner contexts. T088 delays the grant response for 1.75 seconds, beyond the old polling interval, and withholds the first playback authorization for four seconds. The owner can still find the revoke button. The first playback attempt times out with no attached media, and a new start succeeds. Grant listing no longer waits for a failed peer delivery.
+- **Open prerequisites** remain `T004` for live account, quota and budget checks and `T005` for the remaining consented and held-out footage. The deployment ledger also flags Pinecone key rotation. This local pass does not attest to those items.
+
 ### Redacted US1 Wire-Inspection Trace (`T082`)
 
 - **`A → C` (`PUT /queries/:alias`)**: Strict `assertExactKeys` allowlist accepts only `pairAlias`, `pairRevision`, `wishAlias`, `wishRevision`, `saved`, `attempt`, `lengthMs`, `instantMs`, `extractorVersion`, `expiry`, and `landmarks` (`{hash, tMs}` clipped to `[0, lengthMs)`). Verified `400` rejection on forbidden `startMs` (`S`) or out-of-window `tMs`. Response returns `{ acknowledged: true, queryAlias, attempt }` only (no landmarks echoed).
@@ -52,6 +62,22 @@ Tested `main` at `aee8f02` plus working tree changes on Windows 11 with Node `v2
 - **Withdrawal & closure**: `DELETE /api/pairs/:pair` (`If-Match`) and `DELETE /api/wishes/:id` purge local/matcher features (`local_queries` + `matcher_queries`), cancel scoped jobs, expire pending reviews on B and enqueue durable cleanup obligations (`server/store/cleanup.ts`).
 
 ## 2. Synthetic cases
+
+### T105 review and release
+
+**Staged locally on 2026-12-28 UTC** on `main` at `da03138` plus Phase 4 working changes. Windows 11, PowerShell 7, Node `24.11.1`, npm `11.6.2`, FFmpeg and ffprobe `8.0`. The tests ran local A, B and C listeners with separate owner sessions and generated recordings. Temporary storage was on the system volume. No production data or live connectors were involved.
+
+| Check | Expected | Observed |
+| --- | --- | --- |
+| `npm run build`, `npm run typecheck`, `npm run lint` | Build both bundles and server with no errors | All exited 0 |
+| `npm test`, `npm run test:contract`, `npm run test:integration` | All cases pass | 20/20 unit, 16/16 contract, 28/28 integration |
+| `npm run test:foundation`, `npm run test:us1`, `npm run test:us2`, `npm run test:infra` | Earlier phases work with US2 | 30/30 foundation, 14/14 US1, 20/20 US2, 8/8 offline Pester checks. The Node groups overlap the preceding row. |
+| `npm run test:browser` | Two owners can complete the workflow using the UI | Chrome 8/8 and Edge 8/8 with `COUNTERSHOT_BROWSER_CHANNEL=msedge`. All four scenarios exercised 1280×800 and emulated touch at 390×844. |
+| T085 independent decode of Alex's response | Only the six seconds Jo approved | 67,845 bytes, preview and received SHA-256 both `bf27deb4000cd0314c6ff4046f1b29a03f3f70a125443f184eae20015c2f3e64` |
+
+**Staged media inspection.** The source had variable frame timing, rotation, a delayed audio track, a long keyframe interval, extra sound, captions, tags and a chapter. The eight-second proposal covered [3, 11) seconds. Jo chose [4, 10). The test fed the HTTP body directly to separate ffprobe and FFmpeg processes. The file contained one 120×160 H.264 track and one 48 kHz AAC track, duration 6.000 seconds. All 150 frames were blue. Zero white outside frames appeared. Both 100 ms edge windows stayed below 500 in absolute signed 16-bit amplitude, with no outside tone or spoken marker detected. The decoded stream had 288,768 mono samples including 768 AAC padding samples. No source title, location, filename, rotation tag, extra track, subtitle or chapter appeared. An off-frame selection of [4001, 9999) ms produced a fresh unacknowledged [4040, 9960) ms preview. An empty or uncertain interval yielded no playable preview.
+
+**Staged UI.** T088 signed in both owners, paired, opted in, uploaded, searched and opened Jo's private proposal. Changing the label cleared both confirmations. Sharing required a complete preview with sound, acknowledgment and visual confirmation. After the test discarded a successful approval reply, the share appeared and survived reload. Alex received a 206 response and renewed playback. Revocation removed the player and play action. Decline closed another request. A private dismissal offered a different eligible angle without sending the reason to Alex. A separate interactive browser walkthrough also exercised trimming, playback, reload and revocation. Physical phones, synchronized playback and buffered replay remain for later checks including T109, T119 and T181.
 
 - **Phase 2 foundation (`T015`–`T017`, `T026`–`T030`, `T037`, `T044`, `T045`)**: **26/26 Node foundation tests**, **8/8 Pester offline infra tests**, and **2/2 Playwright Chrome session tests** passed on `2026-12-27 UTC` (Windows 11, Node `v24.11.1`, FFmpeg `8.0`). Covered synthetic negative/zero/positive lags, worked media-contract oracle, FFmpeg-muxed Display Matrix `rotation=90` MP4, corrupt/deceptive/missing-audio/exact-30 MiB/quiet/chunked-PCM checks, cancellation/timeout/stderr/memory process limits, baseline correlation & date baseline, truth stripping, role config validation & secret redaction, 4-store SQLite migrations & atomic outbox/receipt/gap/closure semantics, job 1m→5m backoff & cleanup persistence, session rotation/CSRF/origin/rate-limit/peer-listener isolation, and bootstrap/rotation. Note: synthetic fixtures do **not** satisfy `SC-001` or replace a real phone export check.
 
@@ -76,6 +102,15 @@ A separate local HTTP run used a fresh three-role test cluster per case. B then 
 - **Still pending (`T005` / `BLK-002`)**: held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
 
 ## 4. Controlled faults
+
+### T105 permission and deletion checks
+
+**Simulated locally on 2026-12-28 UTC** using the staged build above and `npm run test:us2`.
+
+- **Authorization.** Before approval, after revocation and for an invalid owner, recipient, purpose, version, play session, sequence or deadline, the denial cases returned zero media bytes and no media headers. A denied HEAD reported zero length. Failed peer verification blocked access. A second approved read produced the same digest without another durable MP4 on A. Under artificial backpressure the first 512 authorized bytes arrived before revocation. The next read failed, no completed delivery was recorded and a new request was denied.
+- **Deletion.** Replacement, dismissal, decline, expiration, withdrawal and cancellation removed their cuts. Failure and orphan recovery produced two verified removal receipts. Expiring one of two grants preserved the other cut. After withdrawal, A and C had zero scoped query rows, B had zero review revision and feature rows, both owners had zero unverified obligations and original hashes were unchanged.
+- **Outage.** The test revoked a real staged grant before notifying A or removing the file. A read and replay were denied while the cut still existed. A reopened database retained the cleanup obligation. A failing executor left it pending at minutes 0 and 5, overdue at 15 and 16. The fifth attempt removed the file, verified absence and retained the breach record. This proves recovery and records a missed deadline. Scheduled execution remains unmeasured until T152.
+- **Failures found during implementation.** An outbox sequence collision caused HTTP 500 on approval and cancellation. A dropped ready event followed by cancellation could strand a later wish in review. The fixes preserve pair-level sequencing, replace pending releases with content-free closures and keep unrelated gaps recoverable. Both regression paths passed. Early runs also encountered temporary storage delays and a stalled playback check. The repeated browser runs used local system temporary storage with unchanged application timeouts. Four interrupted setup runs left disposable fixture directories outside the checkout. Local policy blocked their removal. Those directories belong to the test harness and are separate from the application deletion checks.
 
 **Simulated locally on 2026-12-28 UTC** using the foundation, US1 and browser suites.
 

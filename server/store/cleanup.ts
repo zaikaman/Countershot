@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { purgeFeaturesForScope } from './features.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -112,6 +113,9 @@ export async function runCleanupSweep(
       verifiedAt: r.verified_at,
     };
 
+    if (Date.parse(item.dueAt) <= nowMs) {
+      db.prepare('INSERT OR IGNORE INTO cleanup_breaches VALUES(?,?,?)').run(item.id, item.dueAt, nowIso);
+    }
     try {
       let confirmed = false;
       if (item.targetRef.startsWith('query:') && executors?.deleteQueryOnC) {
@@ -121,17 +125,28 @@ export async function runCleanupSweep(
         const [, pair, wish] = item.scopeKey.split(':');
         if (!pair) throw new Error('Invalid feature scope.');
         purgeFeaturesForScope(db, pair, wish);
-        confirmed = !db.prepare(
-          'SELECT 1 FROM local_queries WHERE wish_id IN (SELECT wish_id FROM wishes WHERE pair_alias = ? AND (? IS NULL OR wish_id = ?))',
-        ).get(pair, wish ?? null, wish ?? null) && !db.prepare(
-          'SELECT 1 FROM matcher_queries WHERE pair_alias = ? AND (? IS NULL OR wish_alias = ?)',
-        ).get(pair, wish ?? null, wish ?? null) && Boolean(wish || !db.prepare(
-          'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
-        ).get(pair));
+        confirmed =
+          !db
+            .prepare(
+              'SELECT 1 FROM local_queries WHERE wish_id IN (SELECT wish_id FROM wishes WHERE pair_alias = ? AND (? IS NULL OR wish_id = ?))',
+            )
+            .get(pair, wish ?? null, wish ?? null) &&
+          !db
+            .prepare('SELECT 1 FROM matcher_queries WHERE pair_alias = ? AND (? IS NULL OR wish_alias = ?)')
+            .get(pair, wish ?? null, wish ?? null) &&
+          Boolean(
+            wish ||
+            !db
+              .prepare(
+                'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
+              )
+              .get(pair),
+          );
       } else if (executors?.deleteTarget) {
         await executors.deleteTarget(item);
       } else if (item.targetRef.startsWith('file:')) {
         const filePath = item.targetRef.slice('file:'.length);
+        if (renderJobs.has(filePath)) throw Error('Waiting for renderer to stop');
         if (fs.existsSync(filePath)) {
           fs.rmSync(filePath, { force: true });
         }
@@ -145,26 +160,115 @@ export async function runCleanupSweep(
 
       if (absent) {
         db.prepare(
-          "UPDATE cleanup_obligations SET attempt = ?, status = 'verified', last_error = NULL, verified_at = ? WHERE id = ?",
+          "UPDATE cleanup_obligations SET attempt = ?, status = 'verified', last_error = NULL, verified_at = ?, target_ref=CASE WHEN target_ref LIKE 'file:%' THEN 'removed' ELSE target_ref END WHERE id = ?",
         ).run(item.attempt, nowIso, item.id);
         verified += 1;
         continue;
       }
       throw new Error('Target still present after deletion attempt.');
-    } catch (err) {
-      const msg = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+    } catch {
+      const msg = 'Removal not yet verified.';
       const pastDeadline = Date.parse(item.dueAt) <= nowMs;
       const nextStatus = pastDeadline ? 'overdue' : 'pending';
-      db.prepare("UPDATE cleanup_obligations SET attempt = ?, status = ?, last_error = ? WHERE id = ? AND status != 'verified'").run(
-        item.attempt,
-        nextStatus,
-        msg,
-        item.id,
-      );
+      db.prepare(
+        "UPDATE cleanup_obligations SET attempt = ?, status = ?, last_error = ? WHERE id = ? AND status != 'verified'",
+      ).run(item.attempt, nextStatus, msg, item.id);
       if (pastDeadline) overdue += 1;
       else pending += 1;
     }
   }
 
   return { verified, pending, overdue };
+}
+
+export const renderJobs = new Map<string, AbortController>();
+
+export function discardPreview(
+  db: DatabaseSync,
+  clock: () => number,
+  id: string,
+  cause: string,
+  revision?: number,
+  triggerAtMs = clock(),
+) {
+  const rows = db
+    .prepare(
+      `SELECT c.file_path,c.revision,r.wish_alias,i.pair_alias FROM review_revisions c
+    JOIN reviews r ON r.review_id=c.review_id JOIN wish_instructions i ON r.wish_alias=i.wish_alias
+    WHERE c.review_id=? AND (? IS NULL OR c.revision=?) AND c.file_path IS NOT NULL`,
+    )
+    .all(id, revision ?? null, revision ?? null);
+  for (const row of rows) {
+    const file = String(row.file_path);
+    renderJobs.get(file)?.abort();
+    db.prepare('DELETE FROM preview_reads WHERE review_id=? AND revision=?').run(id, row.revision!);
+    enqueueCleanupObligation(db, clock, {
+      cause,
+      triggerAtMs,
+      scopeKey: `wish:${row.pair_alias}:${row.wish_alias}`,
+      targetService: 'b',
+      targetRef: 'file:' + file,
+    });
+    db.prepare(
+      `UPDATE review_revisions SET state=?,file_path=NULL,preview_session=NULL,previewed_at=NULL,digest=NULL
+      WHERE review_id=? AND revision=?`,
+    ).run(cause === 'failed' ? 'failed' : 'superseded', id, row.revision!);
+  }
+}
+
+export function retireViews(db: DatabaseSync, clock: () => number, wish: string, cause: string, triggerAtMs = clock()) {
+  for (const row of db.prepare('SELECT review_id FROM reviews WHERE wish_alias=?').all(wish)) {
+    discardPreview(db, clock, String(row.review_id), cause, undefined, triggerAtMs);
+    db.prepare('DELETE FROM review_revisions WHERE review_id=?').run(row.review_id!);
+    db.prepare('DELETE FROM idempotency_keys WHERE route IN (?,?)').run(
+      'POST /reviews/' + row.review_id + '/preview',
+      'POST /reviews/' + row.review_id + '/acknowledge',
+    );
+  }
+  db.prepare(
+    `DELETE FROM play_start_orders WHERE alias IN (SELECT alias FROM releases WHERE wish_id=? UNION SELECT alias FROM grants WHERE wish_alias=?)`,
+  ).run(wish, wish);
+  db.prepare(
+    `DELETE FROM play_sessions WHERE alias IN (SELECT alias FROM releases WHERE wish_id=? UNION SELECT alias FROM grants WHERE wish_alias=?)`,
+  ).run(wish, wish);
+  db.prepare('DELETE FROM releases WHERE wish_id=?').run(wish);
+  db.prepare(
+    `UPDATE grants SET revision=revision+1,revoked_at=?,file_path=NULL,digest=NULL,terms=NULL,byte_count=NULL
+    WHERE wish_alias=? AND revoked_at IS NULL`,
+  ).run(new Date(clock()).toISOString(), wish);
+  // Preserve the pair's sequence even when a cancellation beats an unsent
+  // ready event. A new event ID prevents a late ready receipt acknowledging it.
+  db.prepare(
+    `UPDATE outbox_events SET event_id=?, operation_id=?, kind='wish.closed',
+      expiry=NULL, payload_json=? WHERE wish_alias=? AND state='pending' AND kind IN ('wish.ready','wish.unavailable')`,
+  ).run(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ cause: 'closed', triggerAtMs }), wish);
+  db.prepare(
+    "UPDATE outbox_events SET state='superseded',payload_json='{}' WHERE wish_alias=? AND kind IN ('wish.ready','wish.unavailable')",
+  ).run(wish);
+  db.prepare('DELETE FROM candidates WHERE wish_alias=?').run(wish);
+  db.prepare("UPDATE wish_instructions SET confirmed_question='' WHERE wish_alias=?").run(wish);
+}
+
+// Only the dedicated random-name render directory belongs to this executor.
+export function recoverRenders(db: DatabaseSync, clock: () => number) {
+  const dir = path.join(path.dirname(db.location()!), 'renders');
+  for (const row of db.prepare("SELECT review_id FROM review_revisions WHERE state='rendering'").all()) {
+    discardPreview(db, clock, String(row.review_id), 'failed');
+  }
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir)) {
+    if (!/^[a-f0-9-]{36}\.mp4$/.test(name)) continue;
+    const file = path.join(dir, name);
+    if (
+      db.prepare("SELECT 1 FROM review_revisions WHERE file_path=? AND state='ready'").get(file) ||
+      db.prepare('SELECT 1 FROM cleanup_obligations WHERE target_ref=?').get('file:' + file)
+    )
+      continue;
+    enqueueCleanupObligation(db, clock, {
+      scopeKey: 'orphan',
+      cause: 'interrupted',
+      targetService: 'b',
+      targetRef: 'file:' + file,
+    });
+  }
 }

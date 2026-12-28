@@ -152,6 +152,7 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
         'wishRevision',
         'attempt',
         'extractorVersion',
+        'comparisonRevision',
         'batchIndex',
         'batchTotal',
         'candidates',
@@ -208,16 +209,33 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
 
       // Bind a page to its first payload without retaining B's feature data.
       const digest = createHash('sha256').update(JSON.stringify(candidates)).digest('hex');
-      const previous = db.prepare(
-        'SELECT batch_total FROM matcher_pages WHERE query_alias = ? LIMIT 1',
-      ).get(queryAlias);
-      if (previous && previous.batch_total !== batchTotal) {
-        throw new ApiError('conflict', 'Batch count changed.', 'Restart the comparison.');
-      }
-      db.prepare('INSERT OR IGNORE INTO matcher_pages VALUES (?, ?, ?, ?)').run(queryAlias, batchIndex, batchTotal, digest);
-      const page = db.prepare('SELECT digest FROM matcher_pages WHERE query_alias = ? AND batch_index = ?').get(queryAlias, batchIndex);
-      if (page?.digest !== digest) {
-        throw new ApiError('conflict', 'A comparison page changed.', 'Restart the comparison.');
+      if (body.comparisonRevision !== undefined) {
+        const generation = body.comparisonRevision;
+        if (!validRevision(generation)) {
+          throw new ApiError('bad_request', 'Invalid comparison revision.', 'Check the request.');
+        }
+        const changed = db.prepare(
+          `SELECT 1 FROM rerank_pages WHERE query_alias = ? AND generation = ?
+           AND (batch_total != ? OR (batch_index = ? AND digest != ?))`,
+        ).get(queryAlias, generation, batchTotal, batchIndex, digest);
+        if (changed) {
+          throw new ApiError('conflict', 'A comparison page changed.', 'Restart the comparison.');
+        }
+        db.prepare('INSERT OR IGNORE INTO rerank_pages VALUES (?, ?, ?, ?, ?)').run(
+          queryAlias, generation, batchIndex, batchTotal, digest,
+        );
+      } else {
+        const previous = db.prepare(
+          'SELECT batch_total FROM matcher_pages WHERE query_alias = ? LIMIT 1',
+        ).get(queryAlias);
+        if (previous && previous.batch_total !== batchTotal) {
+          throw new ApiError('conflict', 'Batch count changed.', 'Restart the comparison.');
+        }
+        db.prepare('INSERT OR IGNORE INTO matcher_pages VALUES (?, ?, ?, ?)').run(queryAlias, batchIndex, batchTotal, digest);
+        const page = db.prepare('SELECT digest FROM matcher_pages WHERE query_alias = ? AND batch_index = ?').get(queryAlias, batchIndex);
+        if (page?.digest !== digest) {
+          throw new ApiError('conflict', 'A comparison page changed.', 'Restart the comparison.');
+        }
       }
 
       // Batches remain strictly transient inside the bounded worker pool and are discarded on exit.
