@@ -450,3 +450,51 @@ CREATE TABLE IF NOT EXISTS preview_reads (
   PRIMARY KEY(review_id,revision,session_hash),
   FOREIGN KEY(review_id,revision) REFERENCES review_revisions(review_id,revision) ON DELETE CASCADE
 );
+
+-- Follow-up uses scope revisions for permission and separate counters for progress.
+CREATE TABLE IF NOT EXISTS enrollment (
+ wish TEXT PRIMARY KEY, revision INTEGER NOT NULL, stage TEXT NOT NULL,
+ original_deadline TEXT NOT NULL, deadline TEXT NOT NULL, operation TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS check_history (
+ id TEXT PRIMARY KEY, wish TEXT NOT NULL, trigger TEXT NOT NULL, outcome TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wish_checks ON check_history(wish,at);
+CREATE TABLE IF NOT EXISTS box_bindings (
+ pair TEXT PRIMARY KEY, account TEXT NOT NULL, folder TEXT NOT NULL, gateway TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scans (
+ id TEXT PRIMARY KEY REFERENCES jobs(id), pair TEXT NOT NULL, revision INTEGER NOT NULL,
+ trigger TEXT NOT NULL, due TEXT NOT NULL, started TEXT, finished TEXT,
+ marker TEXT, listed INTEGER NOT NULL DEFAULT 0, corpus INTEGER,
+ requested_wish TEXT
+);
+CREATE TABLE IF NOT EXISTS scan_markers (
+ scan TEXT NOT NULL, marker TEXT NOT NULL, PRIMARY KEY(scan,marker)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_running_scan ON scans(pair) WHERE finished IS NULL;
+CREATE TABLE IF NOT EXISTS observations (
+ id TEXT PRIMARY KEY, pair TEXT NOT NULL, account TEXT NOT NULL, folder TEXT NOT NULL,
+ item TEXT NOT NULL, version TEXT NOT NULL, extractor TEXT NOT NULL, size INTEGER NOT NULL,
+ seen TEXT NOT NULL, outcome TEXT NOT NULL, local_version TEXT UNIQUE, failure TEXT,
+ UNIQUE(pair,account,folder,item,version,extractor)
+);
+CREATE INDEX IF NOT EXISTS active_inventory ON observations(pair,outcome);
+CREATE TABLE IF NOT EXISTS corpora (
+ revision INTEGER PRIMARY KEY, pair TEXT NOT NULL, snapshot TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS search_effects (
+ wish TEXT NOT NULL, revision INTEGER NOT NULL, attempt INTEGER NOT NULL, corpus INTEGER NOT NULL,
+ outcome TEXT NOT NULL, PRIMARY KEY(wish,revision,attempt,corpus)
+);
+CREATE TABLE IF NOT EXISTS manual_checks (operation TEXT PRIMARY KEY,wish TEXT NOT NULL,revision INTEGER NOT NULL,scan TEXT);
+
+
+CREATE TABLE IF NOT EXISTS model_decisions (
+ id TEXT PRIMARY KEY,wish TEXT NOT NULL,revision INTEGER NOT NULL,decision TEXT NOT NULL,
+ outcome TEXT NOT NULL,action TEXT,created_at TEXT NOT NULL,evidence_digest TEXT,
+ UNIQUE(wish,revision,decision)
+);
+CREATE TABLE IF NOT EXISTS scan_results (
+ scan TEXT NOT NULL,wish TEXT NOT NULL,corpus INTEGER NOT NULL,PRIMARY KEY(scan,wish,corpus)
+);

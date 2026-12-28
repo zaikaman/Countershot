@@ -81,7 +81,9 @@ export function enqueueJob(
     resumeState?: Record<string, unknown> | undefined;
   },
 ): JobRecord {
-  const existing = db.prepare('SELECT * FROM jobs WHERE op_key = ?').get(input.opKey) as unknown as RawJobRow | undefined;
+  const existing = db.prepare('SELECT * FROM jobs WHERE op_key = ?').get(input.opKey) as unknown as
+    | RawJobRow
+    | undefined;
   if (existing) {
     return mapJob(existing);
   }
@@ -116,6 +118,7 @@ export function claimNextJob(
   clock: () => number,
   workerId: string,
   leaseDurationMs = 60_000,
+  onlyId?: string,
 ): JobRecord | null {
   const nowMs = clock();
   const nowIso = new Date(nowMs).toISOString();
@@ -126,11 +129,11 @@ export function claimNextJob(
     const candidate = db
       .prepare(
         `SELECT * FROM jobs
-         WHERE status = 'queued' AND next_run_at <= ?
+         WHERE status = 'queued' AND next_run_at <= ? AND (? IS NULL OR id=?)
          ORDER BY priority DESC, next_run_at ASC, created_at ASC
          LIMIT 1`,
       )
-      .get(nowIso) as unknown as RawJobRow | undefined;
+      .get(nowIso, onlyId ?? null, onlyId ?? null) as unknown as RawJobRow | undefined;
 
     if (!candidate) {
       db.exec('COMMIT');
@@ -304,4 +307,26 @@ export function cancelScopeJobs(db: DatabaseSync, clock: () => number, scopeAlia
     )
     .run(nowIso, nowIso, scopeAlias);
   return Number(res.changes);
+}
+
+export function resumeJob(db: DatabaseSync, clock: () => number, id: string) {
+  const now = new Date(clock()).toISOString();
+  return (
+    db
+      .prepare(
+        "UPDATE jobs SET status='queued',attempt=0,last_safe_error=NULL,next_run_at=?,updated_at=? WHERE id=? AND status='paused'",
+      )
+      .run(now, now, id).changes === 1
+  );
+}
+export function yieldJob(db: DatabaseSync, clock: () => number, id: string, worker: string) {
+  const now = new Date(clock()).toISOString();
+  db.prepare(
+    "UPDATE jobs SET status='queued',lease_owner=NULL,lease_expires_at=NULL,next_run_at=?,updated_at=? WHERE id=? AND lease_owner=?",
+  ).run(now, now, id, worker);
+}
+export function pauseJob(db: DatabaseSync, clock: () => number, id: string, reason: string) {
+  db.prepare(
+    "UPDATE jobs SET status='paused',lease_owner=NULL,lease_expires_at=NULL,last_safe_error=?,updated_at=? WHERE id=? AND status='leased'",
+  ).run(reason, new Date(clock()).toISOString(), id);
 }

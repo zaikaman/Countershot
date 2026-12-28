@@ -1,3 +1,6 @@
+import { commitWithOutboxEvent } from './events.js';
+import { atomic } from './database.js';
+import type { Observation } from './scans.js';
 import path from 'node:path';
 import { purgeFeaturesForScope } from './features.js';
 import crypto from 'node:crypto';
@@ -136,11 +139,11 @@ export async function runCleanupSweep(
             .get(pair, wish ?? null, wish ?? null) &&
           Boolean(
             wish ||
-            !db
-              .prepare(
-                'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
-              )
-              .get(pair),
+              !db
+                .prepare(
+                  'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
+                )
+                .get(pair),
           );
       } else if (executors?.deleteTarget) {
         await executors.deleteTarget(item);
@@ -239,13 +242,14 @@ export function retireViews(db: DatabaseSync, clock: () => number, wish: string,
   // Preserve the pair's sequence even when a cancellation beats an unsent
   // ready event. A new event ID prevents a late ready receipt acknowledging it.
   db.prepare(
-    `UPDATE outbox_events SET event_id=?, operation_id=?, kind='wish.closed',
-      expiry=NULL, payload_json=? WHERE wish_alias=? AND state='pending' AND kind IN ('wish.ready','wish.unavailable')`,
-  ).run(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ cause: 'closed', triggerAtMs }), wish);
+    `UPDATE outbox_events SET event_id=lower(hex(randomblob(16))), operation_id=lower(hex(randomblob(16))), kind='wish.closed',
+      expiry=NULL, payload_json=? WHERE wish_alias=? AND state='pending' AND kind IN ('wish.ready','wish.unavailable','wish.checked')`,
+  ).run(JSON.stringify({ cause: 'closed', triggerAtMs }), wish);
   db.prepare(
-    "UPDATE outbox_events SET state='superseded',payload_json='{}' WHERE wish_alias=? AND kind IN ('wish.ready','wish.unavailable')",
+    "UPDATE outbox_events SET state='superseded',payload_json='{}' WHERE wish_alias=? AND kind IN ('wish.ready','wish.unavailable','wish.checked')",
   ).run(wish);
   db.prepare('DELETE FROM candidates WHERE wish_alias=?').run(wish);
+  db.prepare('DELETE FROM enrollment WHERE wish=?').run(wish);
   db.prepare("UPDATE wish_instructions SET confirmed_question='' WHERE wish_alias=?").run(wish);
 }
 
@@ -271,4 +275,97 @@ export function recoverRenders(db: DatabaseSync, clock: () => number) {
       targetRef: 'file:' + file,
     });
   }
+}
+
+export function discardTransfer(file: string) {
+  fs.rmSync(file, { force: true });
+}
+
+// Keep the lease check and removal together. A replacement worker must never
+// inherit a deferred deletion for the same temporary path.
+export function recoverTransfers(db: DatabaseSync) {
+  const dir = path.join(path.dirname(db.location()!), 'imports');
+  if (!fs.existsSync(dir)) return;
+  atomic(db, () => {
+    if (db.prepare("SELECT 1 FROM jobs WHERE kind='scan' AND status='leased'").get()) return;
+    for (const name of fs.readdirSync(dir)) {
+      if (/^[a-f0-9-]{36}\.mp4\.part$/.test(name)) discardTransfer(path.join(dir, name));
+    }
+  });
+}
+export function retireImport(db: DatabaseSync, clock: () => number, o: Observation, cause: 'removed' | 'superseded') {
+  const changed = db
+    .prepare(
+      "UPDATE observations SET outcome=?,local_version=NULL WHERE id=? AND outcome NOT IN ('removed','superseded')",
+    )
+    .run(cause, o.id);
+  if (!changed.changes) return;
+  const dir = path.join(path.dirname(db.location()!), 'imports');
+  for (const suffix of ['.mp4', '.mp4.part']) {
+    enqueueCleanupObligation(db, clock, {
+      cause,
+      scopeKey: 'pair:' + o.pair,
+      targetService: 'b',
+      targetRef: 'file:' + path.join(dir, o.id + suffix),
+    });
+  }
+  if (!o.local_version) return;
+  db.prepare('UPDATE recording_versions SET is_current=0,superseded_at=? WHERE version_id=?').run(
+    new Date(clock()).toISOString(),
+    o.local_version,
+  );
+  db.prepare('DELETE FROM local_feature_index WHERE version_id=?').run(o.local_version);
+  for (const r of db
+    .prepare(
+      `SELECT i.*,r.review_id,r.state review_state FROM reviews r JOIN wish_instructions i USING(wish_alias)
+  WHERE r.version_id=? AND r.state IN ('approved','pending') AND i.state='review'`,
+    )
+    .all(o.local_version)) {
+    const wish = String(r.wish_alias);
+    const end = r.review_state === 'approved' || !r.saved;
+    commitWithOutboxEvent(
+      db,
+      clock,
+      () => {
+        if (end) {
+          retireViews(db, clock, wish, cause);
+          enqueueCleanupObligation(db, clock, {
+            cause,
+            scopeKey: 'wish:' + o.pair + ':' + wish,
+            targetService: 'c',
+            targetRef: 'query:' + r.query_alias,
+          });
+        } else {
+          discardPreview(db, clock, String(r.review_id), cause);
+          db.prepare("UPDATE reviews SET state='invalidated' WHERE review_id=?").run(r.review_id!);
+        }
+        db.prepare('UPDATE wish_instructions SET state=? WHERE wish_alias=?').run(end ? 'closed' : 'miss', wish);
+      },
+      {
+        sender: 'b',
+        audience: 'a',
+        eventId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        pairAlias: o.pair,
+        wishAlias: wish,
+        pairRevision: Number(r.pair_revision),
+        wishRevision: Number(r.wish_revision),
+        resourceRevision: Number(r.wish_revision),
+        expiry: String(r.deadline_at),
+        kind: end ? 'wish.closed' : 'wish.unavailable',
+        payload: end ? { triggerAtMs: clock() } : { state: 'miss' },
+      },
+    );
+  }
+}
+export function retireCollection(db: DatabaseSync, clock: () => number, pair: string) {
+  for (const o of db.prepare('SELECT * FROM observations WHERE pair=?').all(pair) as unknown as Observation[])
+    retireImport(db, clock, o, 'removed');
+  db.prepare('UPDATE scans SET finished=?,marker=NULL WHERE pair=? AND finished IS NULL').run(
+    new Date(clock()).toISOString(),
+    pair,
+  );
+  db.prepare('DELETE FROM scan_markers WHERE scan IN (SELECT id FROM scans WHERE pair=?)').run(pair);
+  db.prepare('DELETE FROM observations WHERE pair=?').run(pair);
+  db.prepare('DELETE FROM box_bindings WHERE pair=?').run(pair);
 }

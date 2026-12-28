@@ -1,12 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { MediaError, DEFAULT_RESOURCE_LIMITS } from '../media/limits.js';
-import { extractPcmWindow } from '../media/audio.js';
-import { getDefaultAnalysisWorkerPool } from '../media/analysis-worker.js';
+import { indexRecording } from './index.js';
+import { verifyCached, type BoxSource } from '../integrations/box.js';
 import type { BatchComparisonResult } from '../media/compare.js';
 import { loadThresholds } from '../media/compare.js';
 import { EXTRACTOR_VERSION } from '../media/features.js';
 import { atomic } from '../store/database.js';
-import { getLocalIndexOnB, upsertLocalIndexOnB } from '../store/features.js';
 import { getPairByAlias, listOwnerRecordings, recordingIsIntact } from '../store/pairs.js';
 import {
   createCandidateAndPendingReviewOnB,
@@ -30,7 +29,12 @@ export interface ActiveWish {
 }
 
 export interface SearchPeerClient {
-  checkActiveOnA(wishAlias: string, binding?: { grantAlias: string; grantRevision: number; sessionRef: string }): Promise<ActiveWish>;
+  box?: BoxSource | undefined;
+  scanLimit?: number | undefined;
+  checkActiveOnA(
+    wishAlias: string,
+    binding?: { grantAlias: string; grantRevision: number; sessionRef: string },
+  ): Promise<ActiveWish>;
   compareBatchOnC(payload: Record<string, unknown>): Promise<BatchComparisonResult>;
 }
 
@@ -51,40 +55,73 @@ export async function executeSearchOnB(
     confirmedQuestion: string;
     recipientLabel: string;
     saved: boolean;
+    corpus?: number;
+    guard?: () => void;
+    onReview?: () => void;
     attempt: number;
     deadlineAt: string;
     queryAlias: string;
   },
 ): Promise<{ state: 'review' | 'miss' | 'weak' | 'tied' | 'incomplete' | 'needs_input'; reasonCode?: string }> {
   const pair = getPairByAlias(db, input.pairAlias);
+  const boxScope = !!db.prepare('SELECT 1 FROM box_bindings WHERE pair=?').get(input.pairAlias);
+  const inScope = (id: string) =>
+    !boxScope ||
+    !!db
+      .prepare("SELECT 1 FROM observations WHERE local_version=? AND pair=? AND outcome='indexed'")
+      .get(id, input.pairAlias);
   const eligible = () => {
     const current = getPairByAlias(db, input.pairAlias);
-    return current?.status === 'active' && current.scopeRevision === input.pairRevision &&
-      current.bCollectionAlias === pair?.bCollectionAlias && current.featureProcessingConsent &&
-      Date.parse(input.deadlineAt) <= Date.parse(current.expiresAt) && Date.parse(input.deadlineAt) > clock() &&
-      !db.prepare('SELECT 1 FROM terminal_scopes WHERE scope_key = ?').get(`wish:${input.pairAlias}:${input.wishAlias}`);
+    return (
+      current?.status === 'active' &&
+      current.scopeRevision === input.pairRevision &&
+      current.bCollectionAlias === pair?.bCollectionAlias &&
+      current.featureProcessingConsent &&
+      Date.parse(input.deadlineAt) <= Date.parse(current.expiresAt) &&
+      Date.parse(input.deadlineAt) > clock() &&
+      !db.prepare('SELECT 1 FROM terminal_scopes WHERE scope_key = ?').get(`wish:${input.pairAlias}:${input.wishAlias}`)
+    );
   };
   if (!pair || !eligible()) return { state: 'needs_input' };
   async function verifyLive() {
+    input.guard?.();
     const check = await peer.checkActiveOnA(input.wishAlias);
-    return eligible() && check.active && check.pairAlias === input.pairAlias && check.pairRevision === input.pairRevision &&
-      check.wishRevision === input.wishRevision && check.aVersionRef === input.aVersionRef &&
-      check.lengthMs === input.lengthMs && check.instantMs === input.instantMs &&
-      check.queryAlias === input.queryAlias && check.attempt === input.attempt && check.deadlineAt === input.deadlineAt;
+    return (
+      eligible() &&
+      check.active &&
+      check.pairAlias === input.pairAlias &&
+      check.pairRevision === input.pairRevision &&
+      check.wishRevision === input.wishRevision &&
+      check.aVersionRef === input.aVersionRef &&
+      check.lengthMs === input.lengthMs &&
+      check.instantMs === input.instantMs &&
+      check.queryAlias === input.queryAlias &&
+      check.attempt === input.attempt &&
+      check.deadlineAt === input.deadlineAt
+    );
   }
   try {
-    if (!await verifyLive()) return { state: 'needs_input' };
+    if (!(await verifyLive())) return { state: 'needs_input' };
   } catch {
     return { state: 'incomplete' };
   }
   const prior = getWishInstructionOnB(db, input.wishAlias);
   if (prior) {
-    if (prior.state === 'closed' || prior.pairAlias !== input.pairAlias || prior.wishRevision !== input.wishRevision ||
-        prior.attempt > input.attempt || prior.attempt + 1 < input.attempt ||
-        prior.confirmedQuestion !== input.confirmedQuestion || prior.aVersionRef !== input.aVersionRef ||
-        prior.lengthMs !== input.lengthMs || prior.instantRelMs !== input.instantMs ||
-        (prior.attempt === input.attempt && prior.queryAlias !== input.queryAlias)) return { state: 'needs_input' };
-    if (prior.state === 'review' || prior.state === 'miss') return { state: prior.state };
+    if (
+      prior.state === 'closed' ||
+      prior.saved !== input.saved ||
+      prior.pairAlias !== input.pairAlias ||
+      prior.wishRevision !== input.wishRevision ||
+      prior.attempt > input.attempt ||
+      prior.attempt + 1 < input.attempt ||
+      prior.confirmedQuestion !== input.confirmedQuestion ||
+      prior.aVersionRef !== input.aVersionRef ||
+      prior.lengthMs !== input.lengthMs ||
+      prior.instantRelMs !== input.instantMs ||
+      (prior.attempt === input.attempt && prior.queryAlias !== input.queryAlias)
+    )
+      return { state: 'needs_input' };
+    if (prior.state === 'review' || (prior.state === 'miss' && !input.saved)) return { state: prior.state };
   }
   const nowMs = clock();
   upsertWishInstructionOnB(db, nowMs, {
@@ -109,59 +146,58 @@ export async function executeSearchOnB(
   }
 
   const dismissed = getDismissedVersionsOnB(db, input.wishAlias);
-  const currentRecordings = () => listOwnerRecordings(db, 'b').filter(
-    (r) => r.collectionAlias === pair.bCollectionAlias && !dismissed.has(r.versionId),
-  );
+  const currentRecordings = () =>
+    listOwnerRecordings(db, 'b').filter(
+      (r) => r.collectionAlias === pair.bCollectionAlias && inScope(r.versionId) && !dismissed.has(r.versionId),
+    );
 
   const recordings = currentRecordings();
-  const unchanged = () => eligible() &&
+  const verifyMembers = async () => {
+    if (
+      boxScope &&
+      db
+        .prepare("SELECT 1 FROM observations WHERE pair=? AND outcome IN ('pending','failed','downloaded')")
+        .get(input.pairAlias)
+    )
+      return false;
+    for (const record of recordings) await verifyCached(db, clock, peer.box, record.versionId);
+    input.guard?.();
+    return unchanged();
+  };
+  const unchanged = () =>
+    eligible() &&
     getWishInstructionOnB(db, input.wishAlias)?.queryAlias === input.queryAlias &&
     getDismissedVersionsOnB(db, input.wishAlias).size === dismissed.size &&
-    currentRecordings().map(r => r.versionId).join() === recordings.map(r => r.versionId).join();
+    currentRecordings()
+      .map((r) => r.versionId)
+      .join() === recordings.map((r) => r.versionId).join();
   if (recordings.length === 0) {
     return { state: 'miss', reasonCode: 'no_eligible_recordings' };
   }
 
   // Ensure local spectral landmark index exists for each eligible recording version.
-  const indexed: Array<{ versionId: string; durationMs: number; perspectiveLabel: string; landmarks: Array<{ hash: number; tMs: number }> }> = [];
+  const indexed: Array<{
+    versionId: string;
+    durationMs: number;
+    perspectiveLabel: string;
+    landmarks: Array<{ hash: number; tMs: number }>;
+  }> = [];
   for (const rec of recordings) {
-    if (!await recordingIsIntact(rec) || !unchanged()) return { state: 'incomplete' };
-    let entry = getLocalIndexOnB(db, rec.versionId, EXTRACTOR_VERSION);
-    if (!entry) {
-      try {
-        const landmarks: typeof indexed[number]['landmarks'] = [];
-        // Use bounded blocks with two seconds of overlap for peak pairing.
-        for (let start = 0; start < rec.durationMs; start += 28_000) {
-          if (!unchanged()) return { state: 'incomplete' };
-          const end = Math.min(start + 30_000, rec.durationMs);
-          const pcm = await extractPcmWindow(rec.privatePath, start, end, undefined, { silenceRmsThreshold: 0 });
-          const block = await getDefaultAnalysisWorkerPool().runExtract({
-            kind: 'extract', samples: pcm.samples, sampleRateHz: pcm.sampleRateHz,
-            windowStartMs: 0, windowEndMs: end - start,
-          });
-          for (const lm of block.landmarks) {
-            if (end === rec.durationMs || lm.tMs < 28_000) landmarks.push({ hash: lm.hash, tMs: start + lm.tMs });
-          }
-          if (end === rec.durationMs) break;
-        }
-        if (!unchanged()) return { state: 'incomplete' };
-        upsertLocalIndexOnB(db, clock(), {
-          versionId: rec.versionId,
-          collectionAlias: rec.collectionAlias,
-          extractorVersion: EXTRACTOR_VERSION,
-          landmarks,
-          durationMs: rec.durationMs,
-        });
-        entry = { versionId: rec.versionId, durationMs: rec.durationMs, landmarks };
-      } catch (error) {
-        if (error instanceof MediaError && error.code === 'quiet_interval') continue;
-        return { state: 'incomplete' };
-      }
+    if (!(await recordingIsIntact(rec)) || !unchanged()) return { state: 'incomplete' };
+    let entry;
+    try {
+      entry = await indexRecording(db, clock, rec, () => {
+        input.guard?.();
+        if (!unchanged()) throw Error('Changed');
+      });
+    } catch (error) {
+      if (error instanceof MediaError && error.code === 'quiet_interval') continue;
+      return { state: 'incomplete' };
     }
     // Up to 120 landmarks per second. Overlap pages to retain boundary matches.
     for (let start = 0; start < entry.durationMs; start += 20_000) {
       const end = start + 30_000;
-      const landmarks = entry.landmarks.filter(l => l.tMs >= start && l.tMs < end);
+      const landmarks = entry.landmarks.filter((l) => l.tMs >= start && l.tMs < end);
       indexed.push({ ...entry, landmarks, perspectiveLabel: rec.perspectiveLabel });
       if (end >= entry.durationMs) break;
     }
@@ -174,8 +210,12 @@ export async function executeSearchOnB(
   const pages: (typeof indexed)[] = [];
   let count = 0;
   for (const candidate of indexed) {
-    if (!pages.length || pages.at(-1)!.some(item => item.versionId === candidate.versionId) || pages.at(-1)!.length >= BATCH_SIZE ||
-        count + candidate.landmarks.length > DEFAULT_RESOURCE_LIMITS.comparisonMaxLandmarks) {
+    if (
+      !pages.length ||
+      pages.at(-1)!.some((item) => item.versionId === candidate.versionId) ||
+      pages.at(-1)!.length >= BATCH_SIZE ||
+      count + candidate.landmarks.length > DEFAULT_RESOURCE_LIMITS.comparisonMaxLandmarks
+    ) {
       pages.push([]);
       count = 0;
     }
@@ -187,10 +227,14 @@ export async function executeSearchOnB(
   for (let b = 0; b < batchTotal; b += 1) {
     const slice = pages[b]!;
     try {
-      if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+      if (!(await verifyLive()) || !(await verifyMembers())) return { state: 'incomplete' };
       const res = await peer.compareBatchOnC({
         queryAlias: input.queryAlias,
-        ...(dismissed.size ? { comparisonRevision: dismissed.size } : {}),
+        ...(input.corpus
+          ? { comparisonRevision: 1000000 + input.corpus }
+          : dismissed.size
+            ? { comparisonRevision: dismissed.size }
+            : {}),
         pairAlias: input.pairAlias,
         pairRevision: input.pairRevision,
         wishAlias: input.wishAlias,
@@ -204,8 +248,13 @@ export async function executeSearchOnB(
           landmarks: s.landmarks,
         })),
       });
-      if (res.batchIndex !== b || res.batchTotal !== batchTotal || res.results.length !== slice.length ||
-          !slice.every(s => res.results.some(r => r.candidateAlias === s.versionId))) return { state: 'incomplete' };
+      if (
+        res.batchIndex !== b ||
+        res.batchTotal !== batchTotal ||
+        res.results.length !== slice.length ||
+        !slice.every((s) => res.results.some((r) => r.candidateAlias === s.versionId))
+      )
+        return { state: 'incomplete' };
       batchResults.push(res);
     } catch {
       return { state: 'incomplete', reasonCode: 'matcher_unavailable' };
@@ -213,7 +262,7 @@ export async function executeSearchOnB(
   }
 
   try {
-    if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+    if (!(await verifyLive()) || !(await verifyMembers())) return { state: 'incomplete' };
   } catch {
     return { state: 'incomplete' };
   }
@@ -237,10 +286,10 @@ export async function executeSearchOnB(
     return { state: 'miss', reasonCode: 'no_overlap_at_instant' };
   }
 
-  const original = recordings.find(r => r.versionId === winner.versionId);
-  if (!original || !await recordingIsIntact(original) || !unchanged()) return { state: 'incomplete' };
+  const original = recordings.find((r) => r.versionId === winner.versionId);
+  if (!original || !(await recordingIsIntact(original)) || !unchanged()) return { state: 'incomplete' };
   try {
-    if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+    if (!(await verifyLive()) || !(await verifyMembers())) return { state: 'incomplete' };
   } catch {
     return { state: 'incomplete' };
   }
@@ -261,7 +310,12 @@ export async function executeSearchOnB(
     perspectiveLabel: winner.perspectiveLabel,
     deadlineAt: input.deadlineAt,
   };
-  atomic(db, () => createCandidateAndPendingReviewOnB(db, clock(), proposal));
+  atomic(db, () => {
+    input.guard?.();
+    if (!unchanged()) throw Error('Scope changed');
+    createCandidateAndPendingReviewOnB(db, clock(), proposal);
+    input.onReview?.();
+  });
 
   // Never leak candidate IDs, shiftMs, or evidence to A.
   return { state: 'review' };

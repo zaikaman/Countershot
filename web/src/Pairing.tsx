@@ -6,6 +6,7 @@ export interface PairState {
   pairAlias?: string;
   scopeRevision?: number;
   disclosureVersion?: string;
+  boxSelected?: boolean;
   collectionAlias?: string | null;
   selfConsentedAt?: string | null;
   expiresAt?: string;
@@ -20,6 +21,7 @@ interface ConsentInfo {
   maxLifetimeDays: number;
   inputFolderAlias?: string;
   outputFolderAlias?: string;
+  boxAvailable?: boolean;
 }
 
 interface PairingProps {
@@ -57,10 +59,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      client.request<ConsentInfo>('/api/consent'),
-      client.request<PairState>('/api/pairs/current'),
-    ])
+    Promise.all([client.request<ConsentInfo>('/api/consent'), client.request<PairState>('/api/pairs/current')])
       .then(([cRes, pRes]) => {
         if (!active) return;
         setConsent(cRes.data);
@@ -80,29 +79,36 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
     if (busy || (pair.status !== 'pending' && pair.status !== 'active')) return;
     let active = true;
     let refreshing = false;
-    const timer = window.setInterval(() => {
-      if (refreshing) return;
-      refreshing = true;
-      client
-        .request<PairState>('/api/pairs/current', { background: true })
-        .then((pRes) => {
-          if (!active) return;
-          if (pRes.data.status !== pair.status || pRes.data.scopeRevision !== pair.scopeRevision || pRes.data.selfConsentedAt !== pair.selfConsentedAt) {
-            setPair(pRes.data);
-            setEtag(pRes.etag);
-            onPairUpdate(pRes.data);
-            if (pRes.data.status === 'active') {
-              onAnnounce('Connected with your partner.');
+    const timer = window.setInterval(
+      () => {
+        if (refreshing) return;
+        refreshing = true;
+        client
+          .request<PairState>('/api/pairs/current', { background: true })
+          .then((pRes) => {
+            if (!active) return;
+            if (
+              pRes.data.status !== pair.status ||
+              pRes.data.scopeRevision !== pair.scopeRevision ||
+              pRes.data.selfConsentedAt !== pair.selfConsentedAt
+            ) {
+              setPair(pRes.data);
+              setEtag(pRes.etag);
+              onPairUpdate(pRes.data);
+              if (pRes.data.status === 'active') {
+                onAnnounce('Connected with your partner.');
+              }
             }
-          }
-        })
-        .catch(() => {
-          // Manual refresh remains available.
-        })
-        .finally(() => {
-          refreshing = false;
-        });
-    }, pair.status === 'active' ? 1500 : 750);
+          })
+          .catch(() => {
+            // Manual refresh remains available.
+          })
+          .finally(() => {
+            refreshing = false;
+          });
+      },
+      pair.status === 'active' ? 1500 : 750,
+    );
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -221,9 +227,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
       ) : pair.status === 'pending' && pair.selfConsentedAt ? (
         <div>
           <p className="cs-status-warm">Waiting for your partner to confirm their side with their invitation.</p>
-          <p className="cs-hint">
-            No recordings are compared until both accounts agree separately.
-          </p>
+          <p className="cs-hint">No recordings are compared until both accounts agree separately.</p>
           <button
             type="button"
             className="cs-button cs-button--secondary"
@@ -236,7 +240,9 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
       ) : (
         <form onSubmit={(e) => void handleConnect(e)} noValidate>
           {pair.status === 'pending' ? (
-            <p className="cs-hint">Your partner has agreed. Review the collection and enter your own invitation to connect.</p>
+            <p className="cs-hint">
+              Your partner has agreed. Review the collection and enter your own invitation to connect.
+            </p>
           ) : pair.status === 'withdrawn' ? (
             <p className="cs-hint">Your previous pairing was disconnected. Use a new invitation to pair again.</p>
           ) : pair.status === 'expired' ? (
@@ -248,11 +254,20 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
               <p>Connect with {role === 'a' ? 'Jo' : 'Alex'} to find another view of a moment.</p>
               <p>{consent.featureProcessingNotice}</p>
               <p className="cs-muted">{consent.providerAccessNotice}</p>
-              {role === 'b' && consent.inputFolderAlias ? (
-                <p className="cs-hint">
-                  Private Box scope: <span className="cs-mono">{consent.inputFolderAlias}</span> (input) and{' '}
-                  <span className="cs-mono">{consent.outputFolderAlias}</span> (saves).
-                </p>
+              {role === 'b' && consent.boxAvailable && collectionAlias === consent.inputFolderAlias ? (
+                <div className="cs-inline-fields">
+                  <p>
+                    <strong>What Countershot will check</strong>
+                    <br />
+                    Only current files directly in {collectionAlias}. Older versions are excluded. Changes between
+                    checks can go unseen.
+                  </p>
+                  <p>
+                    <strong>What the Box connection allows</strong>
+                    <br />
+                    Account-wide read and write access, even though you chose one folder.
+                  </p>
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -275,24 +290,35 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
               <label htmlFor="cs-collection" className="cs-label">
                 Collection label
               </label>
-              <input
-                id="cs-collection"
-                maxLength={64}
-                type="text"
-                className="cs-input"
-                value={collectionAlias}
-                onChange={(e) => setCollectionAlias(e.target.value)}
-              />
+              {role === 'b' ? (
+                <select
+                  id="cs-collection"
+                  className="cs-input"
+                  value={collectionAlias}
+                  onChange={(e) => {
+                    setCollectionAlias(e.target.value);
+                    setOptIn(false);
+                  }}
+                >
+                  <option value="jo-local">My local recordings</option>
+                  {consent?.boxAvailable ? (
+                    <option value={consent.inputFolderAlias}>Box · {consent.inputFolderAlias}</option>
+                  ) : null}
+                </select>
+              ) : (
+                <input
+                  id="cs-collection"
+                  maxLength={64}
+                  className="cs-input"
+                  value={collectionAlias}
+                  onChange={(e) => setCollectionAlias(e.target.value)}
+                />
+              )}
             </div>
           </div>
 
           <label className="cs-checkbox-row" htmlFor="cs-opt-in">
-            <input
-              id="cs-opt-in"
-              type="checkbox"
-              checked={optIn}
-              onChange={(e) => setOptIn(e.target.checked)}
-            />
+            <input id="cs-opt-in" type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />
             <span>Allow sound pattern comparison for this pairing</span>
           </label>
 

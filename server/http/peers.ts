@@ -1,3 +1,8 @@
+import { atomic } from '../store/database.js';
+import { nextCheck, queueScan } from '../store/scans.js';
+import { runScan } from '../agent/scan.js';
+import type { ScopePeer } from '../agent/close.js';
+import { acceptCommand, mountEnrollment, recordCommand } from '../agent/enroll.js';
 import { approvedView, sessionReference } from '../store/grants.js';
 import { liveSession } from '../consent/authorize.js';
 import { restoreApproval } from '../../shared/placement.js';
@@ -13,7 +18,7 @@ import { invalidateScope } from '../agent/close.js';
 import { runCleanupSweep } from '../store/cleanup.js';
 import { validAlias, validRevision, validateScope } from './comparison.js';
 import { DISCLOSURE_VERSION, recordPeerPairConsent, getPairByAlias, getRecordingVersion } from '../store/pairs.js';
-import { getWishOnA } from '../store/wishes.js';
+import { getWishOnA, getWishInstructionOnB as getWishOnBForCheck } from '../store/wishes.js';
 import { ApiError, assertExactKeys } from './errors.js';
 import { errorHandler, noStoreHeaders, strictJsonBody } from './middleware.js';
 import type { HealthResponse, ReceiptResponse } from '../../shared/contracts.js';
@@ -163,7 +168,9 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
     if (res.locals.peerSender !== sender || body.sender !== sender || body.audience !== audience) {
       throw new ApiError('forbidden', 'Incorrect event direction.', 'Check the directional credential.');
     }
-    const progress = sender === 'b' && (body.kind === 'wish.ready' || body.kind === 'wish.unavailable');
+    const progress =
+      sender === 'b' &&
+      (body.kind === 'wish.ready' || body.kind === 'wish.unavailable' || body.kind === 'wish.checked');
     if (
       !validAlias(body.eventId) ||
       !validAlias(body.operationId) ||
@@ -185,7 +192,9 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
         const v = w && getRecordingVersion(db, w.sourceVersionId);
         if (
           !w ||
-          w.state !== 'review' ||
+          (env.kind === 'wish.checked'
+            ? !w.keepLooking || !['waiting', 'incomplete'].includes(w.state)
+            : w.state !== 'review') ||
           w.pairAlias !== env.pairAlias ||
           w.pairRevision !== env.pairRevision ||
           w.scopeRevision !== env.wishRevision ||
@@ -198,13 +207,54 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
           Date.parse(env.expiry) > Math.min(Date.parse(pair.expiresAt), Date.parse(w.deadlineAt))
         )
           throw new ApiError('conflict', 'Request changed.', 'Check the current scope.');
-        if (env.kind === 'wish.unavailable') {
+        if (env.kind === 'wish.checked') {
+          const { trigger, at, outcome, retry } = assertExactKeys(env.payload, ['trigger', 'at', 'outcome', 'retry']);
+          if (
+            (trigger !== 'manual' && trigger !== 'scheduled') ||
+            typeof at !== 'string' ||
+            !Number.isFinite(Date.parse(at)) ||
+            (retry !== null && (typeof retry !== 'string' || !Number.isFinite(Date.parse(retry)))) ||
+            (outcome !== 'review' && outcome !== 'waiting' && outcome !== 'incomplete' && outcome !== 'paused')
+          )
+            throw new ApiError('bad_request', 'Invalid check result.', 'Review the request.');
+          db.prepare('INSERT INTO check_history VALUES(?,?,?,?,?)').run(env.eventId, w.wishId, trigger, outcome, at);
+          db.prepare('UPDATE wishes SET next_check_at=? WHERE wish_id=?').run(
+            outcome === 'waiting'
+              ? nextCheck(clock(), w.deadlineAt)
+              : retry && Date.parse(retry) < Date.parse(w.deadlineAt)
+                ? retry
+                : null,
+            w.wishId,
+          );
+          updateWishProgressOnA(db, clock(), w.wishId, {
+            state: outcome === 'paused' ? 'incomplete' : outcome,
+            statusMessage:
+              outcome === 'review'
+                ? 'Waiting for a reply'
+                : outcome === 'waiting'
+                  ? 'Looking for another view'
+                  : outcome === 'paused'
+                    ? 'Checks paused'
+                    : 'Check incomplete',
+            safeAction:
+              outcome === 'paused'
+                ? 'Jo needs to restore access and resume checking.'
+                : outcome === 'incomplete'
+                  ? 'The next check will retry.'
+                  : null,
+          });
+        } else if (env.kind === 'wish.unavailable') {
           const { state } = assertExactKeys(env.payload, ['state']);
           if (state !== 'miss' && state !== 'incomplete')
             throw new ApiError('bad_request', 'Unknown outcome.', 'Check the request.');
+          if (w.keepLooking)
+            db.prepare('UPDATE wishes SET next_check_at=? WHERE wish_id=?').run(
+              nextCheck(clock(), w.deadlineAt),
+              w.wishId,
+            );
           updateWishProgressOnA(db, clock(), w.wishId, {
             state: w.keepLooking && state === 'miss' ? 'waiting' : state,
-            statusMessage: "This view isn't available",
+            statusMessage: w.keepLooking ? 'Looking for another view' : "This view isn't available",
           });
         } else {
           const p = assertExactKeys(env.payload, [
@@ -228,7 +278,8 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             p.expiry !== env.expiry ||
             typeof p.confirmedAt !== 'string' ||
             !Number.isFinite(Date.parse(p.confirmedAt)) ||
-            typeof p.adjustmentMs !== 'number' || !Number.isSafeInteger(p.adjustmentMs) ||
+            typeof p.adjustmentMs !== 'number' ||
+            !Number.isSafeInteger(p.adjustmentMs) ||
             p.adjustmentMs < 0 ||
             typeof p.startRelMs !== 'number' ||
             typeof p.shiftMs !== 'number' ||
@@ -237,12 +288,15 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             throw new ApiError('bad_request', 'Invalid placement.', 'Check the release.');
           let restored;
           try {
-            restored = restoreApproval({
-              requestStartA: w.startMs,
-              requestEndA: w.endMs,
-              selectedA: w.selectedMs,
-              durationA: v.durationMs,
-            }, { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs });
+            restored = restoreApproval(
+              {
+                requestStartA: w.startMs,
+                requestEndA: w.endMs,
+                selectedA: w.selectedMs,
+                durationA: v.durationMs,
+              },
+              { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs },
+            );
             if (restored.startA + p.adjustmentMs > w.selectedMs) throw new RangeError('Selected instant lost.');
           } catch {
             throw new ApiError('unprocessable_entity', 'Invalid interval.', 'Check the release.');
@@ -316,14 +370,31 @@ export interface ExchangeRouteOptions {
   db: DatabaseSync;
   clock: () => number;
   searchPeer: SearchPeerClient;
+  consentPeer?: ScopePeer | undefined;
   deleteQueryOnC?: ((alias: string) => Promise<void>) | undefined;
   onPairChanged?: () => void;
 }
 
 export function mountExchangeRoutes(app: Express, auth: RequestHandler, options: ExchangeRouteOptions): void {
+  mountEnrollment(app, auth, options.db, options.clock, 'b');
   mountEvents(app, auth, options, 'a');
   mountReleases(app, auth, { ...options, peer: options.searchPeer });
 
+  const ctx = { ...options, peer: options.searchPeer };
+  app.post('/check', auth, async (req, res) => {
+    const { db, clock } = options;
+    const ack = atomic(db, () => acceptCommand(db, clock, 'b', req.body, true));
+    if ('pair' in ack) {
+      const pair = getPairByAlias(db, ack.pair)!;
+      const w = getWishOnBForCheck(db, ack.id);
+      if (!w?.saved || w.state === 'closed' || w.state === 'review')
+        throw new ApiError('conflict', 'Check unavailable.', 'Refresh the request.');
+      const id = queueScan(db, clock, pair, 'manual', { wish: ack.id, revision: ack.rev, operation: ack.operation });
+      await runScan(ctx, 'manual', { id });
+      recordCommand(db, clock, 'b', ack.eventId, ack.operation, ack.rev, ack.digest);
+    }
+    res.json({ eventId: ack.eventId, appliedRevision: ack.appliedRevision, status: ack.status });
+  });
   app.post('/requests', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const sender = res.locals.peerSender as PeerService;
@@ -364,6 +435,19 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
       }
       if (Date.parse(deadlineAt) <= options.clock())
         throw new ApiError('gone', 'Search expired.', 'Request a new search.');
+      if (options.db.prepare('SELECT 1 FROM box_bindings WHERE pair=?').get(scope.pairAlias)) {
+        const active = await options.searchPeer.checkActiveOnA(scope.wishAlias);
+        if (
+          !active.active ||
+          active.pairAlias !== scope.pairAlias ||
+          active.wishRevision !== scope.wishRevision ||
+          active.queryAlias !== queryAlias ||
+          !(await runScan(ctx, 'manual', { prepare: true }))
+        ) {
+          res.json({ state: 'incomplete' });
+          return;
+        }
+      }
       const outcome = await executeSearchOnB(options.db, options.clock, options.searchPeer, {
         ...scope,
         aVersionRef,
@@ -372,6 +456,13 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
         deadlineAt,
         queryAlias,
       });
+      if (outcome.state === 'miss') {
+        options.db
+          .prepare(
+            "UPDATE wish_instructions SET state='miss' WHERE wish_alias=? AND wish_revision=? AND state='searching' AND query_alias=?",
+          )
+          .run(scope.wishAlias, scope.wishRevision, queryAlias);
+      }
       // Return only safe coarse status — never leak candidate details, shiftMs, or B metadata.
       res.status(200).json(outcome);
     } catch (err) {
@@ -476,7 +567,10 @@ export function mountStatusRoutes(app: Express, auth: RequestHandler, options: S
       version.collectionAlias === pair.aCollectionAlias &&
       getWishOnA(options.db, alias)?.progressRevision === wish.progressRevision &&
       pairRow?.scope_revision === wish.pairRevision &&
-      (wish.state === 'searching' || wish.state === 'review' || wish.state === 'ready') &&
+      ((wish.keepLooking && ['waiting', 'incomplete'].includes(wish.state)) ||
+        wish.state === 'searching' ||
+        wish.state === 'review' ||
+        wish.state === 'ready') &&
       Date.parse(wish.deadlineAt) > nowMs;
     res.status(200).json({
       active: Boolean(pairActive && wishActive),

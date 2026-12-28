@@ -1,3 +1,4 @@
+import { FollowUp } from './FollowUp';
 import type { RecordingItem } from './Library';
 import type { PlaybackPosition } from './RequestMoment';
 import type { CaptionCue } from './Captions';
@@ -16,7 +17,22 @@ export interface WishSummary {
   endMs: number;
   confirmedQuestion: string;
   keepLooking: boolean;
-  state: 'draft' | 'searching' | 'review' | 'miss' | 'needs_input' | 'incomplete' | 'waiting' | 'ready' | 'closed';
+  nextCheckAt: string | null;
+  canSave: boolean;
+  billingUnknown: boolean;
+  history: { trigger: string; at: string; outcome: string }[];
+  state:
+    | 'enrolling'
+    | 'paused'
+    | 'draft'
+    | 'searching'
+    | 'review'
+    | 'miss'
+    | 'needs_input'
+    | 'incomplete'
+    | 'waiting'
+    | 'ready'
+    | 'closed';
   statusMessage: string;
   safeAction: string | null;
   scopeRevision: number;
@@ -37,11 +53,21 @@ interface WishStatusProps {
   onAnnounce: (msg: string) => void;
 }
 
-export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks, original, onReturn }: WishStatusProps) {
+export function WishStatus({
+  client,
+  latestWish,
+  onAnnounce,
+  recordings,
+  tracks,
+  original,
+  onReturn,
+}: WishStatusProps) {
   const [items, setItems] = useState<WishSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [savedOnly, setSavedOnly] = useState(false);
+  const saved = items.filter((w) => w.keepLooking && w.state !== 'closed');
   const loading = useRef<number | null>(null);
   const serial = useRef(0);
   const refresh = useRef<HTMLButtonElement>(null);
@@ -80,29 +106,39 @@ export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks,
     };
   }, [load, latestWish]);
 
-  const pending = items.some((w) => w.state === 'searching' || w.state === 'review' || w.state === 'ready');
+  const pending = items.some(
+    (w) =>
+      w.state === 'enrolling' ||
+      (w.keepLooking && w.state !== 'closed') ||
+      w.state === 'searching' ||
+      w.state === 'review' ||
+      w.state === 'ready',
+  );
   useEffect(() => {
     if (!pending && !error) return;
     const timer = window.setInterval(() => void load(true), 2000);
     return () => window.clearInterval(timer);
   }, [load, pending, error]);
 
-  async function handleCancel(wish: WishSummary) {
+  async function handleCancel(wish: WishSummary, action: 'save' | 'check' | 'cancel' = 'cancel', deadlineAt?: string) {
     const { wishId } = wish;
     setError(null);
     setBusyId(wishId);
     try {
-      await client.request<void>(`/api/wishes/${encodeURIComponent(wishId)}`, {
-        method: 'DELETE',
-        ifMatch: `"${wish.scopeRevision}:${wish.progressRevision}"`,
+      const cancel = action === 'cancel';
+      await client.request('/api/wishes/' + encodeURIComponent(wishId) + (cancel ? '' : '/' + action), {
+        method: cancel ? 'DELETE' : 'POST',
+        ...(!cancel ? { body: deadlineAt ? { deadlineAt } : {} } : {}),
+        ifMatch: '"' + wish.scopeRevision + ':' + wish.progressRevision + '"',
       });
-      onAnnounce('Request cancelled.');
+      if (cancel) onAnnounce('Request cancelled.');
       await load();
+      if (action !== 'check') refresh.current?.focus();
     } catch (err) {
       if (err instanceof ClientApiError) {
         setError(`${err.message} ${err.action}`);
       } else {
-        setError('Could not cancel this request.');
+        setError('Could not update this request. Refresh its status.');
       }
     } finally {
       setBusyId(null);
@@ -131,11 +167,22 @@ export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks,
         </p>
       ) : null}
 
+      {saved.length || savedOnly ? (
+        <button
+          type="button"
+          className="cs-button cs-button--secondary cs-button--compact"
+          aria-pressed={savedOnly}
+          onClick={() => setSavedOnly(!savedOnly)}
+        >
+          {savedOnly ? 'Show all requests' : 'Saved wishes (' + saved.length + ')'}
+        </button>
+      ) : null}
+      {savedOnly && !saved.length ? <p className="cs-muted">No active saved wishes.</p> : null}
       {items.length === 0 ? (
         <p className="cs-muted">No moment requests sent yet.</p>
       ) : (
         <ul className="cs-wish-list">
-          {items.map((w) => (
+          {(savedOnly ? saved : items).map((w) => (
             <li key={w.wishId} className="cs-wish-item">
               <div className="cs-wish-head">
                 <span className="cs-wish-state">{w.statusMessage}</span>
@@ -144,7 +191,13 @@ export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks,
                 </span>
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
-              {w.safeAction ? <p className="cs-muted">{w.safeAction}</p> : null}
+              {w.billingUnknown ? (
+                <p className="cs-hint">
+                  The optional planning charge is unconfirmed. Local search can continue. Ask the operator to check
+                  billing.
+                </p>
+              ) : null}
+              {w.safeAction && !w.canSave ? <p className="cs-muted">{w.safeAction}</p> : null}
               {w.state === 'ready' && w.release ? (
                 <SharedPlayer
                   key={[
@@ -166,7 +219,13 @@ export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks,
                   cues={tracks[w.sourceVersionId] ?? []}
                 />
               ) : null}
-              {w.state !== 'closed' ? (
+              <FollowUp
+                wish={w}
+                recording={recordings.find((r) => r.versionId === w.sourceVersionId)}
+                busy={busyId === w.wishId}
+                act={(action, date) => void handleCancel(w, action, date)}
+              />
+              {w.state !== 'closed' && !w.canSave && (!w.keepLooking || w.state === 'ready') ? (
                 <button
                   type="button"
                   className="cs-button cs-button--secondary cs-button--compact"

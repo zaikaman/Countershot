@@ -1,3 +1,4 @@
+import { verifyCached } from '../integrations/box.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
@@ -147,6 +148,7 @@ export async function authorize(ctx: Authority, input: AuthorizationInput) {
     active.deadlineAt !== w.deadlineAt
   )
     return deny();
+  await verifyCached(ctx.db, ctx.clock, ctx.peer.box, source.versionId).catch(() => deny('service_unavailable'));
   if (!(await recordingIsIntact(source))) return deny();
   let bytes: Buffer | null = null;
   if (input.kind === 'release' || input.requireBytes) {

@@ -126,9 +126,7 @@ export function storeQueryOnC(db: DatabaseSync, nowMs: number, input: MatcherQue
 }
 
 export function getQueryOnC(db: DatabaseSync, queryAlias: string): MatcherQueryRecord | null {
-  const row = db
-    .prepare('SELECT * FROM matcher_queries WHERE query_alias = ?')
-    .get(queryAlias) as unknown as
+  const row = db.prepare('SELECT * FROM matcher_queries WHERE query_alias = ?').get(queryAlias) as unknown as
     | {
         query_alias: string;
         pair_alias: string;
@@ -161,10 +159,21 @@ export function getQueryOnC(db: DatabaseSync, queryAlias: string): MatcherQueryR
   };
 }
 
+export function expireQueriesOnC(db: DatabaseSync, nowMs: number) {
+  const expired = db
+    .prepare('SELECT query_alias FROM matcher_queries WHERE expires_at<=?')
+    .all(new Date(nowMs).toISOString());
+  for (const row of expired) deleteQueryOnC(db, String(row.query_alias), nowMs);
+}
+
 export function deleteQueryOnC(db: DatabaseSync, queryAlias: string, nowMs: number): boolean {
   db.prepare("INSERT OR IGNORE INTO terminal_scopes VALUES (?, 'deleted', 1, ?)").run(
-    `query:${queryAlias}`, new Date(nowMs).toISOString(),
+    `query:${queryAlias}`,
+    new Date(nowMs).toISOString(),
   );
+  db.prepare(
+    'DELETE FROM enrollment WHERE wish IN (SELECT wish_alias FROM matcher_queries WHERE query_alias=? AND saved=1)',
+  ).run(queryAlias);
   const res = db.prepare('DELETE FROM matcher_queries WHERE query_alias = ?').run(queryAlias);
   return Number(res.changes) > 0;
 }
@@ -178,13 +187,18 @@ export function purgeFeaturesForScope(db: DatabaseSync, pairAlias: string, wishA
     );
     deleted += Number(db.prepare('DELETE FROM local_queries WHERE wish_id = ?').run(wishAlias).changes);
   } else {
-    deleted += Number(db.prepare(
-      'DELETE FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
-    ).run(pairAlias).changes);
+    deleted += Number(
+      db
+        .prepare(
+          'DELETE FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
+        )
+        .run(pairAlias).changes,
+    );
     deleted += Number(db.prepare('DELETE FROM matcher_queries WHERE pair_alias = ?').run(pairAlias).changes);
     deleted += Number(
-      db.prepare('DELETE FROM local_queries WHERE wish_id IN (SELECT wish_id FROM wishes WHERE pair_alias = ?)').run(pairAlias)
-        .changes,
+      db
+        .prepare('DELETE FROM local_queries WHERE wish_id IN (SELECT wish_id FROM wishes WHERE pair_alias = ?)')
+        .run(pairAlias).changes,
     );
   }
   return deleted;

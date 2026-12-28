@@ -1,3 +1,5 @@
+import { mountCollection } from './collection.js';
+import type { ModelSetup } from '../agent/model.js';
 import { mountGrants } from './grants.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +28,7 @@ export interface OwnerAppOptions {
   clock?: (() => number) | undefined;
   consentPeer?: ConsentPeerNotifier | undefined;
   searchPeer?: SearchPeerClient | undefined;
+  model?: ModelSetup | undefined;
   wishPeer?: WishPeerClient | undefined;
   inputFolderAlias?: string | undefined;
   outputFolderAlias?: string | undefined;
@@ -88,6 +91,8 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     requireSession: session.requireSession,
     requireCsrf: session.requireCsrf,
     peer: options.consentPeer,
+    model: options.model,
+    box: options.searchPeer?.box,
     inputFolderAlias: options.inputFolderAlias,
     outputFolderAlias: options.outputFolderAlias,
   });
@@ -116,6 +121,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
       requireSession: session.requireSession,
       requireCsrf: session.requireCsrf,
       peer: options.wishPeer,
+      model: options.model,
       consentPeer: options.consentPeer,
     });
   }
@@ -129,6 +135,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
       db: options.db,
       requireSession: session.requireSession,
     };
+    if (options.searchPeer) mountCollection(api, { ...reviewOptions, peer: options.searchPeer });
     mountReviewRoutesOnB(api, reviewOptions);
     mountGrants(api, reviewOptions);
   }
@@ -160,7 +167,9 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
       throw new ApiError('not_found', 'Operation not found.', 'Check your active tasks list.');
     }
 
-    const parsedError = row.error_json ? (JSON.parse(row.error_json) as NonNullable<OperationStatus['error']>) : undefined;
+    const parsedError = row.error_json
+      ? (JSON.parse(row.error_json) as NonNullable<OperationStatus['error']>)
+      : undefined;
     const body: OperationStatus = {
       operationId: row.operation_id,
       resourceId: row.resource_id,

@@ -129,18 +129,44 @@ export function decideNextAction(input: {
     case 'permission_lost':
       return { action: 'needs_input', reason: 'Active pairing or consent is required before searching.', attemptsLeft };
     case 'archive_unavailable':
-      return { action: 'incomplete', reason: 'Archive check could not finish; retry once access returns.', attemptsLeft };
+      return {
+        action: 'incomplete',
+        reason: 'Archive check could not finish; retry once access returns.',
+        attemptsLeft,
+      };
     case 'quiet':
       return { action: 'needs_input', reason: 'Selected sound is too quiet to compare reliably.', attemptsLeft: 0 };
     case 'weak':
       if (attemptsLeft > 0 && input.remainingWindows > 0) {
-        return { action: 'retry_window', reason: 'Trying another distinctive sub-window inside your selection.', attemptsLeft };
+        return {
+          action: 'retry_window',
+          reason: 'Trying another distinctive sub-window inside your selection.',
+          attemptsLeft,
+        };
       }
-      return { action: 'needs_input', reason: 'Sound evidence stayed weak across authorized attempts.', attemptsLeft: 0 };
+      return {
+        action: 'needs_input',
+        reason: 'Sound evidence stayed weak across authorized attempts.',
+        attemptsLeft: 0,
+      };
     case 'tied':
-      return { action: 'needs_input', reason: 'Competing clips or timings could not be separated safely.', attemptsLeft: 0 };
+      return {
+        action: 'needs_input',
+        reason: 'Competing clips or timings could not be separated safely.',
+        attemptsLeft: 0,
+      };
     case 'miss':
     default:
-      return { action: 'completed_miss', reason: 'No matching view was found in the current authorized collection.', attemptsLeft: 0 };
+      return {
+        action: 'completed_miss',
+        reason: 'No matching view was found in the current authorized collection.',
+        attemptsLeft: 0,
+      };
+  }
+}
+
+export function orderRemainingWindows(windows: AuthorizedWindow[], suggestion: string | null) {
+  if (windows.length === 3 && suggestion === 'try_window_3') {
+    [windows[1], windows[2]] = [windows[2]!, windows[1]!];
   }
 }

@@ -8,10 +8,18 @@ import { MediaError } from '../media/limits.js';
 import { storeQueryOnA } from '../store/features.js';
 import { getPairByAlias, getRecordingVersion, recordingIsIntact } from '../store/pairs.js';
 import { createWishOnA, getWishOnA, updateWishProgressOnA, type WishRecord } from '../store/wishes.js';
-import { decideNextAction, rankAuthorizedWindows } from './policy.js';
+import { planWindows, type ModelSetup } from './model.js';
+import { orderRemainingWindows, decideNextAction, rankAuthorizedWindows } from './policy.js';
 
 export interface WishPeerClient {
-  release?(alias: string, method: 'POST' | 'GET' | 'HEAD', payload: unknown, signal: AbortSignal, range?: string): Promise<Response>;
+  followUp?(target: 'b' | 'c', route: string, payload: Record<string, unknown>): Promise<void>;
+  release?(
+    alias: string,
+    method: 'POST' | 'GET' | 'HEAD',
+    payload: unknown,
+    signal: AbortSignal,
+    range?: string,
+  ): Promise<Response>;
   putQueryOnC(queryAlias: string, payload: Record<string, unknown>): Promise<void>;
   deleteQueryOnC(queryAlias: string): Promise<void>;
   sendRequestToB(payload: Record<string, unknown>): Promise<{
@@ -33,6 +41,7 @@ export async function startWishSearchOnA(
     selectedMs: number;
     endMs: number;
     confirmedQuestion: string;
+    model?: ModelSetup | undefined;
   },
 ): Promise<WishRecord> {
   const nowMs = clock();
@@ -42,7 +51,12 @@ export async function startWishSearchOnA(
   }
 
   const version = getRecordingVersion(db, input.versionId);
-  if (!version || version.ownerRole !== 'a' || !version.isCurrent || version.collectionAlias !== pair.aCollectionAlias) {
+  if (
+    !version ||
+    version.ownerRole !== 'a' ||
+    !version.isCurrent ||
+    version.collectionAlias !== pair.aCollectionAlias
+  ) {
     throw new Error('invalid_version:Selected recording version is not available.');
   }
 
@@ -72,9 +86,11 @@ export async function startWishSearchOnA(
   });
 
   try {
-    if (!await recordingIsIntact(version)) {
+    if (!(await recordingIsIntact(version))) {
       return updateWishProgressOnA(db, clock(), wish.wishId, {
-        state: 'incomplete', statusMessage: 'Recording unavailable', safeAction: 'Check the original and import it again.',
+        state: 'incomplete',
+        statusMessage: 'Recording unavailable',
+        safeAction: 'Check the original and import it again.',
       })!;
     }
     // Keep the full request clock even when analysing a tighter interval.
@@ -83,29 +99,60 @@ export async function startWishSearchOnA(
     const pcm = await extractPcmWindow(version.privatePath, sel.startMs + offset, sel.startMs + offset + span);
     const windows = rankAuthorizedWindows(pcm.samples, pcm.sampleRateHz, 0, span, wire.instantMs - offset);
     // Start with all available evidence, then try the most distinctive alternatives.
-    windows.sort((a, b) => (b.endMs - b.startMs) - (a.endMs - a.startMs));
+    windows.sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs));
     const current = () => {
       const live = getPairByAlias(db, wish.pairAlias);
-      return live?.status === 'active' && live.scopeRevision === wish.pairRevision &&
-        getWishOnA(db, wish.wishId)?.state === 'searching' && clock() < deadlineMs &&
-        getRecordingVersion(db, input.versionId)?.isCurrent;
+      return (
+        live?.status === 'active' &&
+        live.scopeRevision === wish.pairRevision &&
+        getWishOnA(db, wish.wishId)?.state === 'searching' &&
+        clock() < deadlineMs &&
+        getRecordingVersion(db, input.versionId)?.isCurrent
+      );
     };
+    let suggestion: string | null = null;
+    let planning = !!input.model && windows.length === 3;
+    const canPlan = () => planning && db.isOpen && !!current();
+    if (input.model && planning) {
+      void planWindows(
+        db,
+        input.model,
+        wish.wishId,
+        wish.scopeRevision,
+        JSON.stringify(windows.slice(1).map((w) => [w.startMs, w.endMs])),
+        true,
+        canPlan,
+      )
+        .then((action) => {
+          if (planning) suggestion = action;
+        })
+        .catch(() => {
+          /* Policy remains active. */
+        });
+    }
     for (const [index, window] of windows.entries()) {
       if (!current()) break;
       const attempt = index + 1;
       if (index > 0) {
         queryAlias = `q-${crypto.randomUUID()}`;
         updateWishProgressOnA(db, clock(), wish.wishId, {
-          state: 'searching', statusMessage: 'Checking another part of your selection', attemptsUsed: attempt, queryAlias,
+          state: 'searching',
+          statusMessage: 'Checking another part of your selection',
+          attemptsUsed: attempt,
+          queryAlias,
         });
       }
       const extracted = await getDefaultAnalysisWorkerPool().runExtract({
-        kind: 'extract', samples: pcm.samples, sampleRateHz: pcm.sampleRateHz,
-        windowStartMs: window.startMs, windowEndMs: window.endMs,
+        kind: 'extract',
+        samples: pcm.samples,
+        sampleRateHz: pcm.sampleRateHz,
+        windowStartMs: window.startMs,
+        windowEndMs: window.endMs,
       });
       if (!current()) break;
-      const bounded = extracted.landmarks.map(l => ({
-        hash: l.hash, tMs: toRelativeLandmarkX(sel.startMs + offset + window.startMs + l.tMs, sel.startMs, wire.lengthMs),
+      const bounded = extracted.landmarks.map((l) => ({
+        hash: l.hash,
+        tMs: toRelativeLandmarkX(sel.startMs + offset + window.startMs + l.tMs, sel.startMs, wire.lengthMs),
       }));
 
       storeQueryOnA(db, clock(), {
@@ -180,7 +227,13 @@ export async function startWishSearchOnA(
         maxAttempts: wish.maxAttempts,
         remainingWindows: windows.length - attempt,
       });
-      if (decision.action === 'retry_window') continue;
+      if (decision.action === 'retry_window') {
+        if (index === 0) {
+          planning = false;
+          orderRemainingWindows(windows, suggestion);
+        }
+        continue;
+      }
       if (decision.action === 'completed_miss') {
         return updateWishProgressOnA(db, clock(), wish.wishId, {
           state: 'miss',
@@ -195,7 +248,9 @@ export async function startWishSearchOnA(
       })!;
     }
     return updateWishProgressOnA(db, clock(), wish.wishId, {
-      state: 'closed', statusMessage: 'Closed', closed: true,
+      state: 'closed',
+      statusMessage: 'Closed',
+      closed: true,
     })!;
   } catch (err) {
     if (err instanceof MediaError && err.code === 'quiet_interval') {
@@ -211,4 +266,25 @@ export async function startWishSearchOnA(
       safeAction: 'Check connection and retry.',
     })!;
   }
+}
+
+export function followUpDeadline(db: DatabaseSync, now: number, wish: WishRecord, requested: unknown) {
+  const pair = getPairByAlias(db, wish.pairAlias);
+  if (
+    !pair ||
+    pair.status !== 'active' ||
+    pair.scopeRevision !== wish.pairRevision ||
+    Date.parse(pair.expiresAt) <= now ||
+    Date.parse(wish.deadlineAt) <= now ||
+    !getRecordingVersion(db, wish.sourceVersionId)?.isCurrent
+  )
+    return null;
+  const date =
+    requested === undefined
+      ? now + DEFAULT_WISH_LIFETIME_MS
+      : typeof requested === 'string' && requested.endsWith('Z')
+        ? Date.parse(requested)
+        : NaN;
+  if (!Number.isFinite(date) || date <= now) return null;
+  return new Date(Math.min(date, Date.parse(pair.expiresAt), now + DEFAULT_WISH_LIFETIME_MS)).toISOString();
 }

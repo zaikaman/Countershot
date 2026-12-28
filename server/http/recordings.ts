@@ -85,13 +85,7 @@ export function parseSingleByteRange(header: string, totalSize: number): { start
   }
   const start = Number(startRaw);
   const end = endRaw ? Number(endRaw) : totalSize - 1;
-  if (
-    !Number.isSafeInteger(start) ||
-    !Number.isSafeInteger(end) ||
-    start < 0 ||
-    start >= totalSize ||
-    end < start
-  ) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= totalSize || end < start) {
     return 'invalid';
   }
   return { start, end: Math.min(end, totalSize - 1) };
@@ -123,13 +117,27 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
           );
         }
 
+        if (
+          options.db
+            .prepare('SELECT 1 FROM box_bindings JOIN pairs ON pair=pair_alias WHERE b_collection_alias=?')
+            .get(collectionAlias)
+        ) {
+          throw new ApiError(
+            'forbidden',
+            'This collection is managed in Box.',
+            'Add recordings to the selected folder.',
+          );
+        }
         const perspectiveLabelRaw = uploadLabel(req, 'x-perspective-label');
-        const perspectiveLabel = (perspectiveLabelRaw || (options.role === 'a' ? "Alex's camera" : 'Contributor camera')).slice(0, 80);
+        const perspectiveLabel = (
+          perspectiveLabelRaw || (options.role === 'a' ? "Alex's camera" : 'Contributor camera')
+        ).slice(0, 80);
 
         const replaceRecordingIdRaw = req.headers['x-recording-id'];
-        const replaceRecordingId = typeof replaceRecordingIdRaw === 'string' && replaceRecordingIdRaw.trim()
-          ? replaceRecordingIdRaw.trim()
-          : null;
+        const replaceRecordingId =
+          typeof replaceRecordingIdRaw === 'string' && replaceRecordingIdRaw.trim()
+            ? replaceRecordingIdRaw.trim()
+            : null;
 
         const routeKey = 'POST /api/recordings';
         let imported;
@@ -146,9 +154,18 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
         }
 
         const { db, role, clock } = options;
-        const fingerprint = crypto.createHash('sha256').update(JSON.stringify([
-          imported.sha256, collectionAlias, perspectiveLabel, replaceRecordingId, req.headers['if-match'] ?? null,
-        ])).digest('hex');
+        const fingerprint = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify([
+              imported.sha256,
+              collectionAlias,
+              perspectiveLabel,
+              replaceRecordingId,
+              req.headers['if-match'] ?? null,
+            ]),
+          )
+          .digest('hex');
         let result;
         try {
           result = atomic(db, () => {
@@ -156,14 +173,25 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
             if (!liveSession(db, sess.tokenHash, clock())) {
               throw new ApiError('unauthorized', 'Your session ended during the upload.', 'Sign in again and retry.');
             }
-            const prior = db.prepare(
-              'SELECT body_hash, response_json, resource_ref FROM idempotency_keys WHERE actor = ? AND route = ? AND idem_key = ?',
-            ).get(sess.ownerId, routeKey, idemKey);
+            const prior = db
+              .prepare(
+                'SELECT body_hash, response_json, resource_ref FROM idempotency_keys WHERE actor = ? AND route = ? AND idem_key = ?',
+              )
+              .get(sess.ownerId, routeKey, idemKey);
             if (prior) {
-              if (prior.body_hash !== fingerprint || !db.prepare(
-                'SELECT 1 FROM recording_versions WHERE version_id = ? AND owner_role = ? AND is_current = 1',
-              ).get(String(prior.resource_ref), role)) {
-                throw new ApiError('conflict', 'The upload or recording has changed.', 'Refresh your library before retrying.');
+              if (
+                prior.body_hash !== fingerprint ||
+                !db
+                  .prepare(
+                    'SELECT 1 FROM recording_versions WHERE version_id = ? AND owner_role = ? AND is_current = 1',
+                  )
+                  .get(String(prior.resource_ref), role)
+              ) {
+                throw new ApiError(
+                  'conflict',
+                  'The upload or recording has changed.',
+                  'Refresh your library before retrying.',
+                );
               }
               return { replay: true, serialized: String(prior.response_json), versionId: String(prior.resource_ref) };
             }
@@ -173,18 +201,33 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
               if (!current) throw new ApiError('not_found', 'Recording not found.', 'Refresh your library.');
               requireIfMatch(req, current.versionId);
               if (current.collectionAlias !== collectionAlias) {
-                throw new ApiError('conflict', 'Collection changed.', 'Replace this recording in its original collection.');
+                throw new ApiError(
+                  'conflict',
+                  'Collection changed.',
+                  'Replace this recording in its original collection.',
+                );
               }
-              const affected = role === 'a'
-                ? db.prepare("SELECT wish_id AS id, pair_alias, pair_revision FROM wishes WHERE source_version_id = ? AND state != 'closed'")
-                    .all(current.versionId)
-                : db.prepare(`SELECT i.wish_alias AS id, i.pair_alias, i.pair_revision FROM wish_instructions i
-                    JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state IN ('pending','approved')`)
-                    .all(current.versionId);
+              const affected =
+                role === 'a'
+                  ? db
+                      .prepare(
+                        "SELECT wish_id AS id, pair_alias, pair_revision FROM wishes WHERE source_version_id = ? AND state != 'closed'",
+                      )
+                      .all(current.versionId)
+                  : db
+                      .prepare(
+                        `SELECT i.wish_alias AS id, i.pair_alias, i.pair_revision FROM wish_instructions i
+                    JOIN reviews r ON i.wish_alias = r.wish_alias WHERE r.version_id = ? AND r.state IN ('pending','approved')`,
+                      )
+                      .all(current.versionId);
               for (const row of affected) {
                 closeScope(db, clock, {
-                  sender: role, audience: role === 'a' ? 'b' : 'a', pairAlias: String(row.pair_alias),
-                  pairRevision: Number(row.pair_revision), wishAlias: String(row.id), cause: 'superseded',
+                  sender: role,
+                  audience: role === 'a' ? 'b' : 'a',
+                  pairAlias: String(row.pair_alias),
+                  pairRevision: Number(row.pair_revision),
+                  wishAlias: String(row.id),
+                  cause: 'superseded',
                 });
               }
               db.prepare('DELETE FROM local_feature_index WHERE version_id = ?').run(current.versionId);
@@ -214,8 +257,9 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
             options.db
               .prepare(
                 `INSERT INTO idempotency_keys (actor, route, idem_key, body_hash, status_code, response_json, resource_ref, created_at, completed_at)
-                 VALUES (?, ?, ?, ?, 201, ?, ?, ?, ?)`
-              ).run(sess.ownerId, routeKey, idemKey, fingerprint, serialized, rec.versionId, nowIso);
+                 VALUES (?, ?, ?, ?, 201, ?, ?, ?, ?)`,
+              )
+              .run(sess.ownerId, routeKey, idemKey, fingerprint, serialized, rec.versionId, nowIso);
             return { replay: false, serialized, versionId: rec.versionId };
           });
         } catch (error) {
@@ -235,14 +279,21 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
 
 export function mountRecordingReadRoutes(api: Router, options: RecordingsRouteOptions): void {
   api.get('/recordings', options.requireSession, (_req: Request, res: Response) => {
-    const items = listOwnerRecordings(options.db, options.role).map(serializeRecording);
+    const items = listOwnerRecordings(options.db, options.role)
+      .filter((r) => !r.recordingId.startsWith('import-'))
+      .map(serializeRecording);
     res.status(200).json({ items });
   });
 
   const handleMedia = (req: Request, res: Response) => {
     const id = String(req.params.id ?? '').trim();
     const rec = getCurrentRecordingById(options.db, options.role, id);
-    if (!rec || (req.query.version !== undefined && req.query.version !== rec.versionId) || !rec.privatePath || !fs.existsSync(rec.privatePath)) {
+    if (
+      !rec ||
+      (req.query.version !== undefined && req.query.version !== rec.versionId) ||
+      !rec.privatePath ||
+      !fs.existsSync(rec.privatePath)
+    ) {
       sendDeniedHead(res, 404, {
         code: 'not_found',
         message: 'Recording not found.',

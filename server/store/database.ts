@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export type StoreRole = 'a' | 'b' | 'c' | 'sample';
 
 export interface RoleDatabaseHandle {
@@ -58,17 +58,23 @@ export function openRoleDatabase(options: OpenDatabaseOptions): RoleDatabaseHand
     transaction(() => {
       db.exec(schemaSql);
       const columns = db.prepare('PRAGMA table_info(event_receipts)').all();
-      if (columns.length && !columns.some(column => column.name === 'content_digest')) {
+      if (columns.length && !columns.some((column) => column.name === 'content_digest')) {
         db.exec('ALTER TABLE event_receipts ADD COLUMN content_digest TEXT');
       }
-      const existingRole = db.prepare("SELECT value FROM meta WHERE key = 'role'").get() as { value: string } | undefined;
+      const existingRole = db.prepare("SELECT value FROM meta WHERE key = 'role'").get() as
+        | { value: string }
+        | undefined;
       if (!existingRole) {
         db.prepare("INSERT INTO meta (key, value) VALUES ('role', ?)").run(options.role);
       } else if (existingRole.value !== options.role) {
-        throw new Error(`Store role mismatch: database belongs to "${existingRole.value}", expected "${options.role}".`);
+        throw new Error(
+          `Store role mismatch: database belongs to "${existingRole.value}", expected "${options.role}".`,
+        );
       }
 
-      const existingVer = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
+      const existingVer = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as
+        | { value: string }
+        | undefined;
       if (!existingVer) {
         db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
       } else if (Number(existingVer.value) > SCHEMA_VERSION) {

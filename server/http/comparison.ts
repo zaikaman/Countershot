@@ -1,3 +1,4 @@
+import { mountEnrollment } from '../agent/enroll.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
@@ -21,9 +22,20 @@ export function validRevision(value: unknown): value is number {
 
 export function validateScope(body: Record<string, unknown>) {
   const { pairAlias, wishAlias, pairRevision, wishRevision, attempt, lengthMs, instantMs, saved } = body;
-  if (!validAlias(pairAlias) || !validAlias(wishAlias) || !validRevision(pairRevision) || !validRevision(wishRevision) ||
-      !validRevision(attempt) || attempt > 3 || !validRevision(lengthMs) || typeof instantMs !== 'number' ||
-      !Number.isSafeInteger(instantMs) || instantMs < 0 || instantMs >= lengthMs || saved !== false) {
+  if (
+    !validAlias(pairAlias) ||
+    !validAlias(wishAlias) ||
+    !validRevision(pairRevision) ||
+    !validRevision(wishRevision) ||
+    !validRevision(attempt) ||
+    attempt > 3 ||
+    !validRevision(lengthMs) ||
+    typeof instantMs !== 'number' ||
+    !Number.isSafeInteger(instantMs) ||
+    instantMs < 0 ||
+    instantMs >= lengthMs ||
+    saved !== false
+  ) {
     throw new ApiError('bad_request', 'Invalid one-time search scope.', 'Refresh the selection and try again.');
   }
   return { pairAlias, wishAlias, pairRevision, wishRevision, attempt, lengthMs, instantMs, saved };
@@ -56,16 +68,30 @@ function validateLandmarks(raw: unknown, maxTimeExclusive?: number): StoredLandm
       throw new ApiError('bad_request', 'Landmark hash and tMs must be non-negative integers.', 'Re-extract features.');
     }
     if (maxTimeExclusive !== undefined && tMs >= maxTimeExclusive) {
-      throw new ApiError('bad_request', 'Landmark lies outside the authorized selection interval.', 'Clip query landmarks to [0, lengthMs).');
+      throw new ApiError(
+        'bad_request',
+        'Landmark lies outside the authorized selection interval.',
+        'Clip query landmarks to [0, lengthMs).',
+      );
     }
     out.push({ hash, tMs });
   }
   return out;
 }
 
-export function mountMatcherQueryRoutes(app: Express, auth: RequestHandler, db: DatabaseSync, clock: () => number): void {
+export function mountMatcherQueryRoutes(
+  app: Express,
+  auth: RequestHandler,
+  db: DatabaseSync,
+  clock: () => number,
+): void {
+  mountEnrollment(app, auth, db, clock, 'c');
   const purgeExpired = () => {
-    db.prepare('DELETE FROM matcher_queries WHERE expires_at <= ?').run(new Date(clock()).toISOString());
+    for (const row of db
+      .prepare('SELECT query_alias FROM matcher_queries WHERE expires_at <= ?')
+      .all(new Date(clock()).toISOString())) {
+      deleteQueryOnC(db, String(row.query_alias), clock());
+    }
   };
   purgeExpired();
   app.put('/queries/:alias', auth, (req: Request, res: Response) => {
@@ -113,8 +139,12 @@ export function mountMatcherQueryRoutes(app: Express, auth: RequestHandler, db: 
       throw new ApiError('gone', 'Query is closed.', 'Start a fresh search.');
     }
     const input = {
-      ...scope, queryAlias: alias, instantRelMs: instantMs, extractorVersion: EXTRACTOR_VERSION,
-      landmarks: validateLandmarks(body.landmarks, scope.lengthMs), expiresAt: expiry,
+      ...scope,
+      queryAlias: alias,
+      instantRelMs: instantMs,
+      extractorVersion: EXTRACTOR_VERSION,
+      landmarks: validateLandmarks(body.landmarks, scope.lengthMs),
+      expiresAt: expiry,
     };
     const previous = getQueryOnC(db, alias);
     if (previous && !isDeepStrictEqual(previous, input)) {
@@ -136,12 +166,21 @@ export function mountMatcherQueryRoutes(app: Express, auth: RequestHandler, db: 
   });
 }
 
-export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db: DatabaseSync, clock: () => number): void {
+export function mountMatcherCompareRoutes(
+  app: Express,
+  auth: RequestHandler,
+  db: DatabaseSync,
+  clock: () => number,
+): void {
   app.post('/compare', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const sender = res.locals.peerSender as string;
       if (sender !== 'b') {
-        throw new ApiError('forbidden', 'Only contributor B may submit comparisons.', 'Use the permitted peer direction.');
+        throw new ApiError(
+          'forbidden',
+          'Only contributor B may submit comparisons.',
+          'Use the permitted peer direction.',
+        );
       }
 
       const body = assertExactKeys(req.body, [
@@ -175,14 +214,27 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
         query.wishAlias !== body.wishAlias ||
         query.extractorVersion !== body.extractorVersion
       ) {
-        throw new ApiError('conflict', 'Comparison request does not match active query scope.', 'Refresh scope and retry.');
+        throw new ApiError(
+          'conflict',
+          'Comparison request does not match active query scope.',
+          'Refresh scope and retry.',
+        );
       }
 
+      const enrollment = db.prepare('SELECT stage FROM enrollment WHERE wish=?').get(query.wishAlias);
+      if (enrollment && (enrollment.stage !== 'active' || !query.saved))
+        throw new ApiError('conflict', 'Inactive query.', 'Confirm follow-up.');
       const { batchIndex, batchTotal } = body;
       if (typeof batchIndex !== 'number' || typeof batchTotal !== 'number') {
         throw new ApiError('bad_request', 'Invalid batch coordinates.', 'Send integer batch coordinates.');
       }
-      if (!Number.isSafeInteger(batchIndex) || !Number.isSafeInteger(batchTotal) || batchTotal <= 0 || batchIndex < 0 || batchIndex >= batchTotal) {
+      if (
+        !Number.isSafeInteger(batchIndex) ||
+        !Number.isSafeInteger(batchTotal) ||
+        batchTotal <= 0 ||
+        batchIndex < 0 ||
+        batchIndex >= batchTotal
+      ) {
         throw new ApiError('bad_request', 'Invalid batch coordinates.', 'Supply 0 <= batchIndex < batchTotal.');
       }
 
@@ -193,7 +245,7 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
       let count = 0;
       for (const entry of body.candidates) {
         const obj = assertExactKeys(entry, ['candidateAlias', 'landmarks']);
-        if (!validAlias(obj.candidateAlias) || candidates.some(c => c.candidateAlias === obj.candidateAlias)) {
+        if (!validAlias(obj.candidateAlias) || candidates.some((c) => c.candidateAlias === obj.candidateAlias)) {
           throw new ApiError('bad_request', 'Invalid candidateAlias.', 'Use opaque candidate aliases.');
         }
         const landmarks = validateLandmarks(obj.landmarks);
@@ -214,25 +266,38 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
         if (!validRevision(generation)) {
           throw new ApiError('bad_request', 'Invalid comparison revision.', 'Check the request.');
         }
-        const changed = db.prepare(
-          `SELECT 1 FROM rerank_pages WHERE query_alias = ? AND generation = ?
+        const changed = db
+          .prepare(
+            `SELECT 1 FROM rerank_pages WHERE query_alias = ? AND generation = ?
            AND (batch_total != ? OR (batch_index = ? AND digest != ?))`,
-        ).get(queryAlias, generation, batchTotal, batchIndex, digest);
+          )
+          .get(queryAlias, generation, batchTotal, batchIndex, digest);
         if (changed) {
           throw new ApiError('conflict', 'A comparison page changed.', 'Restart the comparison.');
         }
         db.prepare('INSERT OR IGNORE INTO rerank_pages VALUES (?, ?, ?, ?, ?)').run(
-          queryAlias, generation, batchIndex, batchTotal, digest,
+          queryAlias,
+          generation,
+          batchIndex,
+          batchTotal,
+          digest,
         );
       } else {
-        const previous = db.prepare(
-          'SELECT batch_total FROM matcher_pages WHERE query_alias = ? LIMIT 1',
-        ).get(queryAlias);
+        const previous = db
+          .prepare('SELECT batch_total FROM matcher_pages WHERE query_alias = ? LIMIT 1')
+          .get(queryAlias);
         if (previous && previous.batch_total !== batchTotal) {
           throw new ApiError('conflict', 'Batch count changed.', 'Restart the comparison.');
         }
-        db.prepare('INSERT OR IGNORE INTO matcher_pages VALUES (?, ?, ?, ?)').run(queryAlias, batchIndex, batchTotal, digest);
-        const page = db.prepare('SELECT digest FROM matcher_pages WHERE query_alias = ? AND batch_index = ?').get(queryAlias, batchIndex);
+        db.prepare('INSERT OR IGNORE INTO matcher_pages VALUES (?, ?, ?, ?)').run(
+          queryAlias,
+          batchIndex,
+          batchTotal,
+          digest,
+        );
+        const page = db
+          .prepare('SELECT digest FROM matcher_pages WHERE query_alias = ? AND batch_index = ?')
+          .get(queryAlias, batchIndex);
         if (page?.digest !== digest) {
           throw new ApiError('conflict', 'A comparison page changed.', 'Restart the comparison.');
         }
@@ -251,7 +316,7 @@ export function mountMatcherCompareRoutes(app: Express, auth: RequestHandler, db
         thresholds,
       });
 
-      if (!getQueryOnC(db, queryAlias) || Date.parse(query.expiresAt) <= clock()) {
+      if (getQueryOnC(db, queryAlias)?.wishRevision !== query.wishRevision || Date.parse(query.expiresAt) <= clock()) {
         throw new ApiError('gone', 'Query closed during comparison.', 'Check the current request.');
       }
       res.status(200).json(result);

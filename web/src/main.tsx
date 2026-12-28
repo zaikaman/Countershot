@@ -1,3 +1,4 @@
+import { Collection } from './Collection';
 import { SharedViews } from './SharedViews';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -50,7 +51,7 @@ function OwnerWorkspace() {
   const [pair, setPair] = useState<PairState>({ status: 'unpaired' });
   const [tracks, setTracks] = useState<Record<string, CaptionCue[]>>({});
   const handleCues = useCallback((version: string, cues: CaptionCue[]) => {
-    setTracks(prev => ({ ...prev, [version]: cues }));
+    setTracks((prev) => ({ ...prev, [version]: cues }));
   }, []);
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [selection, setSelection] = useState<{
@@ -213,7 +214,11 @@ function OwnerWorkspace() {
         ) : session ? (
           <>
             <h1 className="cs-sr-only">{session.role === 'a' ? 'Requester workspace' : 'Contributor workspace'}</h1>
-            {error ? <p className="cs-alert" role="alert">{error}</p> : null}
+            {error ? (
+              <p className="cs-alert" role="alert">
+                {error}
+              </p>
+            ) : null}
             {pair.status !== 'active' ? pairing : null}
             {session.role === 'a' && selectedRecording ? (
               <RequestMoment
@@ -231,23 +236,36 @@ function OwnerWorkspace() {
             ) : null}
 
             {session.role === 'a' ? (
-              <WishStatus key={pair.status} client={client} latestWish={latestWish} onAnnounce={announce}
-                recordings={recordings} tracks={tracks} original={original} onReturn={handleSelectRec} />
+              <WishStatus
+                key={pair.status}
+                client={client}
+                latestWish={latestWish}
+                onAnnounce={announce}
+                recordings={recordings}
+                tracks={tracks}
+                original={original}
+                onReturn={handleSelectRec}
+              />
             ) : (
               <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
             )}
 
-            {session.role === 'b' && pair.status === 'active' ? <SharedViews client={client} announce={announce} /> : null}
-            <Library
-              client={client}
-              role={session.role}
-              collectionAlias={pair.collectionAlias ?? (session.role === 'a' ? 'alex-local' : 'jo-local')}
-              selectedId={selectedRecording?.recordingId ?? null}
-              onSelect={handleSelectRec}
-              onCuesChange={handleCues}
-              onRecordingsChange={handleRecordingsChange}
-              onAnnounce={announce}
-            />
+            {session.role === 'b' && pair.status === 'active' ? (
+              <SharedViews client={client} announce={announce} />
+            ) : null}
+            {session.role === 'b' && pair.status === 'active' ? <Collection client={client} /> : null}
+            {session.role === 'b' && pair.boxSelected ? null : (
+              <Library
+                client={client}
+                role={session.role}
+                collectionAlias={pair.collectionAlias ?? (session.role === 'a' ? 'alex-local' : 'jo-local')}
+                selectedId={selectedRecording?.recordingId ?? null}
+                onSelect={handleSelectRec}
+                onCuesChange={handleCues}
+                onRecordingsChange={handleRecordingsChange}
+                onAnnounce={announce}
+              />
+            )}
 
             {pair.status === 'active' ? pairing : null}
           </>
@@ -256,9 +274,7 @@ function OwnerWorkspace() {
             <h1 id="signin-heading" className="cs-heading">
               Sign in
             </h1>
-            <p className="cs-copy">
-              Use your local Countershot owner account. Sessions stay isolated to this origin.
-            </p>
+            <p className="cs-copy">Use your local Countershot owner account. Sessions stay isolated to this origin.</p>
             {error ? (
               <p className="cs-alert" role="alert">
                 {error}

@@ -71,6 +71,10 @@ export interface RoleConfig {
   boxInputAlias: string | null;
   boxOutputAlias: string | null;
   pineconeApiVersion: string;
+  aiConnector?: string | undefined;
+  boxAccount?: string | undefined;
+  boxFolder?: string | undefined;
+  boxGateway?: string | undefined;
   aiMode: AiMode;
   aiModel: string | undefined;
   aiBaseUrl: string | undefined;
@@ -99,6 +103,10 @@ const SAMPLE_FORBIDDEN_KEYS = [
   'COUNTERSHOT_PEER_C_QUERY_URL',
   'COUNTERSHOT_PEER_A_STATUS_URL',
   'COUNTERSHOT_PEER_C_COMPARE_URL',
+  'COUNTERSHOT_BOX_ACCOUNT',
+  'COUNTERSHOT_BOX_FOLDER',
+  'COUNTERSHOT_BOX_GATEWAY',
+  'COUNTERSHOT_AI_CONNECTOR',
   'COUNTERSHOT_BOX_INPUT_ALIAS',
   'COUNTERSHOT_BOX_OUTPUT_ALIAS',
 ];
@@ -165,55 +173,214 @@ function parsePort(raw: string | undefined, label: string): number | null {
   return num;
 }
 
-function parseBoundedInt(
-  raw: string | undefined,
-  fallback: number,
-  min: number,
-  max: number,
-  label: string,
-): number {
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number, label: string): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const num = Number(raw);
   if (!Number.isSafeInteger(num) || num < min || num > max) {
-    throw new ConfigError(
-      'invalid_budget',
-      `${label} must be an integer between ${min} and ${max}.`,
-    );
+    throw new ConfigError('invalid_budget', `${label} must be an integer between ${min} and ${max}.`);
   }
   return num;
 }
 
 function parseLimits(env: NodeJS.ProcessEnv): MediaLimits & ResourceDefaults {
   return {
-    probeTimeoutMs: parseBoundedInt(env.COUNTERSHOT_LIMIT_PROBE_TIMEOUT_MS, DEFAULT_MEDIA_LIMITS.probeTimeoutMs, 100, 120_000, 'COUNTERSHOT_LIMIT_PROBE_TIMEOUT_MS'),
-    mediaTimeoutMs: parseBoundedInt(env.COUNTERSHOT_LIMIT_MEDIA_TIMEOUT_MS, DEFAULT_MEDIA_LIMITS.mediaTimeoutMs, 100, 600_000, 'COUNTERSHOT_LIMIT_MEDIA_TIMEOUT_MS'),
-    maxMediaProcesses: parseBoundedInt(env.COUNTERSHOT_LIMIT_MAX_MEDIA_PROCESSES, DEFAULT_MEDIA_LIMITS.maxMediaProcesses, 1, 8, 'COUNTERSHOT_LIMIT_MAX_MEDIA_PROCESSES'),
-    maxAnalysisWorkers: parseBoundedInt(env.COUNTERSHOT_LIMIT_MAX_ANALYSIS_WORKERS, DEFAULT_MEDIA_LIMITS.maxAnalysisWorkers, 1, 8, 'COUNTERSHOT_LIMIT_MAX_ANALYSIS_WORKERS'),
-    workerHeapMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_WORKER_HEAP_MIB, DEFAULT_MEDIA_LIMITS.workerHeapMiB, 32, 4_096, 'COUNTERSHOT_LIMIT_WORKER_HEAP_MIB'),
-    mediaMemoryMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_MEDIA_MEMORY_MIB, DEFAULT_MEDIA_LIMITS.mediaMemoryMiB, 32, 4_096, 'COUNTERSHOT_LIMIT_MEDIA_MEMORY_MIB'),
-    pcmBlockSamples: parseBoundedInt(env.COUNTERSHOT_LIMIT_PCM_BLOCK_SAMPLES, DEFAULT_MEDIA_LIMITS.pcmBlockSamples, 1_600, 1_600_000, 'COUNTERSHOT_LIMIT_PCM_BLOCK_SAMPLES'),
-    pcmRollingSamples: parseBoundedInt(env.COUNTERSHOT_LIMIT_PCM_ROLLING_SAMPLES, DEFAULT_MEDIA_LIMITS.pcmRollingSamples, 16_000, 9_600_000, 'COUNTERSHOT_LIMIT_PCM_ROLLING_SAMPLES'),
-    stderrMaxBytes: parseBoundedInt(env.COUNTERSHOT_LIMIT_STDERR_BYTES, DEFAULT_MEDIA_LIMITS.stderrMaxBytes, 256, 1_048_576, 'COUNTERSHOT_LIMIT_STDERR_BYTES'),
-    inputMaxBytes: parseBoundedInt(env.COUNTERSHOT_LIMIT_INPUT_MAX_BYTES, DEFAULT_MEDIA_LIMITS.inputMaxBytes, 1_024, INPUT_MAX_BYTES, 'COUNTERSHOT_LIMIT_INPUT_MAX_BYTES'),
-    renderMaxBytes: parseBoundedInt(env.COUNTERSHOT_LIMIT_RENDER_MAX_BYTES, DEFAULT_MEDIA_LIMITS.renderMaxBytes, 1_024, RENDER_MAX_BYTES, 'COUNTERSHOT_LIMIT_RENDER_MAX_BYTES'),
+    probeTimeoutMs: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_PROBE_TIMEOUT_MS,
+      DEFAULT_MEDIA_LIMITS.probeTimeoutMs,
+      100,
+      120_000,
+      'COUNTERSHOT_LIMIT_PROBE_TIMEOUT_MS',
+    ),
+    mediaTimeoutMs: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_MEDIA_TIMEOUT_MS,
+      DEFAULT_MEDIA_LIMITS.mediaTimeoutMs,
+      100,
+      600_000,
+      'COUNTERSHOT_LIMIT_MEDIA_TIMEOUT_MS',
+    ),
+    maxMediaProcesses: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_MAX_MEDIA_PROCESSES,
+      DEFAULT_MEDIA_LIMITS.maxMediaProcesses,
+      1,
+      8,
+      'COUNTERSHOT_LIMIT_MAX_MEDIA_PROCESSES',
+    ),
+    maxAnalysisWorkers: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_MAX_ANALYSIS_WORKERS,
+      DEFAULT_MEDIA_LIMITS.maxAnalysisWorkers,
+      1,
+      8,
+      'COUNTERSHOT_LIMIT_MAX_ANALYSIS_WORKERS',
+    ),
+    workerHeapMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_WORKER_HEAP_MIB,
+      DEFAULT_MEDIA_LIMITS.workerHeapMiB,
+      32,
+      4_096,
+      'COUNTERSHOT_LIMIT_WORKER_HEAP_MIB',
+    ),
+    mediaMemoryMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_MEDIA_MEMORY_MIB,
+      DEFAULT_MEDIA_LIMITS.mediaMemoryMiB,
+      32,
+      4_096,
+      'COUNTERSHOT_LIMIT_MEDIA_MEMORY_MIB',
+    ),
+    pcmBlockSamples: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_PCM_BLOCK_SAMPLES,
+      DEFAULT_MEDIA_LIMITS.pcmBlockSamples,
+      1_600,
+      1_600_000,
+      'COUNTERSHOT_LIMIT_PCM_BLOCK_SAMPLES',
+    ),
+    pcmRollingSamples: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_PCM_ROLLING_SAMPLES,
+      DEFAULT_MEDIA_LIMITS.pcmRollingSamples,
+      16_000,
+      9_600_000,
+      'COUNTERSHOT_LIMIT_PCM_ROLLING_SAMPLES',
+    ),
+    stderrMaxBytes: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_STDERR_BYTES,
+      DEFAULT_MEDIA_LIMITS.stderrMaxBytes,
+      256,
+      1_048_576,
+      'COUNTERSHOT_LIMIT_STDERR_BYTES',
+    ),
+    inputMaxBytes: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_INPUT_MAX_BYTES,
+      DEFAULT_MEDIA_LIMITS.inputMaxBytes,
+      1_024,
+      INPUT_MAX_BYTES,
+      'COUNTERSHOT_LIMIT_INPUT_MAX_BYTES',
+    ),
+    renderMaxBytes: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_RENDER_MAX_BYTES,
+      DEFAULT_MEDIA_LIMITS.renderMaxBytes,
+      1_024,
+      RENDER_MAX_BYTES,
+      'COUNTERSHOT_LIMIT_RENDER_MAX_BYTES',
+    ),
     sampleRateHz: DEFAULT_MEDIA_LIMITS.sampleRateHz,
-    comparisonMaxLandmarks: parseBoundedInt(env.COUNTERSHOT_LIMIT_COMPARISON_MAX_LANDMARKS, DEFAULT_RESOURCE_LIMITS.comparisonMaxLandmarks, 64, 16_384, 'COUNTERSHOT_LIMIT_COMPARISON_MAX_LANDMARKS'),
-    comparisonMaxBytes: parseBoundedInt(env.COUNTERSHOT_LIMIT_COMPARISON_MAX_BYTES, DEFAULT_RESOURCE_LIMITS.comparisonMaxBytes, 4_096, 4_194_304, 'COUNTERSHOT_LIMIT_COMPARISON_MAX_BYTES'),
-    scanMaxItemsPerRun: parseBoundedInt(env.COUNTERSHOT_LIMIT_SCAN_MAX_ITEMS_PER_RUN, DEFAULT_RESOURCE_LIMITS.scanMaxItemsPerRun, 1, 1_000, 'COUNTERSHOT_LIMIT_SCAN_MAX_ITEMS_PER_RUN'),
-    windowMs: parseBoundedInt(env.COUNTERSHOT_LIMIT_WINDOW_MS, DEFAULT_RESOURCE_LIMITS.windowMs, 1_000, 30_000, 'COUNTERSHOT_LIMIT_WINDOW_MS'),
-    windowStrideMs: parseBoundedInt(env.COUNTERSHOT_LIMIT_WINDOW_STRIDE_MS, DEFAULT_RESOURCE_LIMITS.windowStrideMs, 500, 30_000, 'COUNTERSHOT_LIMIT_WINDOW_STRIDE_MS'),
-    retrievalInitialK: parseBoundedInt(env.COUNTERSHOT_LIMIT_RETRIEVAL_INITIAL_K, DEFAULT_RESOURCE_LIMITS.retrievalInitialK, 1, 100, 'COUNTERSHOT_LIMIT_RETRIEVAL_INITIAL_K'),
-    retrievalExpandedK: parseBoundedInt(env.COUNTERSHOT_LIMIT_RETRIEVAL_EXPANDED_K, DEFAULT_RESOURCE_LIMITS.retrievalExpandedK, 1, 200, 'COUNTERSHOT_LIMIT_RETRIEVAL_EXPANDED_K'),
-    saveMaxMultipartBytes: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAVE_MAX_MULTIPART_BYTES, DEFAULT_RESOURCE_LIMITS.saveMaxMultipartBytes, 1_024, SAVE_MAX_MULTIPART_BYTES, 'COUNTERSHOT_LIMIT_SAVE_MAX_MULTIPART_BYTES'),
-    saveWindowMs: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAVE_WINDOW_MS, DEFAULT_RESOURCE_LIMITS.saveWindowMs, 60_000, 3_600_000, 'COUNTERSHOT_LIMIT_SAVE_WINDOW_MS'),
-    ownerStorageMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_OWNER_STORAGE_MIB, DEFAULT_RESOURCE_LIMITS.ownerStorageMiB, 32, 32_768, 'COUNTERSHOT_LIMIT_OWNER_STORAGE_MIB'),
-    matcherStorageMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_MATCHER_STORAGE_MIB, DEFAULT_RESOURCE_LIMITS.matcherStorageMiB, 16, 8_192, 'COUNTERSHOT_LIMIT_MATCHER_STORAGE_MIB'),
-    sampleMaxActiveRenders: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_MAX_ACTIVE_RENDERS, DEFAULT_RESOURCE_LIMITS.sampleMaxActiveRenders, 1, 4, 'COUNTERSHOT_LIMIT_SAMPLE_MAX_ACTIVE_RENDERS'),
-    sampleMaxPendingRendersPerVisitor: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_MAX_PENDING_RENDERS_PER_VISITOR, DEFAULT_RESOURCE_LIMITS.sampleMaxPendingRendersPerVisitor, 1, 4, 'COUNTERSHOT_LIMIT_SAMPLE_MAX_PENDING_RENDERS_PER_VISITOR'),
-    sampleVisitorStorageMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_VISITOR_STORAGE_MIB, DEFAULT_RESOURCE_LIMITS.sampleVisitorStorageMiB, 8, 1_024, 'COUNTERSHOT_LIMIT_SAMPLE_VISITOR_STORAGE_MIB'),
-    sampleTotalStorageMiB: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_TOTAL_STORAGE_MIB, DEFAULT_RESOURCE_LIMITS.sampleTotalStorageMiB, 32, 4_096, 'COUNTERSHOT_LIMIT_SAMPLE_TOTAL_STORAGE_MIB'),
-    sampleMaxSessions: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_MAX_SESSIONS, DEFAULT_RESOURCE_LIMITS.sampleMaxSessions, 1, 100, 'COUNTERSHOT_LIMIT_SAMPLE_MAX_SESSIONS'),
-    sampleMaxWritesPerMin: parseBoundedInt(env.COUNTERSHOT_LIMIT_SAMPLE_MAX_WRITES_PER_MIN, DEFAULT_RESOURCE_LIMITS.sampleMaxWritesPerMin, 1, 300, 'COUNTERSHOT_LIMIT_SAMPLE_MAX_WRITES_PER_MIN'),
+    comparisonMaxLandmarks: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_COMPARISON_MAX_LANDMARKS,
+      DEFAULT_RESOURCE_LIMITS.comparisonMaxLandmarks,
+      64,
+      16_384,
+      'COUNTERSHOT_LIMIT_COMPARISON_MAX_LANDMARKS',
+    ),
+    comparisonMaxBytes: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_COMPARISON_MAX_BYTES,
+      DEFAULT_RESOURCE_LIMITS.comparisonMaxBytes,
+      4_096,
+      4_194_304,
+      'COUNTERSHOT_LIMIT_COMPARISON_MAX_BYTES',
+    ),
+    scanMaxItemsPerRun: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SCAN_MAX_ITEMS_PER_RUN,
+      DEFAULT_RESOURCE_LIMITS.scanMaxItemsPerRun,
+      1,
+      1_000,
+      'COUNTERSHOT_LIMIT_SCAN_MAX_ITEMS_PER_RUN',
+    ),
+    windowMs: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_WINDOW_MS,
+      DEFAULT_RESOURCE_LIMITS.windowMs,
+      1_000,
+      30_000,
+      'COUNTERSHOT_LIMIT_WINDOW_MS',
+    ),
+    windowStrideMs: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_WINDOW_STRIDE_MS,
+      DEFAULT_RESOURCE_LIMITS.windowStrideMs,
+      500,
+      30_000,
+      'COUNTERSHOT_LIMIT_WINDOW_STRIDE_MS',
+    ),
+    retrievalInitialK: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_RETRIEVAL_INITIAL_K,
+      DEFAULT_RESOURCE_LIMITS.retrievalInitialK,
+      1,
+      100,
+      'COUNTERSHOT_LIMIT_RETRIEVAL_INITIAL_K',
+    ),
+    retrievalExpandedK: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_RETRIEVAL_EXPANDED_K,
+      DEFAULT_RESOURCE_LIMITS.retrievalExpandedK,
+      1,
+      200,
+      'COUNTERSHOT_LIMIT_RETRIEVAL_EXPANDED_K',
+    ),
+    saveMaxMultipartBytes: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAVE_MAX_MULTIPART_BYTES,
+      DEFAULT_RESOURCE_LIMITS.saveMaxMultipartBytes,
+      1_024,
+      SAVE_MAX_MULTIPART_BYTES,
+      'COUNTERSHOT_LIMIT_SAVE_MAX_MULTIPART_BYTES',
+    ),
+    saveWindowMs: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAVE_WINDOW_MS,
+      DEFAULT_RESOURCE_LIMITS.saveWindowMs,
+      60_000,
+      3_600_000,
+      'COUNTERSHOT_LIMIT_SAVE_WINDOW_MS',
+    ),
+    ownerStorageMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_OWNER_STORAGE_MIB,
+      DEFAULT_RESOURCE_LIMITS.ownerStorageMiB,
+      32,
+      32_768,
+      'COUNTERSHOT_LIMIT_OWNER_STORAGE_MIB',
+    ),
+    matcherStorageMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_MATCHER_STORAGE_MIB,
+      DEFAULT_RESOURCE_LIMITS.matcherStorageMiB,
+      16,
+      8_192,
+      'COUNTERSHOT_LIMIT_MATCHER_STORAGE_MIB',
+    ),
+    sampleMaxActiveRenders: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_MAX_ACTIVE_RENDERS,
+      DEFAULT_RESOURCE_LIMITS.sampleMaxActiveRenders,
+      1,
+      4,
+      'COUNTERSHOT_LIMIT_SAMPLE_MAX_ACTIVE_RENDERS',
+    ),
+    sampleMaxPendingRendersPerVisitor: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_MAX_PENDING_RENDERS_PER_VISITOR,
+      DEFAULT_RESOURCE_LIMITS.sampleMaxPendingRendersPerVisitor,
+      1,
+      4,
+      'COUNTERSHOT_LIMIT_SAMPLE_MAX_PENDING_RENDERS_PER_VISITOR',
+    ),
+    sampleVisitorStorageMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_VISITOR_STORAGE_MIB,
+      DEFAULT_RESOURCE_LIMITS.sampleVisitorStorageMiB,
+      8,
+      1_024,
+      'COUNTERSHOT_LIMIT_SAMPLE_VISITOR_STORAGE_MIB',
+    ),
+    sampleTotalStorageMiB: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_TOTAL_STORAGE_MIB,
+      DEFAULT_RESOURCE_LIMITS.sampleTotalStorageMiB,
+      32,
+      4_096,
+      'COUNTERSHOT_LIMIT_SAMPLE_TOTAL_STORAGE_MIB',
+    ),
+    sampleMaxSessions: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_MAX_SESSIONS,
+      DEFAULT_RESOURCE_LIMITS.sampleMaxSessions,
+      1,
+      100,
+      'COUNTERSHOT_LIMIT_SAMPLE_MAX_SESSIONS',
+    ),
+    sampleMaxWritesPerMin: parseBoundedInt(
+      env.COUNTERSHOT_LIMIT_SAMPLE_MAX_WRITES_PER_MIN,
+      DEFAULT_RESOURCE_LIMITS.sampleMaxWritesPerMin,
+      1,
+      300,
+      'COUNTERSHOT_LIMIT_SAMPLE_MAX_WRITES_PER_MIN',
+    ),
   };
 }
 
@@ -282,12 +449,22 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
   }
 
   // Enforce per-process variable restrictions.
-  if (role !== 'a' && (env.AI_API_KEY?.trim() || env.AI_BASE_URL?.trim() || env.AI_MODEL?.trim())) {
+  if (
+    role !== 'a' &&
+    (env.COUNTERSHOT_AI_CONNECTOR?.trim() ||
+      (env.COUNTERSHOT_AI_MODE && env.COUNTERSHOT_AI_MODE !== 'policy') ||
+      env.AI_API_KEY?.trim() ||
+      env.AI_BASE_URL?.trim() ||
+      env.AI_MODEL?.trim())
+  ) {
     throw new ConfigError('forbidden_role_var', `AI settings are permitted only on role "a", not "${role}".`);
   }
   if (
     role !== 'b' &&
     ((env.COUNTERSHOT_CONNECTOR_MODE && env.COUNTERSHOT_CONNECTOR_MODE !== 'disabled') ||
+      env.COUNTERSHOT_BOX_ACCOUNT ||
+      env.COUNTERSHOT_BOX_FOLDER ||
+      env.COUNTERSHOT_BOX_GATEWAY ||
       env.COUNTERSHOT_BOX_INPUT_ALIAS?.trim() ||
       env.COUNTERSHOT_BOX_OUTPUT_ALIAS?.trim())
   ) {
@@ -317,7 +494,10 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
   for (const port of allPorts) {
     if (port === null) continue;
     if (usedPorts.has(port)) {
-      throw new ConfigError('conflicting_ports', `Conflicting listener port ${port}. Each listener needs a unique port.`);
+      throw new ConfigError(
+        'conflicting_ports',
+        `Conflicting listener port ${port}. Each listener needs a unique port.`,
+      );
     }
     usedPorts.add(port);
   }
@@ -333,18 +513,12 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     throw new ConfigError('invalid_ai_config', `Invalid COUNTERSHOT_AI_MODE "${aiRaw}".`);
   }
   const aiMode: AiMode = aiRaw;
-  if (aiMode === 'direct') {
-    if (!env.AI_MODEL?.trim() || !env.AI_API_KEY?.trim() || !env.AI_BASE_URL?.trim()) {
-      throw new ConfigError('invalid_ai_config', 'Direct AI mode requires AI_MODEL, AI_API_KEY and AI_BASE_URL.');
-    }
-    if (!env.AI_BASE_URL.startsWith('https://')) {
-      throw new ConfigError('invalid_ai_config', 'AI_BASE_URL must use HTTPS.');
-    }
+  if (
+    (aiMode === 'gateway' && (env.AI_API_KEY?.trim() || env.AI_BASE_URL?.trim())) ||
+    (aiMode === 'direct' && env.COUNTERSHOT_AI_CONNECTOR?.trim())
+  ) {
+    throw new ConfigError('invalid_ai_config', 'Do not mix gateway and direct settings.');
   }
-  if (aiMode === 'gateway' && env.AI_API_KEY?.trim()) {
-    throw new ConfigError('invalid_ai_config', 'Gateway AI mode must not carry AI_API_KEY.');
-  }
-
   const limits = parseLimits(env);
   const minFreeBytes = options?.minFreeBytes ?? 16 * 1024 * 1024;
   const freeBytes = (options?.checkDiskSpace ?? defaultFreeBytes)(roleRoot);
@@ -382,6 +556,10 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     boxOutputAlias: env.COUNTERSHOT_BOX_OUTPUT_ALIAS?.trim() || null,
     pineconeApiVersion: env.COUNTERSHOT_PINECONE_API_VERSION?.trim() || '2026-10',
     aiMode,
+    aiConnector: env.COUNTERSHOT_AI_CONNECTOR?.trim() || undefined,
+    boxAccount: env.COUNTERSHOT_BOX_ACCOUNT?.trim() || undefined,
+    boxFolder: env.COUNTERSHOT_BOX_FOLDER?.trim() || undefined,
+    boxGateway: env.COUNTERSHOT_BOX_GATEWAY?.trim() || undefined,
     aiModel: env.AI_MODEL?.trim() || undefined,
     aiBaseUrl: env.AI_BASE_URL?.trim() || undefined,
     aiApiKey: env.AI_API_KEY?.trim() || undefined,
@@ -410,7 +588,7 @@ export function formatRedactedConfig(config: RoleConfig): Record<string, unknown
     pineconeApiVersion: config.pineconeApiVersion,
     aiMode: config.aiMode,
     aiModel: config.aiModel ?? null,
-    aiBaseUrl: config.aiBaseUrl ?? null,
+    aiBaseUrl: config.aiBaseUrl ? '[CONFIGURED]' : null,
     aiApiKey: config.aiApiKey ? '[REDACTED]' : null,
     limits: config.limits,
   };

@@ -1,3 +1,5 @@
+import { verifyBox, type BoxSource } from '../integrations/box.js';
+import type { ModelSetup } from '../agent/model.js';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
@@ -25,12 +27,14 @@ export interface ConsentRouteOptions {
   clock: () => number;
   requireSession: RequestHandler;
   requireCsrf: RequestHandler;
+  box?: BoxSource | undefined;
+  model?: ModelSetup | undefined;
   peer?: ConsentPeerNotifier | undefined;
   inputFolderAlias?: string | undefined;
   outputFolderAlias?: string | undefined;
 }
 
-function serializePair(pair: PairRecord | null, role: 'a' | 'b') {
+function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSync) {
   if (!pair) {
     return { status: 'unpaired' as const };
   }
@@ -40,6 +44,9 @@ function serializePair(pair: PairRecord | null, role: 'a' | 'b') {
     status: pair.status,
     purpose: pair.purpose,
     disclosureVersion: pair.disclosureVersion,
+    ...(role === 'b'
+      ? { boxSelected: !!db.prepare('SELECT 1 FROM box_bindings WHERE pair=?').get(pair.pairAlias) }
+      : {}),
     collectionAlias: role === 'a' ? pair.aCollectionAlias : pair.bCollectionAlias,
     selfConsentedAt: role === 'a' ? pair.aConsentedAt : pair.bConsentedAt,
     partnerConsentedAt: role === 'a' ? pair.bConsentedAt : pair.aConsentedAt,
@@ -67,12 +74,15 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     if (options.role === 'b') {
       res.status(200).json({
         ...base,
+        boxAvailable: !!options.box,
         inputFolderAlias: options.inputFolderAlias ?? 'countershot-input',
         outputFolderAlias: options.outputFolderAlias ?? 'countershot-output-private',
       });
       return;
     }
-    res.status(200).json(base);
+    res
+      .status(200)
+      .json({ ...base, modelMode: options.model?.mode ?? 'policy', modelProvider: options.model?.provider });
   });
 
   api.get('/pairs/current', options.requireSession, async (_req: Request, res: Response) => {
@@ -81,7 +91,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     if (pair) {
       res.setHeader('ETag', `"${pair.scopeRevision}"`);
     }
-    res.status(200).json(serializePair(pair, options.role));
+    res.status(200).json(serializePair(pair, options.role, options.db));
   });
 
   api.post(
@@ -89,12 +99,13 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     options.requireSession,
     options.requireCsrf,
     requireIdempotency({
-      db: options.db, actorOf: req => req.countershotSession?.ownerId ?? '',
+      db: options.db,
+      actorOf: (req) => req.countershotSession?.ownerId ?? '',
       replay: (body, res) => {
         const pair = getPairByAlias(options.db, String(body.pairAlias));
         if (!pair) throw new ApiError('not_found', 'Pairing not found.', 'Refresh pairing details.');
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.json(serializePair(pair, options.role));
+        res.json(serializePair(pair, options.role, options.db));
       },
     }),
     async (req: Request, res: Response, next: NextFunction) => {
@@ -127,9 +138,31 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
           );
         }
 
-        const nowMs = options.clock();
         const invitation = body.invitation.trim();
         const collectionAlias = body.collectionAlias.trim();
+        const source =
+          options.role === 'b' && collectionAlias === (options.inputFolderAlias ?? 'countershot-input')
+            ? options.box
+            : undefined;
+        if (
+          options.role === 'b' &&
+          (collectionAlias === options.outputFolderAlias ||
+            collectionAlias === 'countershot-output-private' ||
+            (!source && collectionAlias === (options.inputFolderAlias ?? 'countershot-input')))
+        )
+          throw new ApiError('conflict', 'Folder unavailable.', 'Choose the configured input or your local library.');
+        if (source) {
+          try {
+            await verifyBox(source);
+          } catch {
+            throw new ApiError(
+              'service_unavailable',
+              'Box access could not be confirmed.',
+              'Ask the operator to reconnect the selected account.',
+            );
+          }
+        }
+        const nowMs = options.clock();
         const pair = atomic(options.db, () => {
           const check = verifyAndConsumeInvitation(options.db, nowMs, invitation, options.role);
           if (!check.ok) {
@@ -150,33 +183,32 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
             expiresAtIso: check.expiresAt,
           });
 
-          commitWithOutboxEvent(
-            options.db,
-            options.clock,
-            () => {},
-            {
-              eventId: `evt-pair-${crypto.randomUUID()}`,
-              operationId: `op-pair-${crypto.randomUUID()}`,
-              sender: options.role,
-              audience: options.role === 'a' ? 'b' : 'a',
-              pairAlias: pair.pairAlias,
-              pairRevision: pair.scopeRevision,
-              resourceRevision: pair.scopeRevision,
-              kind: 'pair.accepted',
-              expiry: pair.expiresAt,
-              payload: {
-                disclosureVersion: DISCLOSURE_VERSION,
-                expiresAt: pair.expiresAt,
-              },
+          if (source)
+            options.db
+              .prepare('INSERT INTO box_bindings VALUES(?,?,?,?)')
+              .run(pair.pairAlias, source.account, source.folder, source.base);
+          commitWithOutboxEvent(options.db, options.clock, () => {}, {
+            eventId: `evt-pair-${crypto.randomUUID()}`,
+            operationId: `op-pair-${crypto.randomUUID()}`,
+            sender: options.role,
+            audience: options.role === 'a' ? 'b' : 'a',
+            pairAlias: pair.pairAlias,
+            pairRevision: pair.scopeRevision,
+            resourceRevision: pair.scopeRevision,
+            kind: 'pair.accepted',
+            expiry: pair.expiresAt,
+            payload: {
+              disclosureVersion: DISCLOSURE_VERSION,
+              expiresAt: pair.expiresAt,
             },
-          );
+          });
 
           return pair;
         });
         await reconcileScope(options.db, options.clock, options.peer);
 
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.status(201).json(serializePair(pair, options.role));
+        res.status(201).json(serializePair(pair, options.role, options.db));
       } catch (err) {
         next(err);
       }

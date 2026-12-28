@@ -1,3 +1,5 @@
+import { recoverFollowUp, stageWish, queueManual } from '../agent/enroll.js';
+import type { ModelSetup } from '../agent/model.js';
 import { atomic } from '../store/database.js';
 import { acceptPlay, approvedView, currentPlay, nextStart, sessionReference } from '../store/grants.js';
 import { getPairByAlias, getRecordingVersion, recordingIsIntact } from '../store/pairs.js';
@@ -20,6 +22,7 @@ export interface WishRouteOptions {
   requireSession: RequestHandler;
   requireCsrf: RequestHandler;
   peer: WishPeerClient;
+  model?: ModelSetup | undefined;
   consentPeer?: ScopePeer | undefined;
 }
 
@@ -29,6 +32,11 @@ export interface WishRouteOptions {
  */
 function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
   const release = w.state === 'ready' ? approvedView(db, w.wishId, now) : null;
+  const stage = db.prepare('SELECT stage FROM enrollment WHERE wish=?').get(w.wishId)?.stage;
+  const history = db
+    .prepare('SELECT trigger,outcome,at FROM check_history WHERE wish=? ORDER BY rowid DESC LIMIT 30')
+    .all(w.wishId);
+  const paused = w.keepLooking && w.state === 'incomplete' && history[0]?.outcome === 'paused';
   const unavailable = w.state === 'ready' && !release;
   return {
     wishId: w.wishId,
@@ -39,7 +47,12 @@ function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
     endMs: w.endMs,
     confirmedQuestion: w.confirmedQuestion,
     keepLooking: w.keepLooking,
-    state: unavailable ? 'closed' : w.state,
+    state:
+      unavailable || w.state === 'closed' ? 'closed' : stage === 'pending' ? 'enrolling' : paused ? 'paused' : w.state,
+    nextCheckAt: w.keepLooking && ['waiting', 'incomplete'].includes(w.state) && !paused ? w.nextCheckAt : null,
+    canSave: w.state === 'miss' && stage !== 'rolling_back',
+    billingUnknown: !!db.prepare("SELECT 1 FROM model_decisions WHERE wish=? AND outcome='unknown'").get(w.wishId),
+    history,
     ...(release ? { release } : {}),
     statusMessage: unavailable ? "This view isn't available." : w.statusMessage,
     safeAction: w.safeAction,
@@ -55,6 +68,36 @@ function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
 
 export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void {
   mountPlayback(api, options);
+  const { db, clock } = options;
+  function send(id: string, res: Response) {
+    const wish = getWishOnA(db, id);
+    if (!wish) throw new ApiError('not_found', 'Request not found.', 'Refresh your requests.');
+    res
+      .set('ETag', '"' + wish.scopeRevision + ':' + wish.progressRevision + '"')
+      .json(serializeWishForA(db, wish, clock()));
+  }
+  for (const action of ['save', 'check']) {
+    api.post(
+      '/wishes/:id/' + action,
+      options.requireSession,
+      options.requireCsrf,
+      requireIdempotency({
+        db,
+        actorOf: (req) => req.countershotSession!.ownerId,
+        replay: (body, res) => send(String(body.wishId), res),
+      }),
+      async (req, res) => {
+        const body = assertExactKeys(req.body, action === 'save' ? ['deadlineAt'] : []);
+        const wish = getWishOnA(db, String(req.params.id));
+        if (!wish) throw new ApiError('not_found', 'Request not found.', 'Refresh your requests.');
+        requireIfMatch(req, wish.scopeRevision + ':' + wish.progressRevision);
+        if (action === 'save') stageWish(db, clock, wish, body.deadlineAt);
+        else queueManual(db, clock, wish);
+        await recoverFollowUp(db, clock, options.peer, wish.wishId);
+        send(wish.wishId, res);
+      },
+    );
+  }
   api.get('/wishes', options.requireSession, (_req: Request, res: Response) => {
     const items = listWishesOnA(options.db).map((w) => serializeWishForA(options.db, w, options.clock()));
     res.status(200).json({ items });
@@ -93,6 +136,7 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
           'selectedMs',
           'endMs',
           'confirmedQuestion',
+          'modelConsent',
         ]);
         if (!isNonEmptyString(body.pairAlias, 128) || !isNonEmptyString(body.versionId, 128)) {
           throw new ApiError(
@@ -119,6 +163,11 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
           throw new ApiError('bad_request', 'Invalid question.', 'Enter up to 240 characters.');
         }
 
+        if (
+          body.modelConsent !== undefined &&
+          (!options.model?.provider || body.modelConsent !== options.model.provider)
+        )
+          throw new ApiError('conflict', 'Planning provider changed.', 'Review the provider or use local planning.');
         let wish: WishRecord;
         try {
           wish = await startWishSearchOnA(options.db, options.clock, options.peer, {
@@ -128,6 +177,7 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
             selectedMs,
             endMs,
             confirmedQuestion: question,
+            model: body.modelConsent ? options.model : undefined,
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

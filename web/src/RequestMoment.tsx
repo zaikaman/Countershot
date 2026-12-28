@@ -1,4 +1,4 @@
-import { useMemo, type RefObject, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, type RefObject, useState, type FormEvent } from 'react';
 import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
@@ -38,13 +38,28 @@ export function RequestMoment({
   onWishCreated,
   onAnnounce,
 }: RequestMomentProps) {
-
   const initialMs = initialPosition?.timeMs ?? Math.floor(recording.durationMs / 2);
   const initialStart = Math.max(0, Math.min(initialMs - 4000, recording.durationMs - 8000));
   const [currentMs, setCurrentMs] = useState(initialMs);
   const [start, setStart] = useState(String(initialStart / 1000));
   const [end, setEnd] = useState(String(Math.min(recording.durationMs, initialStart + 8000) / 1000));
   const [moment, setMoment] = useState(String(initialMs / 1000));
+  const [planning, setPlanning] = useState<{ modelMode: string; modelProvider?: string } | null>(null);
+  const [optIn, setOptIn] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void client
+      .request<{ modelMode: string; modelProvider?: string }>('/api/consent')
+      .then((res) => {
+        if (active) setPlanning(res.data);
+      })
+      .catch(() => {
+        if (active) setPlanning({ modelMode: 'unavailable' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [client]);
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,8 +83,14 @@ export function RequestMoment({
   const clampedStart = Math.round(Number(start) * 1000);
   const clampedEnd = Math.round(Number(end) * 1000);
   const instantMs = Math.round(Number(moment) * 1000);
-  const valid = start !== '' && moment !== '' && end !== '' && clampedStart >= 0 &&
-    clampedStart <= instantMs && instantMs < clampedEnd && clampedEnd <= recording.durationMs;
+  const valid =
+    start !== '' &&
+    moment !== '' &&
+    end !== '' &&
+    clampedStart >= 0 &&
+    clampedStart <= instantMs &&
+    instantMs < clampedEnd &&
+    clampedEnd <= recording.durationMs;
   const instantPct = clampedEnd > clampedStart ? ((instantMs - clampedStart) / (clampedEnd - clampedStart)) * 100 : 50;
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -95,9 +116,11 @@ export function RequestMoment({
           selectedMs: Math.round(instantMs),
           endMs: Math.round(clampedEnd),
           confirmedQuestion: question.trim(),
+          ...(optIn && planning?.modelProvider ? { modelConsent: planning.modelProvider } : {}),
         },
       });
       onWishCreated(res.data);
+      setOptIn(false);
       onAnnounce(res.data.statusMessage);
     } catch (err) {
       if (err instanceof ClientApiError) {
@@ -116,7 +139,9 @@ export function RequestMoment({
         <h2 id="request-heading" className="cs-stage-question">
           {recording.perspectiveLabel}
         </h2>
-        <span className="cs-muted cs-tabular">{fmtClock(currentMs)} / {fmtClock(recording.durationMs)}</span>
+        <span className="cs-muted cs-tabular">
+          {fmtClock(currentMs)} / {fmtClock(recording.durationMs)}
+        </span>
       </div>
 
       <div className="cs-matte">
@@ -229,7 +254,23 @@ export function RequestMoment({
           />
         </div>
 
-        {!pairActive ? <p className="cs-hint">Connect with Jo and select a recording from your paired collection.</p> : null}
+        {planning?.modelProvider ? (
+          <label className="cs-checkbox-row">
+            <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />
+            <span>
+              Let {planning.modelProvider} suggest the next interval for this request. It receives the signal category,
+              allowed actions and attempts left. Your question, recordings and sound patterns stay private. A provider
+              charge may apply.
+            </span>
+          </label>
+        ) : planning?.modelMode === 'unavailable' ? (
+          <p className="cs-hint">
+            Optional planning is unavailable. Search works locally. Ask the operator to check the provider settings.
+          </p>
+        ) : null}
+        {!pairActive ? (
+          <p className="cs-hint">Connect with Jo and select a recording from your paired collection.</p>
+        ) : null}
         <button type="submit" className="cs-button cs-button--primary" disabled={sending || !pairActive}>
           {sending ? 'Searching sound patterns…' : 'Find another view'}
         </button>

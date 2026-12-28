@@ -89,6 +89,40 @@ export function createPeerClientForA(options: {
       : undefined;
 
   const wishPeer: WishPeerClient = {
+    async followUp(target, route, payload) {
+      const base = target === 'c' ? options.cQueryUrl : options.bExchangeUrl;
+      const key = target === 'c' ? options.aToCSecret : options.aToBSecret;
+      if (!base || !key) throw Error('Peer unavailable');
+      const headers = { authorization: 'Bearer ' + key, 'content-type': 'application/json' };
+      const request = (path: string, post = false) =>
+        fetch(base + path, {
+          headers,
+          redirect: 'error',
+          signal: AbortSignal.timeout(30_000),
+          ...(post ? { method: 'POST', body: JSON.stringify(payload) } : {}),
+        });
+      try {
+        const res = await request(route, true);
+        const ack = (await res.json()) as Record<string, unknown>;
+        if (
+          !res.ok ||
+          ack.eventId !== payload.eventId ||
+          ack.appliedRevision !== payload.wishRevision ||
+          ack.status !== 'applied'
+        )
+          throw Error();
+      } catch {
+        const receipt = await request('/receipts/' + encodeURIComponent(String(payload.eventId)));
+        const ack = (await receipt.json()) as Record<string, unknown>;
+        if (
+          !receipt.ok ||
+          ack.eventId !== payload.eventId ||
+          ack.appliedRevision !== payload.wishRevision ||
+          ack.status !== 'applied'
+        )
+          throw Error('Acknowledgement pending');
+      }
+    },
     async release(alias, method, payload, signal, range) {
       if (!options.bExchangeUrl || !options.aToBSecret) throw Error('Exchange is unavailable');
       const url =

@@ -1,3 +1,5 @@
+import type { BoxSource } from '../../server/integrations/box.js';
+import type { ModelSetup } from '../../server/agent/model.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +50,8 @@ function closeServer(server: http.Server): Promise<void> {
 
 export async function startTestCluster(options: {
   dataRoot: string;
+  box?: BoxSource;
+  model?: ModelSetup;
   aPort?: number;
   bPort?: number;
   clock?: () => number;
@@ -112,7 +116,7 @@ export async function startTestCluster(options: {
         acceptedSecrets: { b: secrets.bToA },
         knownOtherSecrets: [secrets.aToB, secrets.aToC, secrets.bToC],
         mountHandlers: (app, auth) => {
-          mountStatusRoutes(app, auth, { db: storeA.db, clock, deleteQueryOnC: alias => purgeFromA(alias) });
+          mountStatusRoutes(app, auth, { db: storeA.db, clock, deleteQueryOnC: (alias) => purgeFromA(alias) });
         },
       }),
     );
@@ -130,6 +134,7 @@ export async function startTestCluster(options: {
       bToCSecret: secrets.bToC,
     });
 
+    peerB.searchPeer.box = options.box;
     const srvBExchange = http.createServer(
       createPeerListenerApp({
         role: 'b',
@@ -139,7 +144,13 @@ export async function startTestCluster(options: {
         acceptedSecrets: { a: secrets.aToB },
         knownOtherSecrets: [secrets.bToA, secrets.aToC, secrets.bToC],
         mountHandlers: (app, auth) => {
-          mountExchangeRoutes(app, auth, { db: storeB.db, clock, deleteQueryOnC: peerB.consentPeer?.deleteQueryOnC, searchPeer: peerB.searchPeer });
+          mountExchangeRoutes(app, auth, {
+            db: storeB.db,
+            clock,
+            deleteQueryOnC: peerB.consentPeer?.deleteQueryOnC,
+            searchPeer: peerB.searchPeer,
+            consentPeer: peerB.consentPeer,
+          });
         },
       }),
     );
@@ -175,6 +186,7 @@ export async function startTestCluster(options: {
         webDistDir,
         clock,
         consentPeer: peerA.consentPeer,
+        model: options.model,
         wishPeer: peerA.wishPeer,
       }),
     );

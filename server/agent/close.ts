@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { enqueueCleanupObligation, runCleanupSweep, retireViews } from '../store/cleanup.js';
+import { retireCollection, enqueueCleanupObligation, runCleanupSweep, retireViews } from '../store/cleanup.js';
 import {
   acknowledgeOutboxEvent,
   commitWithOutboxEvent,
@@ -48,6 +48,7 @@ export function invalidateScope(db: DatabaseSync, clock: () => number, input: Cl
   }
   if (!wishAlias) {
     cancelScopeJobs(db, clock, pairAlias);
+    if (role === 'b') retireCollection(db, clock, pairAlias);
     withdrawPairLocally(db, now, pairAlias);
     if (cause === 'expired') {
       db.prepare("UPDATE pairs SET status = 'expired', withdrawn_at = NULL WHERE pair_alias = ?").run(pairAlias);
@@ -173,7 +174,7 @@ export async function reconcileScope(db: DatabaseSync, clock: () => number, peer
   for (const event of listPendingOutboxEvents(db)) {
     if (
       event.wishAlias &&
-      (event.kind === 'wish.ready' || event.kind === 'wish.unavailable') &&
+      (event.kind === 'wish.ready' || event.kind === 'wish.unavailable' || event.kind === 'wish.checked') &&
       (Date.parse(event.expiry!) <= clock() ||
         db
           .prepare('SELECT 1 FROM terminal_scopes WHERE scope_key IN (?,?)')

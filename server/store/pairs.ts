@@ -160,7 +160,9 @@ export function verifyAndConsumeInvitation(
   nowMs: number,
   rawInvitation: string,
   role: 'a' | 'b',
-): { ok: true; pairAlias: string; expiresAt: string } | { ok: false; code: 'forbidden' | 'conflict' | 'gone'; message: string } {
+):
+  | { ok: true; pairAlias: string; expiresAt: string }
+  | { ok: false; code: 'forbidden' | 'conflict' | 'gone'; message: string } {
   const h = hashInvite(rawInvitation);
   const row = db
     .prepare('SELECT intended_role, pair_alias, expires_at, consumed_at FROM invitations WHERE invitation_hash = ?')
@@ -176,8 +178,14 @@ export function verifyAndConsumeInvitation(
   if (row.consumed_at !== null) {
     return { ok: false, code: 'conflict', message: 'This single-use invitation has already been used.' };
   }
-  if (db.prepare('SELECT 1 FROM terminal_scopes WHERE scope_key = ?').get(`pair:${row.pair_alias}`) ||
-      db.prepare("SELECT 1 FROM pairs WHERE status IN ('active', 'pending') AND expires_at > ? AND (pair_alias != ? OR status = 'active')").get(new Date(nowMs).toISOString(), row.pair_alias)) {
+  if (
+    db.prepare('SELECT 1 FROM terminal_scopes WHERE scope_key = ?').get(`pair:${row.pair_alias}`) ||
+    db
+      .prepare(
+        "SELECT 1 FROM pairs WHERE status IN ('active', 'pending') AND expires_at > ? AND (pair_alias != ? OR status = 'active')",
+      )
+      .get(new Date(nowMs).toISOString(), row.pair_alias)
+  ) {
     return { ok: false, code: 'conflict', message: 'Disconnect any current pair and use a new invitation.' };
   }
   if (Date.parse(row.expires_at) <= nowMs) {
@@ -191,14 +199,16 @@ export function verifyAndConsumeInvitation(
 }
 
 export function getPairByAlias(db: DatabaseSync, pairAlias: string): PairRecord | null {
-  const row = db.prepare('SELECT * FROM pairs WHERE pair_alias = ?').get(pairAlias) as unknown as RawPairRow | undefined;
+  const row = db.prepare('SELECT * FROM pairs WHERE pair_alias = ?').get(pairAlias) as unknown as
+    | RawPairRow
+    | undefined;
   return row ? mapPair(row) : null;
 }
 
 export function getCurrentPair(db: DatabaseSync, nowMs: number): PairRecord | null {
-  const row = db
-    .prepare('SELECT * FROM pairs ORDER BY updated_at DESC LIMIT 1')
-    .get() as unknown as RawPairRow | undefined;
+  const row = db.prepare('SELECT * FROM pairs ORDER BY updated_at DESC LIMIT 1').get() as unknown as
+    | RawPairRow
+    | undefined;
   if (!row) return null;
   if ((row.status === 'active' || row.status === 'pending') && Date.parse(row.expires_at) <= nowMs) {
     db.prepare("UPDATE pairs SET status = 'expired', updated_at = ? WHERE pair_alias = ?").run(
@@ -417,16 +427,16 @@ export function registerRecordingVersion(
 export function listOwnerRecordings(db: DatabaseSync, ownerRole: 'a' | 'b'): RecordingVersionRecord[] {
   const rows = db
     .prepare(
-      'SELECT * FROM recording_versions WHERE owner_role = ? AND is_current = 1 ORDER BY created_at DESC',
+      "SELECT * FROM recording_versions WHERE owner_role = ? AND is_current = 1 AND (recording_id NOT LIKE 'import-%' OR version_id IN (SELECT local_version FROM observations WHERE outcome='indexed')) ORDER BY created_at DESC,version_id",
     )
     .all(ownerRole) as unknown as RawRecordingRow[];
   return rows.map(mapRecording);
 }
 
 export function getRecordingVersion(db: DatabaseSync, versionId: string): RecordingVersionRecord | null {
-  const row = db
-    .prepare('SELECT * FROM recording_versions WHERE version_id = ?')
-    .get(versionId) as unknown as RawRecordingRow | undefined;
+  const row = db.prepare('SELECT * FROM recording_versions WHERE version_id = ?').get(versionId) as unknown as
+    | RawRecordingRow
+    | undefined;
   return row ? mapRecording(row) : null;
 }
 

@@ -10,8 +10,8 @@ All outcomes start as **unmeasured**. Record only verified commands, environment
 | SC-002 | ≥ 18/20 correct held-out first choices; 0/20 false accepts | **Unmeasured** | Pending `T176` |
 | SC-003 | Every accepted supported error < 100 ms; median, worst, nearest-date and simple baseline reported | **Unmeasured** | Pending `T176` |
 | SC-004 | ≥ 95/100 sequential warm searches under 3000 ms (10 prepared clips, live Pinecone + rival check) | **Unmeasured** | Pending `T177` |
-| SC-005 | Zero unauthorized media / outside frames; immediate denial; verified cleanup ≤ 15 min | **Staged checks passed, simulated outage missed deadline as expected** | [T105](#t105-review-and-release), live checks pending `T135`, `T170`, `T178` |
-| SC-006 | One scheduled late review after wake; 0 duplicates; 0 closed-wish work | **Unmeasured** | Pending `T146`, `T151`–`T152` |
+| SC-005 | Zero unauthorized media / outside frames; immediate denial; verified cleanup ≤ 15 min | **Staged checks passed, simulated outage missed deadline as expected** | [T105](#t105-review-and-release), [T135](#t146-saved-search-recovery). Live checks pending `T170`, `T178` |
+| SC-006 | One scheduled late review after wake; 0 duplicates; 0 closed-wish work | **Passed locally with simulated provider and wake** | [T146](#t146-saved-search-recovery). Hosted wake remains unmeasured until `T151`–`T152` |
 | SC-007 | Phone and laptop selection, trim, approval, sync playback, seek, switch, replay, keyboard | **Staged pass on laptop and emulated phone** | [T119](#t119-synchronized-playback) and [device checks](device-checks.md). Physical phone pending `T118`, `T181` |
 | SC-008 | ≥ 2 first-time viewers understand muted first 30 s (who filmed, why, consent, not generated) | **Unmeasured** | Pending `T190` |
 | SC-009 | Two isolated opposite visitor runs; all 3 outcomes reproduced from guide | **Unmeasured** | Pending `T168`, `T186`–`T187` |
@@ -33,6 +33,15 @@ Entries record Phase 1 (`T001`, `T014`) and subsequent local tooling checks.
 | 2026-12-27 | `T063` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, FFmpeg `8.0` | `npm run calibrate -- --manifest tuning.json` (6 disjoint AMI `CC BY 4.0` sessions `ES2005a`–`ES2010a`, 6 pos + 6 hard neg) | Frozen thresholds with `0` false accepts, `< 100 ms` error, both start orders | `spec-v3` + `cal-a4-s1500-r2` selected: **5/6** tuning positives matched, **0/6** false accepts, **10 ms** worst error; held-out 4-session check (`ES2002a`–`ES2004a`, `IS1000a`): 2/3 matched (`0 ms` & `5 ms` error), 1/3 safe abstain (`5 ms` off), **0/3** false accepts. Details in [docs/evaluation.md](evaluation.md) | Pass |
 | 2026-12-27 | `T082` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, FFmpeg `8.0`, Pester `3.4.0`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:us1`, `npm run test:browser`, `npm run test:infra`, `roles.test.js` | All US1 + browser + infra suites pass, 0 lint/type errors, zero B media/candidate leaks to A, zero `S`/`durationA`/media/transcripts to C | `BUILD=0` (server + assets + web + web-sample), `TYPECHECK=0`, `LINT=0`, `test:us1` **9/9 pass** (7 suites, `3.0s`), `test:browser` **4/4 pass** (laptop + phone Chrome, `request.spec.ts` + `session.spec.ts`, `12.9s`), `test:infra` **8/8 pass**, `roles.test.js` **2/2 pass** (updated `/api/wishes` unauth `401`, `/api/reviews` on A `404`, unmounted route `404`) | Pass (US1 discovery & refusal; release disabled until Phase 4) |
 | 2026-12-28 | `T062` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:us1`, `npm run test:browser` | Bounded `AnalysisWorkerPool` wired into extraction (A/B) & comparison (C); parity, backpressure, cancellation, timeout, crash/restart & HTTP responsiveness verified | Verified after `ArrayBuffer` narrowing fix (`BUILD=0`, `TYPECHECK=0`, `LINT=0`, `test:us1` **11/11 pass**, `test:browser` **4/4 pass**; worker tests run in `797 ms`) | Pass |
+
+### Phase 6 and Phase 1–5 regression checks on 2026-12-28 UTC
+
+**Staged locally** on Windows with Node 24.11.1 and Chrome, `main` at `62b512f` plus Phase 6 changes. Expected a clean build, no lint or type errors, and all local suites passing.
+
+- `npm run build`, `npm run lint` and `npm run typecheck` exited 0. `npm test` passed 28/28, `npm run test:contract` 36/36, `npm run test:integration` 41/41 and `npm run test:infra` 8/8. The overlapping `npm run test:us4` selection passed 30/30.
+- `npm run test:browser` passed 18/18 in 3.3 minutes with retries disabled. Playwright used laptop Chrome at 1280 × 800 and touch emulation at 390 × 844. Each layout covered sign-in, pairing, upload, immediate search, private review, trimming, approval, synchronized playback, seek, replay, angle switching, offline denial, revocation and logout.
+- The saved-search flow exercised both exits after a miss, the same deadline displayed at 16:45 in New York and 13:45 in Los Angeles, a manual check, pause and account recovery, cancellation, then a separate scheduled match with both profiles closed. Jo shared a six-second cut after private preview. Alex played it and lost access on revocation. After the final storage and startup fixes, `npm run test:browser -- follow-up.spec.ts` passed 4/4 in 49.8 seconds. See [controlled faults](#t146-saved-search-recovery).
+- **Unmeasured here** are physical phone behavior, independent held-out recordings, hosted scheduling and live provider access for this implementation. Earlier operator and field checks remain open at `T004`, `T005` and `T118`.
 
 ### Phase 1–5 regression audit on 2026-12-28 UTC
 
@@ -162,6 +171,24 @@ A separate local HTTP run used a fresh three-role test cluster per case. B then 
 - **Still pending (`T005` / `BLK-002`)**: held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
 
 ## 4. Controlled faults
+
+### T146 saved search recovery
+
+**Staged locally on 2026-12-28 UTC** on Windows, Node 24.11.1, `main` at `62b512f` plus Phase 6 changes. These runs used three local services, SQLite, FFmpeg, synthetic media, a simulated Box gateway and a simulated optional model. The scheduled trigger was invoked locally with both browser profiles closed. No live connector traffic, hosted wake or paid request was part of this proof.
+
+| Controlled test | Observed result |
+| --- | --- |
+| Enrollment | Dropped all four replies after commit. Each peer retained two receipts and the same wish reached waiting. Blocking activation exhausted two retries, rolled both peers back and restored the unsaved miss. A fresh save succeeded at revision 3. |
+| Worker termination | Stopped child workers after listing, at 512 bytes, after download before indexing, after indexing and after review commit before acknowledgment. Simulated lease expiry in SQLite. Each interrupted lease remained at attempt 0 with two retries available. A concurrent manual check joined the scheduled work. Maintenance preserved the active partial file and cleared it after lease expiry. |
+| Recovery | Two transfer starts included one interrupted transfer and one complete download. One event was pending before recovery. Maintenance and another scan restored the original wish ID with one scheduled history entry, one search effect and one review. No outstanding marker, unresolved observation or duplicate download remained. |
+| Pagination and access | A missing page kept its marker and pending observation. A 120-second throttle prevented download at 61 seconds and allowed one at 121. A metadata outage remained incomplete, then paused after two retries. A different account could not resume. Restoring the original identity and scope resumed the same check. Low working space stopped the import before downloading. |
+| Replacements and withdrawal | The move and replacement run observed v1 and v3 only. The old proposal became unavailable on moving the file. The test counted one HTTP comparison at C for v1 and two total after v3, then zero retained matcher queries after withdrawal. Replacing a version during transfer sent no comparison. Replacing it during comparison discarded the result before review. |
+| Closure and replay | Cancellation during the first comparison produced zero reviews and zero retained matcher queries. A stale check returned HTTP 409 with the comparison count still one. Expiry, withdrawal and decline prevented later proposals. Dismissing the wrong moment allowed a different eligible version. |
+| Optional model | Timeouts, dropped replies and an interrupted reservation left billing unresolved while local checks continued. An operator evidence digest resolved the charge without replay. The browser run counted one simulated request through reconnect, review and withdrawal, and zero for the unchecked choice. |
+
+**Defects reproduced and fixed.** A stopped transfer left a partial file until another scan, and expired queries survived matcher startup until maintenance. Both regression assertions failed before correction and passed afterward. A direct CLI check also confirmed that C reports maintenance results and rejects `scan`.
+
+**Operator commands after building.** Run `node dist/server/worker.js maintain` under each private role and `node dist/server/worker.js scan` under B. For an ambiguous charge, `node dist/scripts/reconcile-model.js` on A lists unresolved decision IDs. After checking provider records, run `node dist/scripts/reconcile-model.js <id> charged <local-evidence-file>` or use `not_charged`. Reconciliation stores the evidence digest and leaves the original decision locked.
 
 ### T105 permission and deletion checks
 

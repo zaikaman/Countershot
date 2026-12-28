@@ -1,4 +1,10 @@
-import { recoverRenders } from './store/cleanup.js';
+import { recoverFollowUp } from './agent/enroll.js';
+import { modelSetup } from './agent/model.js';
+import { configuredBox } from './integrations/box.js';
+import { recoverExpiredLeases } from './store/jobs.js';
+import { recoverBilling } from './store/decisions.js';
+import { recoverRenders, recoverTransfers, runCleanupSweep } from './store/cleanup.js';
+import { expireQueriesOnC } from './store/features.js';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,14 +39,19 @@ function closeServer(server: http.Server): Promise<void> {
   });
 }
 
-export async function startRoleService(config: RoleConfig, options?: { webDistDir?: string }): Promise<StartedRoleService> {
+export async function startRoleService(
+  config: RoleConfig,
+  options?: { webDistDir?: string },
+): Promise<StartedRoleService> {
   const store = openRoleDatabase({ dbPath: config.dbPath, role: config.role });
   const servers: http.Server[] = [];
   const clock = () => Date.now();
   const mediaDir = path.join(config.roleRoot, 'media');
 
   try {
+    recoverExpiredLeases(store.db, clock);
     if (config.role === 'a') {
+      recoverBilling(store.db);
       const peerA = createPeerClientForA({
         bExchangeUrl: config.peerUrls.bExchange,
         cQueryUrl: config.peerUrls.cQuery,
@@ -60,6 +71,7 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
         webDistDir: options?.webDistDir,
         clock,
         consentPeer: peerA.consentPeer,
+        model: modelSetup(config),
         wishPeer: peerA.wishPeer,
       });
       if (config.webPort !== null) {
@@ -86,10 +98,13 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
         await listenOn(srv, config.peerPorts.status, config.host);
         servers.push(srv);
       }
+      await recoverFollowUp(store.db, clock, peerA.wishPeer);
     }
 
     if (config.role === 'b') {
       recoverRenders(store.db, clock);
+      recoverTransfers(store.db);
+
       const peerB = createPeerClientForB({
         aStatusUrl: config.peerUrls.aStatus,
         cCompareUrl: config.peerUrls.cCompare,
@@ -97,6 +112,8 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
         bToCSecret: config.svcSecrets.bToC,
       });
 
+      peerB.searchPeer.box = configuredBox(config);
+      peerB.searchPeer.scanLimit = config.limits.scanMaxItemsPerRun;
       expireScopes(store.db, clock);
       await reconcileScope(store.db, clock, peerB.consentPeer);
       const origin = config.publicOrigin ?? `http://${config.host}:${config.webPort ?? 4102}`;
@@ -130,7 +147,13 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
             (s): s is string => Boolean(s),
           ),
           mountHandlers: (app, auth) => {
-            mountExchangeRoutes(app, auth, { db: store.db, clock, deleteQueryOnC: peerB.consentPeer?.deleteQueryOnC, searchPeer: peerB.searchPeer });
+            mountExchangeRoutes(app, auth, {
+              db: store.db,
+              clock,
+              deleteQueryOnC: peerB.consentPeer?.deleteQueryOnC,
+              searchPeer: peerB.searchPeer,
+              consentPeer: peerB.consentPeer,
+            });
           },
         });
         const srv = http.createServer(exchangeApp);
@@ -140,6 +163,8 @@ export async function startRoleService(config: RoleConfig, options?: { webDistDi
     }
 
     if (config.role === 'c') {
+      expireQueriesOnC(store.db, clock());
+      await runCleanupSweep(store.db, clock);
       if (config.peerPorts.query !== null) {
         const queryApp = createPeerListenerApp({
           role: 'c',
