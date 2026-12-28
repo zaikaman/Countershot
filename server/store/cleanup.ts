@@ -1,5 +1,6 @@
 import { commitWithOutboxEvent } from './events.js';
 import { atomic } from './database.js';
+import { purgeWindows, retireWindows } from './windows.js';
 import type { Observation } from './scans.js';
 import path from 'node:path';
 import { purgeFeaturesForScope } from './features.js';
@@ -121,7 +122,9 @@ export async function runCleanupSweep(
     }
     try {
       let confirmed = false;
-      if (item.targetRef.startsWith('query:') && executors?.deleteQueryOnC) {
+      if (item.targetRef.startsWith('windows:')) {
+        confirmed = await purgeWindows(db, item.targetRef.slice(8));
+      } else if (item.targetRef.startsWith('query:') && executors?.deleteQueryOnC) {
         await executors.deleteQueryOnC(item.targetRef.slice('query:'.length));
         confirmed = true;
       } else if (item.targetRef.startsWith('features:')) {
@@ -139,11 +142,11 @@ export async function runCleanupSweep(
             .get(pair, wish ?? null, wish ?? null) &&
           Boolean(
             wish ||
-              !db
-                .prepare(
-                  'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
-                )
-                .get(pair),
+            !db
+              .prepare(
+                'SELECT 1 FROM local_feature_index WHERE collection_alias IN (SELECT collection_alias FROM collections WHERE pair_alias = ?)',
+              )
+              .get(pair),
           );
       } else if (executors?.deleteTarget) {
         await executors.deleteTarget(item);
@@ -219,7 +222,15 @@ export function discardPreview(
   }
 }
 
-export function retireViews(db: DatabaseSync, clock: () => number, wish: string, cause: string, triggerAtMs = clock()) {
+export function retireViews(
+  db: DatabaseSync,
+  clock: () => number,
+  wish: string,
+  cause: string,
+  triggerAtMs = clock(),
+) {
+  for (const row of db.prepare('SELECT id FROM saves WHERE wish=? AND closed_at IS NULL').all(wish))
+    closeSave(db, clock, String(row.id), 'cancelled', triggerAtMs);
   for (const row of db.prepare('SELECT review_id FROM reviews WHERE wish_alias=?').all(wish)) {
     discardPreview(db, clock, String(row.review_id), cause, undefined, triggerAtMs);
     db.prepare('DELETE FROM review_revisions WHERE review_id=?').run(row.review_id!);
@@ -293,7 +304,12 @@ export function recoverTransfers(db: DatabaseSync) {
     }
   });
 }
-export function retireImport(db: DatabaseSync, clock: () => number, o: Observation, cause: 'removed' | 'superseded') {
+export function retireImport(
+  db: DatabaseSync,
+  clock: () => number,
+  o: Observation,
+  cause: 'removed' | 'superseded',
+) {
   const changed = db
     .prepare(
       "UPDATE observations SET outcome=?,local_version=NULL WHERE id=? AND outcome NOT IN ('removed','superseded')",
@@ -310,6 +326,7 @@ export function retireImport(db: DatabaseSync, clock: () => number, o: Observati
     });
   }
   if (!o.local_version) return;
+  retireWindows(db, clock, o.pair, o.local_version);
   db.prepare('UPDATE recording_versions SET is_current=0,superseded_at=? WHERE version_id=?').run(
     new Date(clock()).toISOString(),
     o.local_version,
@@ -339,7 +356,10 @@ export function retireImport(db: DatabaseSync, clock: () => number, o: Observati
           discardPreview(db, clock, String(r.review_id), cause);
           db.prepare("UPDATE reviews SET state='invalidated' WHERE review_id=?").run(r.review_id!);
         }
-        db.prepare('UPDATE wish_instructions SET state=? WHERE wish_alias=?').run(end ? 'closed' : 'miss', wish);
+        db.prepare('UPDATE wish_instructions SET state=? WHERE wish_alias=?').run(
+          end ? 'closed' : 'miss',
+          wish,
+        );
       },
       {
         sender: 'b',
@@ -358,7 +378,8 @@ export function retireImport(db: DatabaseSync, clock: () => number, o: Observati
     );
   }
 }
-export function retireCollection(db: DatabaseSync, clock: () => number, pair: string) {
+export function retireCollection(db: DatabaseSync, clock: () => number, pair: string, trigger?: number) {
+  retireWindows(db, clock, pair, undefined, trigger);
   for (const o of db.prepare('SELECT * FROM observations WHERE pair=?').all(pair) as unknown as Observation[])
     retireImport(db, clock, o, 'removed');
   db.prepare('UPDATE scans SET finished=?,marker=NULL WHERE pair=? AND finished IS NULL').run(
@@ -368,4 +389,56 @@ export function retireCollection(db: DatabaseSync, clock: () => number, pair: st
   db.prepare('DELETE FROM scan_markers WHERE scan IN (SELECT id FROM scans WHERE pair=?)').run(pair);
   db.prepare('DELETE FROM observations WHERE pair=?').run(pair);
   db.prepare('DELETE FROM box_bindings WHERE pair=?').run(pair);
+}
+
+export const saveTransfers = new Map<string, AbortController>();
+export function savePath(db: DatabaseSync, id: string, input = false) {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid temporary file');
+  return path.join(path.dirname(db.location()!), 'keepsakes', id + (input ? '-cut' : '') + '.mp4');
+}
+export function discardSaveFile(
+  db: DatabaseSync,
+  clock: () => number,
+  id: string,
+  input = false,
+  at = clock(),
+) {
+  const file = savePath(db, id, input);
+  renderJobs.get(file)?.abort();
+  enqueueCleanupObligation(db, clock, {
+    scopeKey: 'save:' + id,
+    cause: 'save finished',
+    targetService: 'local',
+    targetRef: 'file:' + file,
+    triggerAtMs: at,
+  });
+}
+// Called inside the same transaction as parent revocation or a save decision.
+// A dispatched write can only move to checking or verified, never back to review.
+export function closeSave(
+  db: DatabaseSync,
+  clock: () => number,
+  id: string,
+  state: 'declined' | 'cancelled' | 'expired' | 'checking' | 'verified',
+  at = clock(),
+) {
+  const row = db
+    .prepare(
+      `UPDATE saves SET closed_at=?,state=CASE WHEN dispatch_at IS NOT NULL AND ?!='verified' THEN 'checking' ELSE ? END,
+ preview_session=NULL,actor=NULL,retries=0,retry_at=NULL WHERE id=? AND closed_at IS NULL RETURNING terms`,
+    )
+    .get(at, state, state, id);
+  if (!row) return;
+  saveTransfers.get(savePath(db, id))?.abort();
+  db.prepare('DELETE FROM play_sessions WHERE alias=?').run(id);
+  if (JSON.parse(String(row.terms)).format === 'combined') {
+    discardSaveFile(db, clock, id, false, at);
+    discardSaveFile(db, clock, id, true, at);
+  }
+}
+export function expireSaves(db: DatabaseSync, clock: () => number) {
+  const rows = db.prepare('SELECT id,expiry FROM saves WHERE closed_at IS NULL AND expiry<=?').all(clock());
+  for (const r of rows) atomic(db, () => closeSave(db, clock, String(r.id), 'expired', Number(r.expiry)));
+  db.prepare("DELETE FROM saves WHERE closed_at<? AND state!='checking'").run(clock() - 7 * 86400000);
+  return rows.length > 0;
 }

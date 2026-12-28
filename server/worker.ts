@@ -5,7 +5,10 @@ import { recoverExpiredLeases } from './store/jobs.js';
 import { expireScopes, reconcileScope } from './agent/close.js';
 import { recoverFollowUp } from './agent/enroll.js';
 import { runScan } from './agent/scan.js';
+import { recoverSaves } from './http/saves.js';
 import { configuredBox, type BoxSource } from './integrations/box.js';
+import { configuredIndex, type IndexMode } from './integrations/pinecone.js';
+import { bindIndex } from './store/windows.js';
 import { createPeerClientForA, createPeerClientForB } from './http/peer-client.js';
 import { expireQueriesOnC } from './store/features.js';
 import { recoverTransfers, runCleanupSweep } from './store/cleanup.js';
@@ -15,6 +18,7 @@ export async function runWorker(
   command: string,
   clock = Date.now,
   box: BoxSource | undefined = configuredBox(cfg),
+  index: IndexMode = configuredIndex(cfg),
 ) {
   if (command !== 'maintain' && (command !== 'scan' || cfg.role !== 'b'))
     throw Error('Expected maintain on a private role or scan on B');
@@ -35,6 +39,7 @@ export async function runWorker(
         aToBSecret: cfg.svcSecrets.aToB,
         aToCSecret: cfg.svcSecrets.aToC,
       });
+      await recoverSaves({ role: 'a', db, clock, consentPeer: peer.consentPeer });
       await recoverFollowUp(db, clock, peer.wishPeer);
       await reconcileScope(db, clock, peer.consentPeer);
     } else {
@@ -44,10 +49,13 @@ export async function runWorker(
         bToASecret: cfg.svcSecrets.bToA,
         bToCSecret: cfg.svcSecrets.bToC,
       });
+      bindIndex(db, index);
       recoverTransfers(db);
       searchPeer.box = box;
       searchPeer.scanLimit = cfg.limits.scanMaxItemsPerRun;
-      if (command === 'scan') complete = await runScan({ db, clock, peer: searchPeer, consentPeer }, 'scheduled');
+      await recoverSaves({ role: 'b', db, clock, peer: searchPeer, consentPeer });
+      if (command === 'scan')
+        complete = await runScan({ db, clock, peer: searchPeer, consentPeer }, 'scheduled');
       else await reconcileScope(db, clock, consentPeer);
     }
     const stop = clock();

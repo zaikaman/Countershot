@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { closeScope, reconcileScope, type ScopePeer } from '../agent/close.js';
 import { atomic } from '../store/database.js';
+import { reserveGeneration } from '../store/windows.js';
 import { commitWithOutboxEvent } from '../store/events.js';
 import {
   DEFAULT_PAIR_LIFETIME_MS,
@@ -34,10 +35,18 @@ export interface ConsentRouteOptions {
   outputFolderAlias?: string | undefined;
 }
 
-function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSync) {
+function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSync, now: number) {
   if (!pair) {
     return { status: 'unpaired' as const };
   }
+  const due =
+    role === 'b'
+      ? db
+          .prepare(
+            "SELECT MIN(due_at) due FROM cleanup_obligations WHERE target_ref LIKE 'windows:%' AND status!='verified'",
+          )
+          .get()?.due
+      : null;
   return {
     pairAlias: pair.pairAlias,
     scopeRevision: pair.scopeRevision,
@@ -45,7 +54,10 @@ function serializePair(pair: PairRecord | null, role: 'a' | 'b', db: DatabaseSyn
     purpose: pair.purpose,
     disclosureVersion: pair.disclosureVersion,
     ...(role === 'b'
-      ? { boxSelected: !!db.prepare('SELECT 1 FROM box_bindings WHERE pair=?').get(pair.pairAlias) }
+      ? {
+          searchRemoval: due ? (Date.parse(String(due)) <= now ? 'overdue' : 'pending') : null,
+          boxSelected: !!db.prepare('SELECT 1 FROM box_bindings WHERE pair=?').get(pair.pairAlias),
+        }
       : {}),
     collectionAlias: role === 'a' ? pair.aCollectionAlias : pair.bCollectionAlias,
     selfConsentedAt: role === 'a' ? pair.aConsentedAt : pair.bConsentedAt,
@@ -65,10 +77,12 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
       purpose: 'moment_match',
       providerAccessNotice:
         options.role === 'b'
-          ? 'Jo’s chosen collection is compared with Alex’s requests. A connected Box account may grant account-wide read and write access, even when this app uses only the named folders. Operators with server access may see private data.'
+          ? 'Only your chosen collection is searched. Operators with server access may see private data.'
           : 'Jo receives your question and the length and timing of your selection. The matcher receives sound patterns without recordings or captions. Operators with server access may see private data.',
       featureProcessingNotice:
-        'Sound patterns can reveal sensitive information. Pairing lasts up to seven days. Disconnecting stops searches and queues pattern deletion. Originals stay private. Sharing video requires Jo’s separate approval.',
+        'Pinecone receives random IDs and patterns that can reveal similar sounds. Recordings and questions stay out of Pinecone. Alex’s pattern is used only for each search. Jo’s patterns stay searchable for up to seven days.',
+      withdrawalNotice:
+        'Disconnecting stops access. We aim to remove patterns within 15 minutes. Pinecone’s backup retention is unknown. Jo approves any video sharing separately.',
       maxLifetimeDays: Math.round(DEFAULT_PAIR_LIFETIME_MS / 86_400_000),
     };
     if (options.role === 'b') {
@@ -91,7 +105,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     if (pair) {
       res.setHeader('ETag', `"${pair.scopeRevision}"`);
     }
-    res.status(200).json(serializePair(pair, options.role, options.db));
+    res.status(200).json(serializePair(pair, options.role, options.db, options.clock()));
   });
 
   api.post(
@@ -105,7 +119,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
         const pair = getPairByAlias(options.db, String(body.pairAlias));
         if (!pair) throw new ApiError('not_found', 'Pairing not found.', 'Refresh pairing details.');
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.json(serializePair(pair, options.role, options.db));
+        res.json(serializePair(pair, options.role, options.db, options.clock()));
       },
     }),
     async (req: Request, res: Response, next: NextFunction) => {
@@ -183,6 +197,17 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
             expiresAtIso: check.expiresAt,
           });
 
+          if (options.role === 'b') {
+            try {
+              reserveGeneration(options.db, pair.pairAlias, pair.scopeRevision, collectionAlias);
+            } catch {
+              throw new ApiError(
+                'service_unavailable',
+                'Sound search is unavailable.',
+                'Ask the operator to check the search configuration.',
+              );
+            }
+          }
           if (source)
             options.db
               .prepare('INSERT INTO box_bindings VALUES(?,?,?,?)')
@@ -208,7 +233,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
         await reconcileScope(options.db, options.clock, options.peer);
 
         res.setHeader('ETag', `"${pair.scopeRevision}"`);
-        res.status(201).json(serializePair(pair, options.role, options.db));
+        res.status(201).json(serializePair(pair, options.role, options.db, options.clock()));
       } catch (err) {
         next(err);
       }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 export type StoreRole = 'a' | 'b' | 'c' | 'sample';
 
 export interface RoleDatabaseHandle {

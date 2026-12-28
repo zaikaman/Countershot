@@ -6,9 +6,35 @@ import { MediaError } from '../media/limits.js';
 import { downloadVersion } from '../integrations/box-download.js';
 import { verifyVersion, type BoxSource } from '../integrations/box.js';
 import { getLocalIndexOnB, upsertLocalIndexOnB } from '../store/features.js';
-import { registerRecordingVersion, getRecordingVersion, type RecordingVersionRecord } from '../store/pairs.js';
+import {
+  registerRecordingVersion,
+  getRecordingVersion,
+  recordingIsIntact,
+  type RecordingVersionRecord,
+} from '../store/pairs.js';
 import { atomic } from '../store/database.js';
 import type { Observation } from '../store/scans.js';
+import { prepareWindows } from '../store/windows.js';
+import { corpusRevision } from '../store/scans.js';
+
+export async function prepareCollection(
+  db: DatabaseSync,
+  clock: () => number,
+  pair: string,
+  versions: string[],
+  guard: () => void,
+) {
+  for (const id of versions) {
+    guard();
+    const rec = getRecordingVersion(db, id);
+    if (!rec?.isCurrent || !(await recordingIsIntact(rec))) throw Error('Changed collection');
+    guard();
+    await indexRecording(db, clock, rec, guard);
+  }
+  guard();
+  const corpus = atomic(db, () => corpusRevision(db, pair, versions));
+  return prepareWindows(db, clock, pair, versions, corpus, guard);
+}
 
 export async function indexRecording(
   db: DatabaseSync,

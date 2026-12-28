@@ -7,6 +7,7 @@ export interface PairState {
   scopeRevision?: number;
   disclosureVersion?: string;
   boxSelected?: boolean;
+  searchRemoval?: 'pending' | 'overdue' | null;
   collectionAlias?: string | null;
   selfConsentedAt?: string | null;
   expiresAt?: string;
@@ -18,6 +19,7 @@ interface ConsentInfo {
   disclosureVersion: string;
   providerAccessNotice: string;
   featureProcessingNotice: string;
+  withdrawalNotice: string;
   maxLifetimeDays: number;
   inputFolderAlias?: string;
   outputFolderAlias?: string;
@@ -76,7 +78,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
   }, [client, onPairUpdate]);
 
   useEffect(() => {
-    if (busy || (pair.status !== 'pending' && pair.status !== 'active')) return;
+    if (busy || (pair.status !== 'pending' && pair.status !== 'active' && !pair.searchRemoval)) return;
     let active = true;
     let refreshing = false;
     const timer = window.setInterval(
@@ -89,6 +91,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
             if (!active) return;
             if (
               pRes.data.status !== pair.status ||
+              pRes.data.searchRemoval !== pair.searchRemoval ||
               pRes.data.scopeRevision !== pair.scopeRevision ||
               pRes.data.selfConsentedAt !== pair.selfConsentedAt
             ) {
@@ -113,7 +116,16 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
       active = false;
       window.clearInterval(timer);
     };
-  }, [client, busy, pair.status, pair.scopeRevision, pair.selfConsentedAt, onPairUpdate, onAnnounce]);
+  }, [
+    client,
+    busy,
+    pair.status,
+    pair.scopeRevision,
+    pair.selfConsentedAt,
+    pair.searchRemoval,
+    onPairUpdate,
+    onAnnounce,
+  ]);
 
   async function handleConnect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -165,7 +177,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
         ifMatch: etag ?? `"${pair.scopeRevision}"`,
       });
       await refresh();
-      onAnnounce('Disconnected. Active searches and sound patterns are closed.');
+      onAnnounce('Disconnected. Searches stopped and pattern removal was requested.');
       window.requestAnimationFrame(() => headingRef.current?.focus());
     } catch (err) {
       if (err instanceof ClientApiError) {
@@ -200,9 +212,22 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
         </p>
       ) : null}
 
+      {pair.searchRemoval && pair.status !== 'active' ? (
+        <p className="cs-status-warm" role="status">
+          {pair.searchRemoval === 'overdue'
+            ? 'Sound pattern removal is overdue. Ask the operator to check Pinecone access.'
+            : 'Sound pattern removal pending. Searches have stopped.'}
+        </p>
+      ) : null}
       {pair.status === 'active' ? (
         <div>
           <p className="cs-status">Connected — both owners agreed to sound pattern comparison.</p>
+          <p className="cs-hint">
+            {role === 'a'
+              ? 'Pinecone uses your sound query for this search only.'
+              : 'Pinecone stores sound patterns from your chosen collection until access ends.'}{' '}
+            To renew, both of you need new invitations and must agree again.
+          </p>
           <dl className="cs-meta">
             <div>
               <dt className="cs-meta-label">Your collection</dt>
@@ -251,8 +276,11 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
 
           {consent ? (
             <div className="cs-disclosure">
-              <p>Connect with {role === 'a' ? 'Jo' : 'Alex'} to find another view of a moment.</p>
+              <p>
+                <strong>Find the same moment with {role === 'a' ? 'Jo' : 'Alex'}</strong>
+              </p>
               <p>{consent.featureProcessingNotice}</p>
+              <p>{consent.withdrawalNotice}</p>
               <p className="cs-muted">{consent.providerAccessNotice}</p>
               {role === 'b' && consent.boxAvailable && collectionAlias === consent.inputFolderAlias ? (
                 <div className="cs-inline-fields">
@@ -319,7 +347,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
 
           <label className="cs-checkbox-row" htmlFor="cs-opt-in">
             <input id="cs-opt-in" type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />
-            <span>Allow sound pattern comparison for this pairing</span>
+            <span>Allow sound pattern comparison with Pinecone for this pairing</span>
           </label>
 
           <button type="submit" className="cs-button cs-button--primary" disabled={busy || !consent}>

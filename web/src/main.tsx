@@ -1,4 +1,5 @@
 import { Collection } from './Collection';
+import { Keepsake } from './Keepsake';
 import { SharedViews } from './SharedViews';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -30,8 +31,8 @@ function SampleShell() {
             Public sample shell ready
           </h1>
           <p className="cs-copy">
-            Isolated sample mode. Cleared recordings and role simulation arrive in a later phase. No private accounts,
-            uploads or external connectors are loaded.
+            Isolated sample mode. Cleared recordings and role simulation arrive in a later phase. No private
+            accounts, uploads or external connectors are loaded.
           </p>
         </section>
       </main>
@@ -174,7 +175,13 @@ function OwnerWorkspace() {
   }
 
   const pairing = session && (
-    <Pairing key="pairing" client={client} role={session.role} onPairUpdate={handlePairUpdate} onAnnounce={announce} />
+    <Pairing
+      key="pairing"
+      client={client}
+      role={session.role}
+      onPairUpdate={handlePairUpdate}
+      onAnnounce={announce}
+    />
   );
 
   return (
@@ -213,7 +220,9 @@ function OwnerWorkspace() {
           </section>
         ) : session ? (
           <>
-            <h1 className="cs-sr-only">{session.role === 'a' ? 'Requester workspace' : 'Contributor workspace'}</h1>
+            <h1 className="cs-sr-only">
+              {session.role === 'a' ? 'Requester workspace' : 'Contributor workspace'}
+            </h1>
             {error ? (
               <p className="cs-alert" role="alert">
                 {error}
@@ -223,12 +232,16 @@ function OwnerWorkspace() {
             {session.role === 'a' && selectedRecording ? (
               <RequestMoment
                 key={selectedRecording.versionId}
-                initialPosition={selection?.versionId === selectedRecording.versionId ? selection.position : undefined}
+                initialPosition={
+                  selection?.versionId === selectedRecording.versionId ? selection.position : undefined
+                }
                 videoRef={original}
                 client={client}
                 pairAlias={pair.pairAlias ?? ''}
                 cues={tracks[selectedRecording.versionId] ?? []}
-                pairActive={pair.status === 'active' && pair.collectionAlias === selectedRecording.collectionAlias}
+                pairActive={
+                  pair.status === 'active' && pair.collectionAlias === selectedRecording.collectionAlias
+                }
                 recording={selectedRecording}
                 onWishCreated={(w) => setLatestWish(w)}
                 onAnnounce={announce}
@@ -247,11 +260,18 @@ function OwnerWorkspace() {
                 onReturn={handleSelectRec}
               />
             ) : (
-              <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
+              <ReviewInbox
+                key={pair.status}
+                active={pair.status === 'active'}
+                client={client}
+                onAnnounce={announce}
+              />
             )}
 
             {session.role === 'b' && pair.status === 'active' ? (
               <SharedViews client={client} announce={announce} />
+            ) : session.role === 'a' && pair.status === 'active' ? (
+              <Keepsake client={client} role="a" />
             ) : null}
             {session.role === 'b' && pair.status === 'active' ? <Collection client={client} /> : null}
             {session.role === 'b' && pair.boxSelected ? null : (
@@ -274,7 +294,9 @@ function OwnerWorkspace() {
             <h1 id="signin-heading" className="cs-heading">
               Sign in
             </h1>
-            <p className="cs-copy">Use your local Countershot owner account. Sessions stay isolated to this origin.</p>
+            <p className="cs-copy">
+              Use your local Countershot owner account. Sessions stay isolated to this origin.
+            </p>
             {error ? (
               <p className="cs-alert" role="alert">
                 {error}

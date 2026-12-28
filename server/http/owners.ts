@@ -1,5 +1,6 @@
 import { mountCollection } from './collection.js';
 import type { ModelSetup } from '../agent/model.js';
+import { mountSaves } from './saves.js';
 import { mountGrants } from './grants.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +37,8 @@ export interface OwnerAppOptions {
 
 export function createOwnerApp(options: OwnerAppOptions): Express {
   const clock = options.clock ?? (() => Date.now());
-  const mediaDir = options.mediaDir ?? path.join(path.dirname(options.db.location() ?? process.cwd()), 'media');
+  const mediaDir =
+    options.mediaDir ?? path.join(path.dirname(options.db.location() ?? process.cwd()), 'media');
 
   const app = express();
   app.disable('x-powered-by');
@@ -84,6 +86,16 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
   api.get('/session', session.requireSession, session.getSessionHandler);
   api.delete('/session', session.requireSession, session.requireCsrf, session.logoutHandler);
 
+  mountSaves(api, {
+    role: options.role,
+    db: options.db,
+    clock,
+    peer: options.searchPeer,
+    consentPeer: options.consentPeer,
+    outputAlias: options.outputFolderAlias,
+    requireSession: session.requireSession,
+    requireCsrf: session.requireCsrf,
+  });
   mountConsentRoutes(api, {
     role: options.role,
     db: options.db,
@@ -163,7 +175,11 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
         }
       | undefined;
 
-    if (!row || row.owner_id !== sess.ownerId || (row.session_hash !== null && row.session_hash !== sess.tokenHash)) {
+    if (
+      !row ||
+      row.owner_id !== sess.ownerId ||
+      (row.session_hash !== null && row.session_hash !== sess.tokenHash)
+    ) {
       throw new ApiError('not_found', 'Operation not found.', 'Check your active tasks list.');
     }
 
@@ -185,7 +201,9 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
 
   // Unimplemented later routes fail closed with 404 JSON — never fall back to static HTML.
   api.use((_req: Request, _res: Response, next: NextFunction) => {
-    next(new ApiError('not_found', 'API endpoint not available.', 'Check your current role and feature status.'));
+    next(
+      new ApiError('not_found', 'API endpoint not available.', 'Check your current role and feature status.'),
+    );
   });
 
   app.use('/api', api);
@@ -194,6 +212,7 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
   app.use((req: Request, _res: Response, next: NextFunction) => {
     const cleanPath = req.path;
     if (
+      cleanPath.startsWith('/sample/api') ||
       cleanPath.startsWith('/media') ||
       cleanPath.startsWith('/private') ||
       cleanPath.split('/').some((seg) => seg.startsWith('.') && seg.length > 0)

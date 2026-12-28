@@ -72,6 +72,31 @@ describe('US1 peer comparison, query isolation, batching and closure contract (T
     assert.equal(ack.acknowledged, true);
     assert.equal('landmarks' in ack, false);
 
+    // B alone may ask for this untimed projection (T199).
+    const featureScope = {
+      pairAlias: queryBody.pairAlias,
+      pairRevision: 1,
+      wishAlias: queryBody.wishAlias,
+      wishRevision: 1,
+      attempt: 1,
+      extractorVersion: EXTRACTOR_VERSION,
+      deadlineAt: expiry,
+    };
+    const features = (changes = {}, secret = cluster.peerSecrets.bToC) =>
+      fetch(cluster.peerUrls.cCompare + '/queries/q-1/features', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + secret },
+        body: JSON.stringify({ ...featureScope, ...changes }),
+      });
+    assert.ok([401, 403].includes((await features({}, cluster.peerSecrets.aToC)).status));
+    assert.ok([401, 403].includes((await features({}, 'visitor')).status));
+    assert.equal((await features({ attempt: 2 })).status, 409);
+    assert.equal((await features({ deadlineAt: new Date().toISOString() })).status, 409);
+    const projection = await features();
+    assert.equal(projection.status, 200);
+    assert.match(projection.headers.get('cache-control')!, /no-store/);
+    const { project } = await import('../../server/media/projection.js');
+    assert.deepEqual(await projection.json(), project(queryBody.landmarks, 0, wire.lengthMs));
     // B compares shifted landmarks (k = 10400 ms -> d = k - 5000 = +5400 ms).
     const cmpRes = await fetch(`${cluster.peerUrls.cCompare}/compare`, {
       method: 'POST',
@@ -110,19 +135,27 @@ describe('US1 peer comparison, query isolation, batching and closure contract (T
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cluster.peerSecrets.bToC}` },
         body: JSON.stringify({
-          queryAlias: 'q-1', pairAlias: queryBody.pairAlias, pairRevision: 1,
-          wishAlias: queryBody.wishAlias, wishRevision: 1, attempt: 1, extractorVersion: EXTRACTOR_VERSION,
-          batchIndex: 0, batchTotal: 1, candidates: [{ candidateAlias: 'cand-1', landmarks: queryBody.landmarks }],
+          queryAlias: 'q-1',
+          pairAlias: queryBody.pairAlias,
+          pairRevision: 1,
+          wishAlias: queryBody.wishAlias,
+          wishRevision: 1,
+          attempt: 1,
+          extractorVersion: EXTRACTOR_VERSION,
+          batchIndex: 0,
+          batchTotal: 1,
+          candidates: [{ candidateAlias: 'cand-1', landmarks: queryBody.landmarks }],
           ...changed,
         }),
       });
       assert.equal(stale.status, 409);
     }
-    const retry = (changes: object) => fetch(`${cluster.peerUrls.cQuery}/queries/q-1`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${cluster.peerSecrets.aToC}` },
-      body: JSON.stringify({ ...queryBody, ...changes }),
-    });
+    const retry = (changes: object) =>
+      fetch(`${cluster.peerUrls.cQuery}/queries/q-1`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${cluster.peerSecrets.aToC}` },
+        body: JSON.stringify({ ...queryBody, ...changes }),
+      });
     assert.equal((await retry({})).status, 200);
     assert.equal((await retry({ instantMs: 100 })).status, 409);
     assert.equal((await retry({ attempt: 4 })).status, 400);
@@ -139,9 +172,16 @@ describe('US1 peer comparison, query isolation, batching and closure contract (T
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${cluster.peerSecrets.bToC}` },
       body: JSON.stringify({
-        queryAlias: 'q-1', pairAlias: queryBody.pairAlias, pairRevision: 1,
-        wishAlias: queryBody.wishAlias, wishRevision: 1, attempt: 1, extractorVersion: EXTRACTOR_VERSION,
-        batchIndex: 0, batchTotal: 1, candidates: [{ candidateAlias: 'changed', landmarks: queryBody.landmarks }],
+        queryAlias: 'q-1',
+        pairAlias: queryBody.pairAlias,
+        pairRevision: 1,
+        wishAlias: queryBody.wishAlias,
+        wishRevision: 1,
+        attempt: 1,
+        extractorVersion: EXTRACTOR_VERSION,
+        batchIndex: 0,
+        batchTotal: 1,
+        candidates: [{ candidateAlias: 'changed', landmarks: queryBody.landmarks }],
       }),
     });
     assert.equal(changedPage.status, 409);

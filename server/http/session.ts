@@ -70,7 +70,12 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function verifyPassword(password: string, storedHashHex: string, storedSaltHex: string, kdfParamsJson: string): boolean {
+function verifyPassword(
+  password: string,
+  storedHashHex: string,
+  storedSaltHex: string,
+  kdfParamsJson: string,
+): boolean {
   const params = JSON.parse(kdfParamsJson) as { N: number; r: number; p: number; keyLen: number };
   const derived = crypto.scryptSync(password, Buffer.from(storedSaltHex, 'hex'), params.keyLen, {
     N: params.N,
@@ -105,7 +110,11 @@ export function createSessionHandlers(options: SessionServiceOptions) {
   function assertOrigin(req: Request): void {
     const origin = req.headers.origin;
     if (typeof origin !== 'string' || origin !== options.allowedOrigin) {
-      throw new ApiError('forbidden', 'Request origin is not permitted.', 'Use this application from its own address.');
+      throw new ApiError(
+        'forbidden',
+        'Request origin is not permitted.',
+        'Use this application from its own address.',
+      );
     }
   }
 
@@ -155,11 +164,16 @@ export function createSessionHandlers(options: SessionServiceOptions) {
     // heartbeat must not count as activity on the owner's sign-in session.
     const background =
       (req.method === 'GET' && req.headers['x-countershot-poll'] === '1') ||
-      (req.method === 'POST' && req.route?.path === '/wishes/:id/playback' && req.body?.action === 'renew');
-    const nextIdleIso = background ? row.idle_expires_at : new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
-    if (!background) options.db
-      .prepare('UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE token_hash = ?')
-      .run(new Date(nowMs).toISOString(), nextIdleIso, tokenHash);
+      (req.method === 'POST' &&
+        ['/wishes/:id/playback', '/saves/:id/authorize'].includes(req.route?.path) &&
+        req.body?.action === 'renew');
+    const nextIdleIso = background
+      ? row.idle_expires_at
+      : new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
+    if (!background)
+      options.db
+        .prepare('UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE token_hash = ?')
+        .run(new Date(nowMs).toISOString(), nextIdleIso, tokenHash);
 
     return {
       tokenHash: row.token_hash,
@@ -177,7 +191,9 @@ export function createSessionHandlers(options: SessionServiceOptions) {
   function requireSession(req: Request, _res: Response, next: NextFunction): void {
     const sess = lookupSession(req);
     if (!sess) {
-      next(new ApiError('unauthorized', 'Your session is missing or has expired.', 'Sign in again to continue.'));
+      next(
+        new ApiError('unauthorized', 'Your session is missing or has expired.', 'Sign in again to continue.'),
+      );
       return;
     }
     req.countershotSession = sess;
@@ -193,7 +209,11 @@ export function createSessionHandlers(options: SessionServiceOptions) {
       }
       const header = req.headers['x-csrf-token'];
       if (typeof header !== 'string' || !timingSafeStringEqual(header, sess.csrfToken)) {
-        throw new ApiError('forbidden', 'Missing or invalid request confirmation token.', 'Reload the page and retry.');
+        throw new ApiError(
+          'forbidden',
+          'Missing or invalid request confirmation token.',
+          'Reload the page and retry.',
+        );
       }
       next();
     } catch (err) {
@@ -208,7 +228,11 @@ export function createSessionHandlers(options: SessionServiceOptions) {
       const username = body.username;
       const password = body.password;
       if (!isNonEmptyString(username, 64) || !isNonEmptyString(password, 256)) {
-        throw new ApiError('bad_request', 'Username and password are required.', 'Enter both fields and try again.');
+        throw new ApiError(
+          'bad_request',
+          'Username and password are required.',
+          'Enter both fields and try again.',
+        );
       }
 
       const nowMs = clock();
@@ -240,7 +264,8 @@ export function createSessionHandlers(options: SessionServiceOptions) {
           }
         | undefined;
 
-      const valid = owner && verifyPassword(password, owner.password_hash, owner.password_salt, owner.kdf_params);
+      const valid =
+        owner && verifyPassword(password, owner.password_hash, owner.password_salt, owner.kdf_params);
       if (!owner || !valid) {
         const nextCount = bucket && bucket.resetAtMs > nowMs ? bucket.count + 1 : 1;
         const resetAtMs = bucket && bucket.resetAtMs > nowMs ? bucket.resetAtMs : nowMs + LOGIN_WINDOW_MS;
@@ -253,7 +278,11 @@ export function createSessionHandlers(options: SessionServiceOptions) {
             new Date(resetAtMs).toISOString(),
           );
         }
-        throw new ApiError('unauthorized', 'Invalid username or password.', 'Check your credentials and try again.');
+        throw new ApiError(
+          'unauthorized',
+          'Invalid username or password.',
+          'Check your credentials and try again.',
+        );
       }
 
       loginFailures.delete(bucketKey);
@@ -279,7 +308,17 @@ export function createSessionHandlers(options: SessionServiceOptions) {
           `INSERT INTO sessions (token_hash, owner_id, origin, csrf_token, issued_at, last_seen_at, idle_expires_at, absolute_expires_at, credential_version)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(tokenHash, owner.id, options.allowedOrigin, csrfToken, issuedAt, issuedAt, idleExpiresAt, absoluteExpiresAt, owner.credential_version);
+        .run(
+          tokenHash,
+          owner.id,
+          options.allowedOrigin,
+          csrfToken,
+          issuedAt,
+          issuedAt,
+          idleExpiresAt,
+          absoluteExpiresAt,
+          owner.credential_version,
+        );
 
       res.setHeader('Set-Cookie', formatSetCookie(newToken, ABSOLUTE_TIMEOUT_MS / 1000));
       const info: SessionInfo = {

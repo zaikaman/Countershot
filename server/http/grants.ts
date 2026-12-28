@@ -105,6 +105,7 @@ export function mountGrants(api: Router, ctx: ReviewRouteOptions) {
           status,
           recipientLabel: g?.terms.recipientLabel,
           label: g?.terms.label,
+          durationMs:g?.terms.durationMs,
           cleanup: removal?.obligation_id ? 'overdue' : g ? 'retained' : (removal?.status ?? 'pending'),
         };
       });

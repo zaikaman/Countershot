@@ -46,7 +46,7 @@ export async function startWishSearchOnA(
 ): Promise<WishRecord> {
   const nowMs = clock();
   const pair = getPairByAlias(db, input.pairAlias);
-  if (!pair || pair.status !== 'active' || Date.parse(pair.expiresAt) <= nowMs) {
+  if (!pair || !pair.featureProcessingConsent || pair.status !== 'active' || Date.parse(pair.expiresAt) <= nowMs) {
     throw new Error('permission_lost:Active pairing and consent are required.');
   }
 
@@ -134,6 +134,9 @@ export async function startWishSearchOnA(
       if (!current()) break;
       const attempt = index + 1;
       if (index > 0) {
+        // Retire the old descriptor before opening the next authorized window.
+        await peer.deleteQueryOnC(queryAlias);
+        if (!current()) break;
         queryAlias = `q-${crypto.randomUUID()}`;
         updateWishProgressOnA(db, clock(), wish.wishId, {
           state: 'searching',

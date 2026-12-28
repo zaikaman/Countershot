@@ -6,6 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AnalysisWorkerError, getDefaultAnalysisWorkerPool } from '../media/analysis-worker.js';
 import { loadThresholds } from '../media/compare.js';
 import { EXTRACTOR_VERSION } from '../media/features.js';
+import { project } from '../media/projection.js';
 import { deleteQueryOnC, getQueryOnC, storeQueryOnC, type StoredLandmark } from '../store/features.js';
 import { ApiError, assertExactKeys } from './errors.js';
 import { isNonEmptyString } from '../../shared/contracts.js';
@@ -172,6 +173,43 @@ export function mountMatcherCompareRoutes(
   db: DatabaseSync,
   clock: () => number,
 ): void {
+  app.post('/queries/:alias/features', auth, (req, res) => {
+    if (res.locals.peerSender !== 'b')
+      throw new ApiError('forbidden', 'Only the contributor can search.', 'Check the caller.');
+    const body = assertExactKeys(req.body, [
+      'pairAlias',
+      'pairRevision',
+      'wishAlias',
+      'wishRevision',
+      'attempt',
+      'extractorVersion',
+      'deadlineAt',
+    ]);
+    const q = getQueryOnC(db, String(req.params.alias));
+    if (!q || Date.parse(q.expiresAt) <= clock())
+      throw new ApiError('gone', 'Search expired.', 'Submit a new selection.');
+    const stage = db.prepare('SELECT stage FROM enrollment WHERE wish=?').get(q.wishAlias)?.stage;
+    if (
+      q.expiresAt !== body.deadlineAt ||
+      q.extractorVersion !== EXTRACTOR_VERSION ||
+      q.extractorVersion !== body.extractorVersion ||
+      q.attempt !== body.attempt ||
+      q.pairAlias !== body.pairAlias ||
+      q.pairRevision !== body.pairRevision ||
+      q.wishAlias !== body.wishAlias ||
+      q.wishRevision !== body.wishRevision ||
+      (stage && (stage !== 'active' || !q.saved)) ||
+      db
+        .prepare('SELECT 1 FROM terminal_scopes WHERE scope_key IN (?,?,?)')
+        .get('pair:' + q.pairAlias, 'wish:' + q.pairAlias + ':' + q.wishAlias, 'query:' + q.queryAlias)
+    )
+      throw new ApiError('conflict', 'Inactive search scope.', 'Refresh the request.');
+    if (db.prepare('SELECT 1 FROM matcher_queries WHERE wish_alias=? AND attempt>?').get(q.wishAlias, q.attempt))
+      throw new ApiError('conflict', 'Superseded search window.', 'Refresh the request.');
+    const result = project(q.landmarks, 0, q.lengthMs);
+    if (!result) throw new ApiError('unprocessable_entity', 'Insufficient sound.', 'Choose another interval.');
+    res.set('Cache-Control', 'no-store').json(result);
+  });
   app.post('/compare', auth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const sender = res.locals.peerSender as string;

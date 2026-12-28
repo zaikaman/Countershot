@@ -1,6 +1,7 @@
 {
   "version": "cal-a4-s1500-r2",
   "extractorVersion": "spec-v3",
+  "projectionVersion": "spec-v3-pair20-h16x8-8000x4000-v1",
   "lagBinMs": 10,
   "minAnchors": 4,
   "minSpreadMs": 1500,

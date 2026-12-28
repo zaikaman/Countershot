@@ -11,7 +11,7 @@ export const digest = (bytes: Buffer) => createHash('sha256').update(bytes).dige
 
 // White and a high-frequency marker outside [4,10), blue and a nonperiodic test signal inside.
 // Add spoken markers using the offline system voice on the Windows verification host.
-export function markers(root: string, complex = false, rate = '25') {
+export function markers(root: string, complex = false, rate = '25', secondView = false) {
   const file = path.join(root, 'marker.mp4');
   const speech = complex && process.platform === 'win32';
   if (speech)
@@ -30,7 +30,18 @@ export function markers(root: string, complex = false, rate = '25') {
     ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=4000\nEND=5000\ntitle=Secret\n',
   );
   const pattern = [420, 780, 1140, 560, 1420, 880, 620, 1290, 490, 1020]
-    .map((f, i) => 'between(t,' + (4.2 + i * 0.56) + ',' + (4.5 + i * 0.56) + ')*0.5*sin(2*PI*' + f + '*t)')
+    .map(
+      (f, i) =>
+        'between(t,' +
+        (4.2 + i * 0.56) +
+        ',' +
+        (4.5 + i * 0.56) +
+        ')*' +
+        (secondView ? 0.25 : 0.5) +
+        '*sin(2*PI*' +
+        f +
+        '*t)',
+    )
     .join('+');
   execFileSync(
     'ffmpeg',
@@ -40,7 +51,7 @@ export function markers(root: string, complex = false, rate = '25') {
       '-f',
       'lavfi',
       '-i',
-      `color=blue:s=160x120:r=${rate}:d=12,drawbox=color=white:t=fill:enable='lt(t,4)+gte(t,10)'`,
+      `color=${secondView ? 'cyan' : 'blue'}:s=160x120:r=${rate}:d=12,drawbox=color=white:t=fill:enable='lt(t,4)+gte(t,10)'`,
       '-f',
       'lavfi',
       '-i',
@@ -128,7 +139,13 @@ export async function signIn(cluster: TestCluster, role: 'a' | 'b') {
   });
   const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
   const { csrfToken } = (await login.json()) as { csrfToken: string };
-  return (url: string, method = 'GET', body?: unknown, tag?: number | string, extra: Record<string, string> = {}) =>
+  return (
+    url: string,
+    method = 'GET',
+    body?: unknown,
+    tag?: number | string,
+    extra: Record<string, string> = {},
+  ) =>
     fetch(origin + '/api/' + url, {
       method,
       headers: {
@@ -140,7 +157,9 @@ export async function signIn(cluster: TestCluster, role: 'a' | 'b') {
         ...(tag ? { 'if-match': '"' + tag + '"' } : {}),
         ...extra,
       },
-      ...(body !== undefined ? { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body) } : {}),
+      ...(body !== undefined
+        ? { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body) }
+        : {}),
     });
 }
 
@@ -166,7 +185,13 @@ export type Release = {
   durationMs: number;
   label: string;
 };
-export async function fixture(t: { after(cleanup: () => Promise<void>): void }, complex = false, rate = '25') {
+export async function fixture(
+  t: { after(cleanup: () => Promise<void>): void },
+  complex = false,
+  rate = '25',
+  box?: import('../../server/integrations/box.js').BoxSource,
+  distinctViews = false,
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'us2-'));
   let stop: TestCluster['stop'] | undefined = undefined;
   t.after(async () => {
@@ -180,7 +205,7 @@ export async function fixture(t: { after(cleanup: () => Promise<void>): void }, 
   const bytes = fs.readFileSync(file);
   let now = Date.now();
   const clock = () => now;
-  const cluster = await startTestCluster({ dataRoot: root, clock });
+  const cluster = await startTestCluster({ dataRoot: root, clock, ...(box && { box }) });
   stop = cluster.stop;
   const a = await signIn(cluster, 'a'),
     b = await signIn(cluster, 'b');
@@ -198,8 +223,11 @@ export async function fixture(t: { after(cleanup: () => Promise<void>): void }, 
   const { versionId } = await ok<{ versionId: string }>(
     a('recordings', 'POST', bytes, undefined, { 'x-collection-alias': 'alex-local' }),
   );
+  const other = path.join(root, 'other');
+  if (distinctViews) fs.mkdirSync(other);
+  const jo = distinctViews ? fs.readFileSync(markers(other, complex, rate, true)) : bytes;
   const source = await ok<{ versionId: string; recordingId: string }>(
-    b('recordings', 'POST', bytes, undefined, { 'x-collection-alias': 'jo-local' }),
+    b('recordings', 'POST', jo, undefined, { 'x-collection-alias': 'jo-local' }),
   );
   const request = async () => {
     const w = await ok<{ wishId: string; state: string }>(
@@ -213,7 +241,9 @@ export async function fixture(t: { after(cleanup: () => Promise<void>): void }, 
       }),
     );
     assert.equal(w.state, 'review');
-    const { items } = await ok<{ items: { reviewId: string; wishAlias: string; deadlineAt: string }[] }>(b('reviews'));
+    const { items } = await ok<{ items: { reviewId: string; wishAlias: string; deadlineAt: string }[] }>(
+      b('reviews'),
+    );
     const item = items.find((i) => i.wishAlias === w.wishId)!;
     const review = 'reviews/' + item.reviewId,
       wish = 'wishes/' + w.wishId;
@@ -221,7 +251,12 @@ export async function fixture(t: { after(cleanup: () => Promise<void>): void }, 
     const preview = (edits = {}, revision = 1) =>
       ok<Preview>(b(review + '/preview', 'POST', { ...trim, ...edits }, revision));
     const ack = (p: Preview) =>
-      b(review + '/acknowledge', 'POST', { reviewRevision: p.revision, previewDigest: p.previewDigest }, p.revision);
+      b(
+        review + '/acknowledge',
+        'POST',
+        { reviewRevision: p.revision, previewDigest: p.previewDigest },
+        p.revision,
+      );
     const approval = (p: Preview) => ({
       decision: 'approve',
       reviewRevision: p.revision,

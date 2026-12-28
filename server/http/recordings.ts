@@ -17,6 +17,7 @@ import {
 import { isNonEmptyString } from '../../shared/contracts.js';
 import { ApiError } from './errors.js';
 import { requireIfMatch } from './middleware.js';
+import { retireWindows } from '../store/windows.js';
 
 export interface RecordingsRouteOptions {
   role: 'a' | 'b';
@@ -230,9 +231,19 @@ export function mountRecordingUploadRoute(app: import('express').Express, option
                   cause: 'superseded',
                 });
               }
+              if (role === 'b') {
+                const g = db
+                  .prepare('SELECT pair FROM search_generations WHERE collection=? AND retired_at IS NULL')
+                  .get(collectionAlias);
+                if (g) retireWindows(db, clock, String(g.pair), current.versionId);
+              }
               db.prepare('DELETE FROM local_feature_index WHERE version_id = ?').run(current.versionId);
             }
             const recordingId = replaceRecordingId ?? `rec-${crypto.randomUUID()}`;
+            if (role === 'b')
+              db.prepare(
+                "UPDATE search_generations SET state='preparing',verified_at=NULL,corpus=-1 WHERE collection=? AND retired_at IS NULL",
+              ).run(collectionAlias);
             const rec = registerRecordingVersion(options.db, options.clock(), {
               recordingId,
               collectionAlias,

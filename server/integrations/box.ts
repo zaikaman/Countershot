@@ -13,6 +13,9 @@ export interface BoxSource {
   ownerStorageMiB?: number;
   account: string;
   folder: string;
+  output?: string | undefined;
+  outputAlias?: string | undefined;
+  simulated?: boolean;
   discover: Discovery;
   request: RequestFn;
 }
@@ -21,6 +24,8 @@ export function configuredBox(config: RoleConfig): BoxSource | undefined {
   return {
     account: config.boxAccount ?? '',
     ownerStorageMiB: config.limits.ownerStorageMiB,
+    output: config.boxOutputFolder,
+    outputAlias: config.boxOutputAlias ?? undefined,
     folder: config.boxFolder ?? '',
     base: config.boxGateway ?? '',
     discover: discover('box'),
@@ -36,7 +41,11 @@ export class BoxFailure extends Error {
   }
 }
 const numeric = (s: unknown): s is string => typeof s === 'string' && /^\d{1,32}$/.test(s);
-const fields = 'id,type,parent,file_version,size';
+const fields = 'id,type,name,parent,file_version,size';
+function reserved(value:unknown){
+ if(typeof value!=='string'||!value.trim())throw new BoxFailure('invalid');
+ return /^countershot-[a-f0-9-]{36}\.mp4$/i.test(value);
+}
 async function read(source: BoxSource, path: string, download = false) {
   const response = await source.request(source.base + '/2.0/' + path, {
     redirect: 'error',
@@ -55,7 +64,7 @@ async function read(source: BoxSource, path: string, download = false) {
   }
   return response;
 }
-async function json(source: BoxSource, path: string) {
+export async function json(source: BoxSource, path: string) {
   const response = await read(source, path);
   return response ? ((await boundedJson(response)) as Record<string, unknown>) : null;
 }
@@ -145,6 +154,7 @@ export async function listPage(
     }
     for (const entry of entries) {
       if (entry?.type === 'folder' || entry?.type === 'web_link') continue;
+      if(entry?.type==='file'&&reserved(entry.name))continue;
       const file = fileEntry(entry);
       if (file.folder !== source.folder) throw new BoxFailure('changed');
       observe(db, source, scan.pair, scan.id, file);
@@ -177,7 +187,7 @@ export async function verifyVersion(db: DatabaseSync, clock: () => number, sourc
   checkPair(db, clock, o.pair, source);
   await verifyBox(source);
   const data = await json(source, 'files/' + o.item + '?fields=' + fields);
-  const file = data ? fileEntry(data) : null;
+  const file = data && !reserved(data.name) ? fileEntry(data) : null;
   checkPair(db, clock, o.pair, source);
   if (file && file.item !== o.item) throw new BoxFailure('invalid');
   if (!file || file.folder !== o.folder || file.version !== o.version) {
@@ -203,7 +213,7 @@ export async function verifyCached(
   if (!source || o.outcome !== 'indexed') throw new BoxFailure('restricted');
   await verifyVersion(db, clock, source, o);
 }
-export async function pinnedBytes(source: BoxSource, o: Observation) {
+export async function pinnedBytes(source: BoxSource, o: Pick<Observation,'item'|'version'>) {
   const response = await read(source, 'files/' + o.item + '/content?version=' + o.version, true);
   if (!response?.body) throw new BoxFailure('transient');
   return response.body.getReader();

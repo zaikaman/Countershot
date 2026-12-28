@@ -8,16 +8,33 @@ import { liveSession } from '../consent/authorize.js';
 import { restoreApproval } from '../../shared/placement.js';
 import { updateWishProgressOnA } from '../store/wishes.js';
 import { recordingIsIntact } from '../store/pairs.js';
+import { mountSaveExchange, mountSaveStatus } from './saves.js';
 import { mountReleases } from './grants.js';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { executeSearchOnB, type SearchPeerClient } from '../agent/search.js';
-import { applyInboundEvent, getReceiptForCaller, type PeerEventEnvelope, type PeerService } from '../store/events.js';
+import {
+  applyInboundEvent,
+  getReceiptForCaller,
+  type PeerEventEnvelope,
+  type PeerService,
+} from '../store/events.js';
 import { invalidateScope } from '../agent/close.js';
 import { runCleanupSweep } from '../store/cleanup.js';
 import { validAlias, validRevision, validateScope } from './comparison.js';
-import { DISCLOSURE_VERSION, recordPeerPairConsent, getPairByAlias, getRecordingVersion } from '../store/pairs.js';
+import {
+  DISCLOSURE_VERSION,
+  recordPeerPairConsent,
+  getPairByAlias,
+  getRecordingVersion,
+} from '../store/pairs.js';
 import { getWishOnA, getWishInstructionOnB as getWishOnBForCheck } from '../store/wishes.js';
 import { ApiError, assertExactKeys } from './errors.js';
 import { errorHandler, noStoreHeaders, strictJsonBody } from './middleware.js';
@@ -49,7 +66,14 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
   app.disable('x-powered-by');
   app.disable('etag');
   app.use(noStoreHeaders);
-  app.use(strictJsonBody({ maxBytes: 524_288 }));
+  const jsonBody = strictJsonBody({ maxBytes: 524_288 });
+  app.use((req, res, next) =>
+    options.listener === 'exchange' &&
+    req.method === 'POST' &&
+    /^\/saves\/[a-f0-9-]{36}\/film$/.test(req.path)
+      ? next()
+      : jsonBody(req, res, next),
+  );
 
   app.get('/health', (_req: Request, res: Response) => {
     const body: HealthResponse = {
@@ -75,13 +99,23 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
     const authHeader = req.headers.authorization;
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       next(
-        new ApiError('unauthorized', 'Service credential is required.', 'Configure the directional peer credential.'),
+        new ApiError(
+          'unauthorized',
+          'Service credential is required.',
+          'Configure the directional peer credential.',
+        ),
       );
       return;
     }
     const token = authHeader.slice('Bearer '.length).trim();
     if (!token) {
-      next(new ApiError('unauthorized', 'Empty service credential.', 'Configure the directional peer credential.'));
+      next(
+        new ApiError(
+          'unauthorized',
+          'Empty service credential.',
+          'Configure the directional peer credential.',
+        ),
+      );
       return;
     }
 
@@ -107,7 +141,9 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
         );
         return;
       }
-      next(new ApiError('unauthorized', 'Invalid service credential.', 'Verify service credentials and retry.'));
+      next(
+        new ApiError('unauthorized', 'Invalid service credential.', 'Verify service credentials and retry.'),
+      );
       return;
     }
 
@@ -126,7 +162,10 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
       ? {
           eventId: found.eventId,
           appliedRevision: found.appliedRevision,
-          status: found.status === 'ignored_stale' || found.status === 'ignored_terminal' ? found.status : 'applied',
+          status:
+            found.status === 'ignored_stale' || found.status === 'ignored_terminal'
+              ? found.status
+              : 'applied',
           appliedAt: found.appliedAt,
         }
       : { eventId, appliedRevision: null, status: 'unknown', appliedAt: null };
@@ -139,7 +178,13 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
 
   // Explicitly deny all unmounted or owner routes on internal listeners.
   app.use((_req: Request, _res: Response, next: NextFunction) => {
-    next(new ApiError('not_found', 'Endpoint not available on this listener.', 'Check the documented peer contract.'));
+    next(
+      new ApiError(
+        'not_found',
+        'Endpoint not available on this listener.',
+        'Check the documented peer contract.',
+      ),
+    );
   });
 
   app.use(errorHandler);
@@ -178,7 +223,10 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
       !validRevision(body.sequence) ||
       !validRevision(body.resourceRevision) ||
       !validRevision(body.pairRevision) ||
-      (body.kind !== 'pair.accepted' && body.kind !== 'pair.closed' && body.kind !== 'wish.closed' && !progress) ||
+      (body.kind !== 'pair.accepted' &&
+        body.kind !== 'pair.closed' &&
+        body.kind !== 'wish.closed' &&
+        !progress) ||
       (req.path === '/pair' && body.kind !== 'pair.accepted') ||
       (body.kind === 'wish.closed' || progress ? !validAlias(body.wishAlias) : body.wishAlias !== undefined)
     ) {
@@ -208,16 +256,30 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
         )
           throw new ApiError('conflict', 'Request changed.', 'Check the current scope.');
         if (env.kind === 'wish.checked') {
-          const { trigger, at, outcome, retry } = assertExactKeys(env.payload, ['trigger', 'at', 'outcome', 'retry']);
+          const { trigger, at, outcome, retry } = assertExactKeys(env.payload, [
+            'trigger',
+            'at',
+            'outcome',
+            'retry',
+          ]);
           if (
             (trigger !== 'manual' && trigger !== 'scheduled') ||
             typeof at !== 'string' ||
             !Number.isFinite(Date.parse(at)) ||
             (retry !== null && (typeof retry !== 'string' || !Number.isFinite(Date.parse(retry)))) ||
-            (outcome !== 'review' && outcome !== 'waiting' && outcome !== 'incomplete' && outcome !== 'paused')
+            (outcome !== 'review' &&
+              outcome !== 'waiting' &&
+              outcome !== 'incomplete' &&
+              outcome !== 'paused')
           )
             throw new ApiError('bad_request', 'Invalid check result.', 'Review the request.');
-          db.prepare('INSERT INTO check_history VALUES(?,?,?,?,?)').run(env.eventId, w.wishId, trigger, outcome, at);
+          db.prepare('INSERT INTO check_history VALUES(?,?,?,?,?)').run(
+            env.eventId,
+            w.wishId,
+            trigger,
+            outcome,
+            at,
+          );
           db.prepare('UPDATE wishes SET next_check_at=? WHERE wish_id=?').run(
             outcome === 'waiting'
               ? nextCheck(clock(), w.deadlineAt)
@@ -297,7 +359,8 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
               },
               { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs },
             );
-            if (restored.startA + p.adjustmentMs > w.selectedMs) throw new RangeError('Selected instant lost.');
+            if (restored.startA + p.adjustmentMs > w.selectedMs)
+              throw new RangeError('Selected instant lost.');
           } catch {
             throw new ApiError('unprocessable_entity', 'Invalid interval.', 'Check the release.');
           }
@@ -353,12 +416,15 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
           wishAlias: env.wishAlias,
           cause: env.kind,
           triggerAtMs:
-            typeof env.payload?.triggerAtMs === 'number' ? Math.min(clock(), env.payload.triggerAtMs) : clock(),
+            typeof env.payload?.triggerAtMs === 'number'
+              ? Math.min(clock(), env.payload.triggerAtMs)
+              : clock(),
         });
       }
       options.onPairChanged?.();
     });
-    if (result.status === 'conflict') throw new ApiError('conflict', result.reason, 'Reconcile event receipt.');
+    if (result.status === 'conflict')
+      throw new ApiError('conflict', result.reason, 'Reconcile event receipt.');
     if (!progress && event.kind !== 'pair.accepted') {
       await runCleanupSweep(db, clock, { deleteQueryOnC: options.deleteQueryOnC });
     }
@@ -376,6 +442,7 @@ export interface ExchangeRouteOptions {
 }
 
 export function mountExchangeRoutes(app: Express, auth: RequestHandler, options: ExchangeRouteOptions): void {
+  mountSaveExchange(app, auth, { ...options, role: 'b', peer: options.searchPeer });
   mountEnrollment(app, auth, options.db, options.clock, 'b');
   mountEvents(app, auth, options, 'a');
   mountReleases(app, auth, { ...options, peer: options.searchPeer });
@@ -389,7 +456,11 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
       const w = getWishOnBForCheck(db, ack.id);
       if (!w?.saved || w.state === 'closed' || w.state === 'review')
         throw new ApiError('conflict', 'Check unavailable.', 'Refresh the request.');
-      const id = queueScan(db, clock, pair, 'manual', { wish: ack.id, revision: ack.rev, operation: ack.operation });
+      const id = queueScan(db, clock, pair, 'manual', {
+        wish: ack.id,
+        revision: ack.rev,
+        operation: ack.operation,
+      });
       await runScan(ctx, 'manual', { id });
       recordCommand(db, clock, 'b', ack.eventId, ack.operation, ack.rev, ack.digest);
     }
@@ -399,7 +470,11 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
     try {
       const sender = res.locals.peerSender as PeerService;
       if (sender !== 'a') {
-        throw new ApiError('forbidden', 'Only requester A may submit requests.', 'Use the permitted peer direction.');
+        throw new ApiError(
+          'forbidden',
+          'Only requester A may submit requests.',
+          'Use the permitted peer direction.',
+        );
       }
       const body = assertExactKeys(req.body, [
         'pairAlias',
@@ -473,7 +548,11 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
   app.post('/close', auth, async (req: Request, res: Response) => {
     const sender = res.locals.peerSender as PeerService;
     if (sender !== 'a') {
-      throw new ApiError('forbidden', 'Only requester A may close via exchange.', 'Use the permitted peer direction.');
+      throw new ApiError(
+        'forbidden',
+        'Only requester A may close via exchange.',
+        'Use the permitted peer direction.',
+      );
     }
     const body = assertExactKeys(req.body, ['pairAlias', 'pairRevision', 'wishAlias', 'cause']);
     if (
@@ -494,6 +573,7 @@ export function mountExchangeRoutes(app: Express, auth: RequestHandler, options:
 }
 
 export interface StatusRouteOptions {
+  consentPeer?: ScopePeer | undefined;
   db: DatabaseSync;
   clock: () => number;
   deleteQueryOnC?: ((alias: string) => Promise<void>) | undefined;
@@ -501,6 +581,7 @@ export interface StatusRouteOptions {
 }
 
 export function mountStatusRoutes(app: Express, auth: RequestHandler, options: StatusRouteOptions): void {
+  mountSaveStatus(app, auth, { ...options, role: 'a' });
   mountEvents(app, auth, options, 'b');
 
   app.get('/active/:alias', auth, async (req: Request, res: Response) => {
@@ -525,7 +606,9 @@ export function mountStatusRoutes(app: Express, auth: RequestHandler, options: S
       .prepare('SELECT status, scope_revision, expires_at FROM pairs WHERE pair_alias = ?')
       .get(wish.pairAlias) as { status: string; scope_revision: number; expires_at: string } | undefined;
     const nowMs = options.clock();
-    const pairActive = Boolean(pairRow && pairRow.status === 'active' && Date.parse(pairRow.expires_at) > nowMs);
+    const pairActive = Boolean(
+      pairRow && pairRow.status === 'active' && Date.parse(pairRow.expires_at) > nowMs,
+    );
     const version = getRecordingVersion(options.db, wish.sourceVersionId);
     let permitted = true;
     if (req.headers['x-playback-check'] !== undefined) {
@@ -572,7 +655,11 @@ export function mountStatusRoutes(app: Express, auth: RequestHandler, options: S
         wish.state === 'review' ||
         wish.state === 'ready') &&
       Date.parse(wish.deadlineAt) > nowMs;
+    const release = approvedView(options.db, alias, nowMs);
     res.status(200).json({
+      ...(release && wishActive && pairActive
+        ? { release: { grantAlias: release.grantAlias, grantRevision: release.grantRevision } }
+        : {}),
       active: Boolean(pairActive && wishActive),
       pairAlias: wish.pairAlias,
       aVersionRef: wish.sourceVersionId,

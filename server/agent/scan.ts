@@ -7,7 +7,7 @@ import { atomic } from '../store/database.js';
 import { commitWithOutboxEvent } from '../store/events.js';
 import { corpusRevision, currentScan, iso, queueScan, type Scan } from '../store/scans.js';
 import { binding, inventory, listPage, verifyCached, verifyBox, BoxFailure } from '../integrations/box.js';
-import { indexObserved } from './index.js';
+import { indexObserved, prepareCollection } from './index.js';
 import { executeSearchOnB, type SearchPeerClient } from './search.js';
 import { expireScopes, reconcileScope, type ScopePeer } from './close.js';
 import { recovery } from './recovery.js';
@@ -186,6 +186,16 @@ export async function runScan(
       )
         throw new BoxFailure('changed');
     };
+    // Retired IDs must disappear before the provider inventory can be accepted.
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM search_windows w JOIN search_generations g ON w.generation=g.id WHERE g.pair=? AND w.state='retired'",
+        )
+        .get(scope)
+    )
+      await reconcileScope(db, clock, ctx.consentPeer);
+    await prepareCollection(db, clock, scope, versions, verifySnapshot);
     for (const w of saved(db, scope)) {
       if (!(await active(w))) continue;
       if (db.prepare('SELECT 1 FROM scan_results WHERE scan=? AND wish=? AND corpus=?').get(id, w.wishAlias, corpus))
@@ -220,7 +230,7 @@ export async function runScan(
           onReview: () => record('review'),
         });
         if (result.state === 'review') continue;
-        if (result.state === 'incomplete' || result.state === 'needs_input') throw Error('Check incomplete');
+        if (result.state !== 'miss') throw Error('Check incomplete');
       }
       if (await active(w)) atomic(db, () => record('waiting'));
     }

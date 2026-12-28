@@ -498,3 +498,59 @@ CREATE TABLE IF NOT EXISTS model_decisions (
 CREATE TABLE IF NOT EXISTS scan_results (
  scan TEXT NOT NULL,wish TEXT NOT NULL,corpus INTEGER NOT NULL,PRIMARY KEY(scan,wish,corpus)
 );
+
+-- Only B resolves a random search namespace or document ID to local recordings.
+CREATE TABLE IF NOT EXISTS search_generations (
+ id TEXT PRIMARY KEY, pair TEXT NOT NULL, revision INTEGER NOT NULL, collection TEXT NOT NULL,
+ binding TEXT NOT NULL, projection TEXT NOT NULL, corpus INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('preparing','searchable','retired')),
+ verified_at TEXT, retired_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_search_scope ON search_generations(pair) WHERE retired_at IS NULL;
+CREATE TABLE IF NOT EXISTS search_windows (
+ id TEXT PRIMARY KEY, generation TEXT NOT NULL REFERENCES search_generations(id),
+ version TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('pending','sent','visible','insufficient','retired','deleted')),
+ lsn TEXT, writing TEXT, removal TEXT,
+ UNIQUE(generation,version,start_ms,end_ms)
+);
+CREATE INDEX IF NOT EXISTS active_windows ON search_windows(generation,state);
+CREATE TABLE IF NOT EXISTS retrieval_attempts (
+ id INTEGER PRIMARY KEY, wish TEXT NOT NULL, revision INTEGER NOT NULL, attempt INTEGER NOT NULL,
+ corpus INTEGER NOT NULL, generation TEXT NOT NULL, ranking TEXT NOT NULL,
+ first_hits TEXT NOT NULL, expanded INTEGER NOT NULL, expanded_hits TEXT,
+ evidence TEXT NOT NULL, outcome TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS immutable_retrieval_attempt BEFORE UPDATE ON retrieval_attempts
+BEGIN
+ SELECT RAISE(ABORT,'Retrieval attempts are immutable');
+END;
+-- Evaluation reads this local projection of ranks and bounds. No query vectors.
+CREATE VIEW IF NOT EXISTS retrieval_evaluation AS
+ SELECT a.id,a.wish,a.revision,a.attempt,a.corpus,a.ranking,a.outcome,a.evidence,
+   h.key+1 rank,w.version,w.start_ms,w.end_ms,'initial' pass
+ FROM retrieval_attempts a JOIN json_each(a.first_hits) h
+ JOIN search_windows w ON w.generation=a.generation AND w.id=h.value
+ UNION ALL
+ SELECT a.id,a.wish,a.revision,a.attempt,a.corpus,a.ranking,a.outcome,a.evidence,
+   h.key+1,w.version,w.start_ms,w.end_ms,'expanded'
+ FROM retrieval_attempts a JOIN json_each(a.expanded_hits) h
+ JOIN search_windows w ON w.generation=a.generation AND w.id=h.value;
+
+-- One immutable offer per save. Receiving a film fixes its digest exactly once.
+CREATE TABLE IF NOT EXISTS saves (
+ id TEXT PRIMARY KEY, wish TEXT NOT NULL, terms TEXT NOT NULL, destination TEXT,
+ state TEXT NOT NULL, expiry INTEGER NOT NULL, digest TEXT, bytes INTEGER,
+ preview_session TEXT, acknowledged TEXT, decision TEXT, decided_at TEXT, actor TEXT,
+ transfer_id TEXT UNIQUE, transfer_at TEXT, dispatch_at INTEGER, receipt TEXT,
+ closed_at INTEGER, notified TEXT, retries INTEGER NOT NULL DEFAULT 0, retry_at INTEGER,
+ CHECK ((digest IS NULL) = (bytes IS NULL))
+);
+CREATE INDEX IF NOT EXISTS saves_wish ON saves(wish);
+CREATE UNIQUE INDEX IF NOT EXISTS one_offer ON saves(wish) WHERE closed_at IS NULL AND dispatch_at IS NULL;
+CREATE TRIGGER IF NOT EXISTS fixed_save BEFORE UPDATE ON saves
+ WHEN NEW.terms != OLD.terms OR NEW.id != OLD.id OR NEW.wish != OLD.wish OR NEW.expiry != OLD.expiry
+ OR NEW.destination IS NOT OLD.destination OR (OLD.digest IS NOT NULL AND (NEW.digest IS NOT OLD.digest OR NEW.bytes IS NOT OLD.bytes))
+ OR (OLD.dispatch_at IS NOT NULL AND NEW.dispatch_at IS NOT OLD.dispatch_at)
+ OR (OLD.decision IS NOT NULL AND NEW.decision IS NOT OLD.decision)
+ BEGIN SELECT RAISE(ABORT,'Immutable save'); END;

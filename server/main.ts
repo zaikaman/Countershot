@@ -1,6 +1,9 @@
 import { recoverFollowUp } from './agent/enroll.js';
 import { modelSetup } from './agent/model.js';
+import { recoverSaves } from './http/saves.js';
 import { configuredBox } from './integrations/box.js';
+import { configuredIndex } from './integrations/pinecone.js';
+import { bindIndex } from './store/windows.js';
 import { recoverExpiredLeases } from './store/jobs.js';
 import { recoverBilling } from './store/decisions.js';
 import { recoverRenders, recoverTransfers, runCleanupSweep } from './store/cleanup.js';
@@ -91,17 +94,24 @@ export async function startRoleService(
             (s): s is string => Boolean(s),
           ),
           mountHandlers: (app, auth) => {
-            mountStatusRoutes(app, auth, { db: store.db, clock, deleteQueryOnC: peerA.wishPeer.deleteQueryOnC });
+            mountStatusRoutes(app, auth, {
+              db: store.db,
+              clock,
+              consentPeer: peerA.consentPeer,
+              deleteQueryOnC: peerA.wishPeer.deleteQueryOnC,
+            });
           },
         });
         const srv = http.createServer(statusApp);
         await listenOn(srv, config.peerPorts.status, config.host);
         servers.push(srv);
       }
+      await recoverSaves({ role: 'a', db: store.db, clock, consentPeer: peerA.consentPeer }, true);
       await recoverFollowUp(store.db, clock, peerA.wishPeer);
     }
 
     if (config.role === 'b') {
+      bindIndex(store.db, configuredIndex(config));
       recoverRenders(store.db, clock);
       recoverTransfers(store.db);
 
@@ -116,6 +126,10 @@ export async function startRoleService(
       peerB.searchPeer.scanLimit = config.limits.scanMaxItemsPerRun;
       expireScopes(store.db, clock);
       await reconcileScope(store.db, clock, peerB.consentPeer);
+      await recoverSaves(
+        { role: 'b', db: store.db, clock, peer: peerB.searchPeer, consentPeer: peerB.consentPeer },
+        true,
+      );
       const origin = config.publicOrigin ?? `http://${config.host}:${config.webPort ?? 4102}`;
       const ownerApp = createOwnerApp({
         role: 'b',

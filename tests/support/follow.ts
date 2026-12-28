@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Pinecone } from '../../server/integrations/pinecone.js';
 import type { ModelSetup } from '../../server/agent/model.js';
 import { DISCLOSURE_VERSION } from '../../server/store/pairs.js';
 import { startTestCluster } from './cluster.js';
@@ -33,7 +34,7 @@ export function gateway() {
       const u = new URL(url);
       assert.ok(url.startsWith(base + '/2.0/'));
       const item = {
-        id: '555',
+        id: '555', name:'source.mp4',
         type: 'file',
         size: mock.bytes.length,
         parent: { id: mock.parent },
@@ -73,12 +74,17 @@ export type Wish = {
 };
 export const etag = (w: Wish) => w.scopeRevision + ':' + w.progressRevision;
 type Cleanup = { after(fn: () => Promise<void>): void };
-export async function setupFollow(t: Cleanup, box = gateway(), model: ModelSetup = { mode: 'policy' }) {
+export async function setupFollow(
+  t: Cleanup,
+  box = gateway(),
+  model: ModelSetup = { mode: 'policy' },
+  index?: Pinecone,
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'follow-'));
   box.bytes = fs.readFileSync(markers(root));
   let now = Date.now();
   const clock = () => now;
-  const cluster = await startTestCluster({ dataRoot: root, clock, box, model });
+  const cluster = await startTestCluster({ dataRoot: root, clock, box, model, index });
   t.after(async () => {
     await cluster.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
@@ -93,8 +99,8 @@ export async function setupFollow(t: Cleanup, box = gateway(), model: ModelSetup
     },
   };
 }
-export async function follow(t: Cleanup, box = gateway()) {
-  const { cluster, clock, advance } = await setupFollow(t, box);
+export async function follow(t: Cleanup, box = gateway(), index?: Pinecone) {
+  const { cluster, clock, advance } = await setupFollow(t, box, undefined, index);
   const a = await signIn(cluster, 'a'),
     b = await signIn(cluster, 'b');
   for (const role of ['a', 'b'] as const)

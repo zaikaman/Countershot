@@ -643,3 +643,21 @@ body {
 .cs-follow-actions .cs-button { width:auto; }
 .cs-follow li { margin-block:.5rem; color:var(--muted); }
 @media(max-width:480px){.cs-follow-actions .cs-button{width:100%;}.cs-follow ol{padding-left:1.25rem;}}
+
+.cs-keepsake {display:grid;gap:.65rem; justify-items:start;}
+.cs-save {width:min(32rem,calc(100% - 2rem));max-width:none;max-height:calc(100dvh - 2rem);color:var(--text);overflow:auto;overscroll-behavior:contain;}
+.cs-save:has(.cs-save-layout){width:min(60rem,calc(100% - 2rem));}
+.cs-save::backdrop {background:rgb(0 0 0 / 75%);}
+.cs-save h2 {margin-bottom:1rem;}
+.cs-save-detail,.cs-film-review{display:grid;gap:.8rem;align-content:start;min-width:0;}
+.cs-save p,.cs-film-review{margin:0;overflow-wrap:anywhere;}
+.cs-save-layout{display:grid;grid-template-columns: minmax(0,1.45fr) minmax(16rem,1fr);gap:1.5rem;}
+.cs-save .cs-button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent);}
+.cs-film-review video{display:block;width:100%;aspect-ratio:16/9;max-height:38vh;object-fit:contain;background:var(--matte);border-radius:6px;}
+.cs-film-review figcaption{color:var(--muted);font-variant-numeric:tabular-nums;}
+@media(max-width:46rem){
+ .cs-save-layout{grid-template-columns:1fr;gap:1rem;}
+ .cs-save{padding:1rem;}
+ .cs-save-detail,.cs-film-review{gap:.55rem;}
+ .cs-film-review video{max-height:25dvh;}
+}

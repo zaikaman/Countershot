@@ -91,7 +91,8 @@ export class CountershotClient {
     } else if (method === 'POST' && path !== '/api/session') {
       headers['Idempotency-Key'] = generateIdempotencyKey();
     }
-    const etag = options.ifMatch ?? (method === 'PATCH' || method === 'PUT' ? this.etags.get(path) : undefined);
+    const etag =
+      options.ifMatch ?? (method === 'PATCH' || method === 'PUT' ? this.etags.get(path) : undefined);
     if (etag) {
       headers['If-Match'] = etag;
     }
@@ -151,6 +152,28 @@ export class CountershotClient {
         this.controllers.delete(options.cancelKey);
       }
     }
+  }
+
+  async previewFilm(id: string, digest: string, size: number, signal: AbortSignal) {
+    const response = await fetch('/api/saves/' + encodeURIComponent(id) + '/preview', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: AbortSignal.any([signal, this.lifetime.signal]),
+    });
+    if (response.status === 401) this.sessionExpired();
+    if (
+      response.status !== 200 ||
+      size > 33554432 ||
+      Number(response.headers.get('content-length')) !== size ||
+      response.headers.get('content-type') !== 'video/mp4'
+    )
+      throw Error('Preview unavailable');
+    const data = await response.arrayBuffer();
+    if (data.byteLength !== size) throw Error('Incomplete preview');
+    const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    if (Array.from(actual, (x) => x.toString(16).padStart(2, '0')).join('') !== digest)
+      throw Error('Preview changed');
+    return new Blob([data], { type: 'video/mp4' });
   }
 
   async getSession(): Promise<SessionInfo | null> {

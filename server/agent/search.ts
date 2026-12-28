@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { MediaError, DEFAULT_RESOURCE_LIMITS } from '../media/limits.js';
-import { indexRecording } from './index.js';
+import { indexRecording, prepareCollection } from './index.js';
+import { retrieve } from './retrieve.js';
+import { createHash } from 'node:crypto';
 import { verifyCached, type BoxSource } from '../integrations/box.js';
 import type { BatchComparisonResult } from '../media/compare.js';
 import { loadThresholds } from '../media/compare.js';
@@ -16,6 +18,7 @@ import {
 import { deriveProposalBoundsOnB, mergeCandidateBatches } from './candidates.js';
 
 export interface ActiveWish {
+  release?: {grantAlias:string;grantRevision:number} | undefined;
   active: boolean;
   pairAlias: string;
   pairRevision: number;
@@ -29,6 +32,7 @@ export interface ActiveWish {
 }
 
 export interface SearchPeerClient {
+  featuresOnC?(alias: string, scope: import('../../shared/contracts.js').SearchScope): Promise<unknown>;
   box?: BoxSource | undefined;
   scanLimit?: number | undefined;
   checkActiveOnA(
@@ -147,9 +151,7 @@ export async function executeSearchOnB(
 
   const dismissed = getDismissedVersionsOnB(db, input.wishAlias);
   const currentRecordings = () =>
-    listOwnerRecordings(db, 'b').filter(
-      (r) => r.collectionAlias === pair.bCollectionAlias && inScope(r.versionId) && !dismissed.has(r.versionId),
-    );
+    listOwnerRecordings(db, 'b').filter((r) => r.collectionAlias === pair.bCollectionAlias && inScope(r.versionId));
 
   const recordings = currentRecordings();
   const verifyMembers = async () => {
@@ -171,9 +173,46 @@ export async function executeSearchOnB(
     currentRecordings()
       .map((r) => r.versionId)
       .join() === recordings.map((r) => r.versionId).join();
-  if (recordings.length === 0) {
-    return { state: 'miss', reasonCode: 'no_eligible_recordings' };
+  let retrieval;
+  try {
+    const guard = () => {
+      input.guard?.();
+      if (!unchanged()) throw Error('Collection changed');
+    };
+    const verify = async () => (await verifyLive()) && (await verifyMembers());
+    if (!(await verify())) return { state: 'incomplete' };
+    const prepared = await prepareCollection(
+      db,
+      clock,
+      input.pairAlias,
+      recordings.map((r) => r.versionId),
+      guard,
+    );
+    if (input.corpus && input.corpus !== prepared.gen.corpus) return { state: 'incomplete' };
+    retrieval = await retrieve(
+      db,
+      clock,
+      prepared,
+      peer,
+      {
+        pairAlias: input.pairAlias,
+        pairRevision: input.pairRevision,
+        wishAlias: input.wishAlias,
+        wishRevision: input.wishRevision,
+        attempt: input.attempt,
+        extractorVersion: EXTRACTOR_VERSION,
+        deadlineAt: input.deadlineAt,
+      },
+      input.queryAlias,
+      dismissed,
+      verify,
+    );
+    retrieval.guard();
+  } catch (error) {
+    if (input.corpus) throw error;
+    return { state: 'incomplete', reasonCode: 'discovery_unavailable' };
   }
+  if (!recordings.length) return { state: 'miss', reasonCode: 'no_eligible_recordings' };
 
   // Ensure local spectral landmark index exists for each eligible recording version.
   const indexed: Array<{
@@ -182,7 +221,11 @@ export async function executeSearchOnB(
     perspectiveLabel: string;
     landmarks: Array<{ hash: number; tMs: number }>;
   }> = [];
-  for (const rec of recordings) {
+  const priority = new Map([...retrieval.shortlist].map((v, i) => [v, i]));
+  const ordered = recordings
+    .filter((r) => !dismissed.has(r.versionId))
+    .sort((a, b) => (priority.get(a.versionId) ?? Infinity) - (priority.get(b.versionId) ?? Infinity));
+  for (const rec of ordered) {
     if (!(await recordingIsIntact(rec)) || !unchanged()) return { state: 'incomplete' };
     let entry;
     try {
@@ -223,18 +266,20 @@ export async function executeSearchOnB(
     count += candidate.landmarks.length;
   }
   const batchTotal = pages.length;
+  const comparisonRevision =
+    createHash('sha256')
+      .update(JSON.stringify([input.corpus, ordered.map((r) => r.versionId)]))
+      .digest()
+      .readUIntBE(0, 6) + 1;
   const batchResults: BatchComparisonResult[] = [];
   for (let b = 0; b < batchTotal; b += 1) {
     const slice = pages[b]!;
     try {
       if (!(await verifyLive()) || !(await verifyMembers())) return { state: 'incomplete' };
+      retrieval.guard();
       const res = await peer.compareBatchOnC({
         queryAlias: input.queryAlias,
-        ...(input.corpus
-          ? { comparisonRevision: 1000000 + input.corpus }
-          : dismissed.size
-            ? { comparisonRevision: dismissed.size }
-            : {}),
+        comparisonRevision,
         pairAlias: input.pairAlias,
         pairRevision: input.pairRevision,
         wishAlias: input.wishAlias,
@@ -268,6 +313,12 @@ export async function executeSearchOnB(
   }
   const thresholds = loadThresholds();
   const merged = mergeCandidateBatches(batchResults, thresholds, dismissed);
+  try {
+    if (!(await retrieval.finish(merged))) return { state: 'incomplete', reasonCode: 'unretrieved_contender' };
+  } catch (error) {
+    if (input.corpus) throw error;
+    return { state: 'incomplete' };
+  }
 
   if (merged.status !== 'matched' || !merged.topCandidateAlias || merged.shiftMs === null) {
     if (merged.status === 'incomplete') return { state: 'incomplete', reasonCode: 'incomplete_batches' };
@@ -311,6 +362,7 @@ export async function executeSearchOnB(
     deadlineAt: input.deadlineAt,
   };
   atomic(db, () => {
+    retrieval.guard();
     input.guard?.();
     if (!unchanged()) throw Error('Scope changed');
     createCandidateAndPendingReviewOnB(db, clock(), proposal);

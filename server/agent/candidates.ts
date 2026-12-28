@@ -40,9 +40,14 @@ export function mergeCandidateBatches(
 
   for (const batch of batches) {
     const fingerprint = JSON.stringify(batch.results);
-    if (!Number.isSafeInteger(expectedTotal) || !Number.isSafeInteger(batch.batchIndex) ||
-        batch.batchIndex < 0 || batch.batchIndex >= expectedTotal || batch.batchTotal !== expectedTotal ||
-        (seenIndices.has(batch.batchIndex) && seenIndices.get(batch.batchIndex) !== fingerprint)) {
+    if (
+      !Number.isSafeInteger(expectedTotal) ||
+      !Number.isSafeInteger(batch.batchIndex) ||
+      batch.batchIndex < 0 ||
+      batch.batchIndex >= expectedTotal ||
+      batch.batchTotal !== expectedTotal ||
+      (seenIndices.has(batch.batchIndex) && seenIndices.get(batch.batchIndex) !== fingerprint)
+    ) {
       return {
         status: 'incomplete',
         topCandidateAlias: null,
@@ -56,6 +61,23 @@ export function mergeCandidateBatches(
     }
     seenIndices.set(batch.batchIndex, fingerprint);
     for (const r of batch.results) {
+      if (
+        ![r.weightedScore, r.competingLagScore, r.supportCount, r.binCount, r.spreadMs].every(
+          (v) => Number.isFinite(v) && v >= 0,
+        ) ||
+        (r.shiftMs !== null && !Number.isSafeInteger(r.shiftMs))
+      ) {
+        return {
+          status: 'incomplete',
+          topCandidateAlias: null,
+          shiftMs: null,
+          supportCount: 0,
+          weightedScore: 0,
+          competingScore: 0,
+          alternatives: [],
+          reason: 'Invalid comparison evidence.',
+        };
+      }
       if (dismissedVersions.has(r.candidateAlias)) continue;
       const existing = pool.get(r.candidateAlias);
       if (!existing) {
@@ -65,7 +87,9 @@ export function mergeCandidateBatches(
       // Overlapping pages of one long version can support the same lag.
       // A separate lag on any other page still competes with the winner.
       const [best, other] = r.weightedScore > existing.weightedScore ? [r, existing] : [existing, r];
-      const rival = best.shiftMs !== null && other.shiftMs !== null &&
+      const rival =
+        best.shiftMs !== null &&
+        other.shiftMs !== null &&
         Math.abs(best.shiftMs - other.shiftMs) > thresholds.competingSeparationMs;
       pool.set(r.candidateAlias, {
         ...best,

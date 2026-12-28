@@ -1,4 +1,7 @@
 import type { BoxSource } from '../../server/integrations/box.js';
+import { recoverSaves } from '../../server/http/saves.js';
+import { bindIndex } from '../../server/store/windows.js';
+import type { Pinecone } from '../../server/integrations/pinecone.js';
 import type { ModelSetup } from '../../server/agent/model.js';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -25,7 +28,11 @@ export interface TestCluster {
   invitations: BootstrapMaterial['invitations'];
   peerSecrets: BootstrapMaterial['serviceSecrets'];
   stores: { a: RoleDatabaseHandle; b: RoleDatabaseHandle; c: RoleDatabaseHandle };
-  seedOperation(input: { role: 'a' | 'b'; operationId: string; state: 'pending' | 'running' | 'completed' }): string;
+  seedOperation(input: {
+    role: 'a' | 'b';
+    operationId: string;
+    state: 'pending' | 'running' | 'completed';
+  }): string;
   stop(): Promise<void>;
 }
 
@@ -51,6 +58,7 @@ function closeServer(server: http.Server): Promise<void> {
 export async function startTestCluster(options: {
   dataRoot: string;
   box?: BoxSource;
+  index?: Pinecone | undefined;
   model?: ModelSetup;
   aPort?: number;
   bPort?: number;
@@ -70,6 +78,7 @@ export async function startTestCluster(options: {
   const clock = options.clock ?? (() => Date.now());
   const secrets = material.serviceSecrets;
 
+  let savePeer: import('../../server/agent/close.js').ScopePeer | undefined;
   let purgeFromA: (alias: string) => Promise<void>;
   const servers: http.Server[] = [];
 
@@ -116,7 +125,16 @@ export async function startTestCluster(options: {
         acceptedSecrets: { b: secrets.bToA },
         knownOtherSecrets: [secrets.aToB, secrets.aToC, secrets.bToC],
         mountHandlers: (app, auth) => {
-          mountStatusRoutes(app, auth, { db: storeA.db, clock, deleteQueryOnC: (alias) => purgeFromA(alias) });
+          mountStatusRoutes(app, auth, {
+            db: storeA.db,
+            clock,
+            consentPeer: {
+              saveRequest: (route, init) => savePeer!.saveRequest!(route, init),
+              deleteQueryOnC: (alias) => purgeFromA(alias),
+              postEvent: (event) => savePeer!.postEvent(event),
+            },
+            deleteQueryOnC: (alias) => purgeFromA(alias),
+          });
         },
       }),
     );
@@ -134,6 +152,7 @@ export async function startTestCluster(options: {
       bToCSecret: secrets.bToC,
     });
 
+    bindIndex(storeB.db, options.index ?? 'fixture');
     peerB.searchPeer.box = options.box;
     const srvBExchange = http.createServer(
       createPeerListenerApp({
@@ -165,12 +184,18 @@ export async function startTestCluster(options: {
       aToCSecret: secrets.aToC,
     });
 
+    savePeer = peerA.consentPeer;
     purgeFromA = peerA.wishPeer.deleteQueryOnC;
     expireScopes(storeA.db, clock);
     expireScopes(storeB.db, clock);
     await reconcileScope(storeA.db, clock, peerA.consentPeer);
     await reconcileScope(storeB.db, clock, peerB.consentPeer);
 
+    await recoverSaves({ role: 'a', db: storeA.db, clock, consentPeer: peerA.consentPeer }, true);
+    await recoverSaves(
+      { role: 'b', db: storeB.db, clock, peer: peerB.searchPeer, consentPeer: peerB.consentPeer },
+      true,
+    );
     // Allocate owner listener servers so allowedOrigin matches the exact bound port.
     const srvA = http.createServer();
     const portA = await listen(srvA, options.aPort ?? 0);
@@ -238,6 +263,7 @@ export async function startTestCluster(options: {
         return operationId;
       },
       stop: async () => {
+        if (!storeA.db.isOpen) return;
         for (const s of servers) {
           await closeServer(s);
         }

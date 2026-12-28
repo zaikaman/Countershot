@@ -60,7 +60,14 @@ test('T121 marker is durable on missing page, throttle controls retry, resume ob
       return Response.json({
         entries: [
           { type: 'folder' },
-          { type: 'file', id: '555', size: box.bytes.length, parent: { id: box.folder }, file_version: { id: '1' } },
+          {
+            type: 'file',
+            name: 'source.mp4',
+            id: '555',
+            size: box.bytes.length,
+            parent: { id: box.folder },
+            file_version: { id: '1' },
+          },
         ],
         next_marker: 'next',
       });
@@ -69,7 +76,9 @@ test('T121 marker is durable on missing page, throttle controls retry, resume ob
   };
   box.version = '1';
   assert.equal((await check()).state, 'incomplete');
-  const job = db.prepare('SELECT marker,next_run_at FROM scans JOIN jobs USING(id) WHERE finished IS NULL').get()!;
+  const job = db
+    .prepare('SELECT marker,next_run_at FROM scans JOIN jobs USING(id) WHERE finished IS NULL')
+    .get()!;
   assert.equal(job.marker, 'next');
   assert.equal(db.prepare('SELECT outcome FROM observations').get()?.outcome, 'pending');
   skip = false;
@@ -88,7 +97,8 @@ for (const fault of ['redirect', 'short', 'overrun', 'marker'])
     box.version = '11';
     const real = box.request;
     box.request = async (url, init) => {
-      if (fault === 'marker' && url.includes('/items?')) return Response.json({ entries: [], next_marker: 'loop' });
+      if (fault === 'marker' && url.includes('/items?'))
+        return Response.json({ entries: [], next_marker: 'loop' });
       if (!url.includes('/content?')) return real(url, init);
       if (fault === 'redirect') return Response.redirect('https://untrusted.invalid/?secret=private');
       return new Response(new Uint8Array(box.bytes.length + (fault === 'short' ? -1 : 1)));
@@ -136,4 +146,59 @@ test('T121 observe v1 and v3, exclude moved cached item before comparison and in
   assert.equal(box.downloads, 2);
   await b('pairs/' + (await read()).pairAlias, 'DELETE', undefined, 1);
   assert.equal(cluster.stores.c.db.prepare('select count(*) n from matcher_queries').get()?.n, 0);
+});
+
+test('T208 reserved Box outputs never enter a scan', async (t) => {
+  const box = gateway(),
+    request = box.request;
+  box.request = async (url, init) => {
+    const r = await request(url, init);
+    if (!url.includes('/items?')) return r;
+    const page = (await r.json()) as { entries: Record<string, unknown>[] };
+    for (const entry of page.entries) entry.name = 'countershot-00000000-0000-0000-0000-000000000000.mp4';
+    return Response.json(page);
+  };
+  const f = await follow(t, box);
+  await f.save();
+  box.version = '1';
+  await f.check();
+  assert.equal(box.downloads, 0);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM observations').get()?.n, 0);
+});
+
+test('T211 inherited access, unknown sharing and alias changes fail closed', async () => {
+  const { outputBox } = await import('../support/output.js');
+  const { destination } = await import('../../server/integrations/box-upload.js');
+  const box = outputBox(),
+    request = box.request;
+  const alias = box.outputAlias;
+  await assert.rejects(destination(box, 'wrong'));
+  box.request = async (url, init) => {
+    if (url.includes('/folders/9876?'))
+      return Response.json({
+        id: '9876',
+        type: 'folder',
+        parent: { id: '0' },
+        owned_by: { id: box.account },
+        item_status: 'active',
+        shared_link: null,
+        has_collaborations: true,
+        is_externally_owned: false,
+        is_accessible_via_shared_link: false,
+      });
+    const r = await request(url, init);
+    if (!url.includes('/folders/7654?')) return r;
+    const fields = (await r.json()) as Record<string, unknown>;
+    return Response.json({ ...fields, parent: { id: '9876' } });
+  };
+  await assert.rejects(destination(box, alias));
+  box.request = async (url, init) => {
+    const r = await request(url, init);
+    if (!url.includes('/folders/7654?')) return r;
+    const fields = (await r.json()) as Record<string, unknown>;
+    delete fields.is_accessible_via_shared_link;
+    return Response.json(fields);
+  };
+  await assert.rejects(destination(box, alias));
+  assert.equal(box.writes, 0);
 });

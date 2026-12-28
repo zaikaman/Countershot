@@ -71,8 +71,11 @@ export interface RoleConfig {
   boxInputAlias: string | null;
   boxOutputAlias: string | null;
   pineconeApiVersion: string;
+  pineconeGateway?: string | undefined;
+  pineconeIndex?: string | undefined;
   aiConnector?: string | undefined;
   boxAccount?: string | undefined;
+  boxOutputFolder?: string | undefined;
   boxFolder?: string | undefined;
   boxGateway?: string | undefined;
   aiMode: AiMode;
@@ -90,6 +93,10 @@ export interface LoadConfigOptions {
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const SAMPLE_FORBIDDEN_KEYS = [
+  'PINECONE_API_KEY',
+  'COUNTERSHOT_PINECONE_GATEWAY',
+  'COUNTERSHOT_PINECONE_INDEX',
+  'COUNTERSHOT_PINECONE_API_VERSION',
   'AI_API_KEY',
   'AI_BASE_URL',
   'AI_MODEL',
@@ -105,6 +112,7 @@ const SAMPLE_FORBIDDEN_KEYS = [
   'COUNTERSHOT_PEER_C_COMPARE_URL',
   'COUNTERSHOT_BOX_ACCOUNT',
   'COUNTERSHOT_BOX_FOLDER',
+  'COUNTERSHOT_BOX_OUTPUT_FOLDER',
   'COUNTERSHOT_BOX_GATEWAY',
   'COUNTERSHOT_AI_CONNECTOR',
   'COUNTERSHOT_BOX_INPUT_ALIAS',
@@ -463,7 +471,11 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     role !== 'b' &&
     ((env.COUNTERSHOT_CONNECTOR_MODE && env.COUNTERSHOT_CONNECTOR_MODE !== 'disabled') ||
       env.COUNTERSHOT_BOX_ACCOUNT ||
+      env.COUNTERSHOT_PINECONE_GATEWAY ||
+      env.COUNTERSHOT_PINECONE_INDEX ||
+      env.COUNTERSHOT_PINECONE_API_VERSION ||
       env.COUNTERSHOT_BOX_FOLDER ||
+      env.COUNTERSHOT_BOX_OUTPUT_FOLDER ||
       env.COUNTERSHOT_BOX_GATEWAY ||
       env.COUNTERSHOT_BOX_INPUT_ALIAS?.trim() ||
       env.COUNTERSHOT_BOX_OUTPUT_ALIAS?.trim())
@@ -507,6 +519,19 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     throw new ConfigError('invalid_connector_config', `Invalid COUNTERSHOT_CONNECTOR_MODE "${connectorRaw}".`);
   }
   const connectorMode: ConnectorMode = connectorRaw;
+  const pineconeGateway = env.COUNTERSHOT_PINECONE_GATEWAY?.trim();
+  const pineconeIndex = env.COUNTERSHOT_PINECONE_INDEX?.trim();
+  if (
+    env.PINECONE_API_KEY ||
+    (env.COUNTERSHOT_PINECONE_API_VERSION && env.COUNTERSHOT_PINECONE_API_VERSION !== '2026-10') ||
+    (role === 'b' && deployed && connectorMode !== 'sprites_gateway') ||
+    (connectorMode === 'sprites_gateway'
+      ? !/^http:\/\/sprite\.internal\/v1\/gateway\/pinecone\/[\w-]+$/.test(pineconeGateway ?? '') ||
+        pineconeIndex !== 'countershot-windows'
+      : !!(pineconeGateway || pineconeIndex))
+  ) {
+    throw new ConfigError('invalid_connector_config', 'Use the approved B discovery connector and document index.');
+  }
 
   const aiRaw = (env.COUNTERSHOT_AI_MODE ?? 'policy').trim();
   if (aiRaw !== 'policy' && aiRaw !== 'direct' && aiRaw !== 'gateway') {
@@ -520,6 +545,13 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     throw new ConfigError('invalid_ai_config', 'Do not mix gateway and direct settings.');
   }
   const limits = parseLimits(env);
+  if (
+    limits.windowMs !== 8000 ||
+    limits.windowStrideMs !== 4000 ||
+    limits.retrievalInitialK !== 20 ||
+    limits.retrievalExpandedK !== 80
+  )
+    throw new ConfigError('invalid_connector_config', 'Discovery settings differ from the tested projection.');
   const minFreeBytes = options?.minFreeBytes ?? 16 * 1024 * 1024;
   const freeBytes = (options?.checkDiskSpace ?? defaultFreeBytes)(roleRoot);
   if (freeBytes < minFreeBytes) {
@@ -555,9 +587,12 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     boxInputAlias: env.COUNTERSHOT_BOX_INPUT_ALIAS?.trim() || null,
     boxOutputAlias: env.COUNTERSHOT_BOX_OUTPUT_ALIAS?.trim() || null,
     pineconeApiVersion: env.COUNTERSHOT_PINECONE_API_VERSION?.trim() || '2026-10',
+    pineconeGateway,
+    pineconeIndex,
     aiMode,
     aiConnector: env.COUNTERSHOT_AI_CONNECTOR?.trim() || undefined,
     boxAccount: env.COUNTERSHOT_BOX_ACCOUNT?.trim() || undefined,
+    boxOutputFolder: env.COUNTERSHOT_BOX_OUTPUT_FOLDER?.trim() || undefined,
     boxFolder: env.COUNTERSHOT_BOX_FOLDER?.trim() || undefined,
     boxGateway: env.COUNTERSHOT_BOX_GATEWAY?.trim() || undefined,
     aiModel: env.AI_MODEL?.trim() || undefined,

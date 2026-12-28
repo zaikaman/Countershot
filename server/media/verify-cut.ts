@@ -22,7 +22,14 @@ interface Stream {
 
 // Compare the two decoded endpoints with the approved input. Keep only tiny
 // downscaled frames and short mono windows in memory, never a second media file.
-async function endpoints(file: string, start: number, ms: number, signal: AbortSignal) {
+async function endpoints(
+  file: string,
+  start: number,
+  ms: number,
+  signal: AbortSignal,
+  video?: string,
+  crop = '',
+) {
   const from = start / 1000,
     to = (start + ms) / 1000;
   const input = ['-v', 'error', '-xerror', '-nostdin', '-protocol_whitelist', 'file', '-i', file];
@@ -36,7 +43,9 @@ async function endpoints(file: string, start: number, ms: number, signal: AbortS
       '-map',
       '0:v:0',
       '-vf',
-      `settb=AVTB,trim=start=${from}:end=${to},setpts=PTS-${from}/TB,fps=25:start_time=0,select='eq(n,0)+eq(n,${ms / 40 - 1})',scale=16:16`,
+      (video ?? `settb=AVTB,trim=start=${from}:end=${to},setpts=PTS-${from}/TB,fps=25:start_time=0`) +
+        crop +
+        `,select='eq(n,0)+eq(n,${ms / 40 - 1})',scale=16:16`,
       '-fps_mode',
       'passthrough',
       '-pix_fmt',
@@ -70,7 +79,11 @@ async function endpoints(file: string, start: number, ms: number, signal: AbortS
     onStdoutChunk(chunk) {
       if (offset < window) chunk.copy(audio, offset, 0, window - offset);
       if (offset + chunk.length > total - window)
-        chunk.copy(audio, window + Math.max(0, offset - (total - window)), Math.max(0, total - window - offset));
+        chunk.copy(
+          audio,
+          window + Math.max(0, offset - (total - window)),
+          Math.max(0, total - window - offset),
+        );
       offset += chunk.length;
     },
   });
@@ -79,7 +92,10 @@ async function endpoints(file: string, start: number, ms: number, signal: AbortS
   return { picture: picture.stdout, audio };
 }
 
-function compareEndpoints(source: Awaited<ReturnType<typeof endpoints>>, cut: Awaited<ReturnType<typeof endpoints>>) {
+function compareEndpoints(
+  source: Awaited<ReturnType<typeof endpoints>>,
+  cut: Awaited<ReturnType<typeof endpoints>>,
+) {
   // Permit lossy codec noise, but reject an inconsistent picture or sound window.
   for (let offset = 0; offset < source.picture.length; offset += 768) {
     let error = 0;
@@ -104,8 +120,9 @@ export async function verifyCut(
   width: number,
   height: number,
   signal: AbortSignal,
-  source: string,
-  startMs: number,
+  source?: string,
+  startMs = 0,
+  combined?: { left: string; right: string; excerpt: string },
 ) {
   const stat = await fs.promises.lstat(file);
   if (!stat.isFile() || !stat.size || stat.size >= RENDER_MAX_BYTES) throw Error('Invalid cut size');
@@ -158,7 +175,9 @@ export async function verifyCut(
       (k) => !['major_brand', 'minor_version', 'compatible_brands', 'encoder'].includes(k),
     ) ||
     data.streams.some((s) =>
-      Object.keys(s.tags ?? {}).some((k) => !['language', 'handler_name', 'vendor_id', 'encoder'].includes(k)),
+      Object.keys(s.tags ?? {}).some(
+        (k) => !['language', 'handler_name', 'vendor_id', 'encoder'].includes(k),
+      ),
     )
   )
     throw Error('Unexpected streams or metadata');
@@ -176,9 +195,22 @@ export async function verifyCut(
       samples += f.nb_samples;
     }
   }
-  if (videoMs !== ms || samples < ms * 48 || samples >= ms * 48 + 1024) throw Error('Unverified media boundary');
-  const original = await endpoints(source, startMs, ms, signal);
-  compareEndpoints(original, await endpoints(file, 0, ms, signal));
+  if (videoMs !== ms || samples < ms * 48 || samples >= ms * 48 + 1024)
+    throw Error('Unverified media boundary');
+  if (source) {
+    const original = await endpoints(source, startMs, ms, signal, combined?.left);
+    compareEndpoints(
+      original,
+      await endpoints(file, 0, ms, signal, undefined, combined ? ',crop=iw/2:ih:0:0' : ''),
+    );
+    if (combined) {
+      const jo = await endpoints(combined.excerpt, 0, ms, signal, combined.right);
+      compareEndpoints(
+        { ...original, picture: jo.picture },
+        await endpoints(file, 0, ms, signal, undefined, ',crop=iw/2:ih:iw/2:0'),
+      );
+    }
+  }
   const digest = createHash('sha256')
     .update(await fs.promises.readFile(file))
     .digest('hex');

@@ -86,7 +86,7 @@ export async function pictureBounds(file: string, start: number, end: number, si
   const startMs = Math.floor(times[first]! / 1000);
   const endMs = startMs + 40 * Math.floor((limit - startMs * 1000) / 40000);
   if (endMs <= startMs) throw Error('No verified interval');
-  return { startMs, endMs };
+  return { startMs, endMs, completeEndUs: limit };
 }
 
 export async function renderCut(file: string, out: string, start: number, end: number, signal: AbortSignal) {

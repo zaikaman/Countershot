@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { follow } from '../support/follow.js';
+import { fakeIndex } from '../support/pinecone.js';
 
 test('T125 save, sign out, recover in a new zone, check and cancel', async ({ browser }, info) => {
   const cleanup: (() => Promise<void>)[] = [];
@@ -47,7 +48,9 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     await retry.click();
     await expect(again.locator('.cs-wish-list')).toContainText('Checks paused');
     await expect(jo.getByText(/reconnect/i).first()).toBeVisible();
-    await jo.getByRole('region', { name: 'Collection checks' }).screenshot({ path: info.outputPath('pause.png') });
+    await jo
+      .getByRole('region', { name: 'Collection checks' })
+      .screenshot({ path: info.outputPath('pause.png') });
     box.failure = 0;
     box.identity = '99999';
     await jo.getByRole('button', { name: /resume check/i }).click();
@@ -70,7 +73,8 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
   }
 });
 import path from 'node:path';
-import { setupFollow, gateway } from '../support/follow.js';
+import { setupFollow } from '../support/follow.js';
+import { outputBox } from '../support/output.js';
 import { modelSetup } from '../../server/agent/model.js';
 import { runWorker } from '../../server/worker.js';
 import { loadRoleConfig } from '../../server/config.js';
@@ -78,7 +82,8 @@ import { loadRoleConfig } from '../../server/config.js';
 test('T125 opt in, finish a miss, save another, late scheduled match, release and withdraw', async ({
   browser,
 }, info) => {
-  test.setTimeout(60000);
+  test.setTimeout(100000);
+  const output = outputBox();
   const cleanup: (() => Promise<void>)[] = [];
   const model = modelSetup({
     aiMode: 'direct',
@@ -86,9 +91,17 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     aiApiKey: 'fake',
     aiModel: 'fixture',
   });
-  const { cluster: c, box, root, clock } = await setupFollow({ after: (fn) => cleanup.push(fn) }, gateway(), model);
+  const { state, index } = fakeIndex();
+  const {
+    cluster: c,
+    box,
+    root,
+    clock,
+    advance,
+  } = await setupFollow({ after: (fn) => cleanup.push(fn) }, output, model, index);
   const config = loadRoleConfig({
     COUNTERSHOT_ROLE: 'b',
+    COUNTERSHOT_CONNECTOR_MODE: 'fixture',
     COUNTERSHOT_DATA_ROOT: root,
     COUNTERSHOT_PEER_A_STATUS_URL: c.peerUrls.aStatus,
     COUNTERSHOT_SVC_B_TO_A_SECRET: c.peerSecrets.bToA,
@@ -129,7 +142,14 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
         await expect(page.getByText(/Account-wide read and write access, even though/)).toBeVisible();
         expect(box.pages).toBe(0);
       }
-      await page.getByLabel(/allow sound pattern comparison/i).check();
+      await expect(page.getByText(/Pinecone/).first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const consent = page.getByLabel(/allow sound pattern comparison/i);
+      await expect(consent).not.toBeChecked();
+      await page.getByRole('button', { name: /agree and connect/i }).click();
+      await expect(page.getByText(/Confirm sound pattern comparison permission/)).toBeVisible();
+      expect(state.calls).toHaveLength(0);
+      await consent.press('Space');
       await page.getByRole('button', { name: /agree and connect/i }).click();
       await expect(
         page.locator('main p').getByText(role === 'a' ? /waiting for your partner/i : /connected/i),
@@ -157,13 +177,17 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await a.close();
     await b.close();
     box.version = '4';
-    expect((await runWorker(config, 'scan', clock, box)).complete).toBe(true);
+    expect((await runWorker(config, 'scan', clock, box, index)).complete).toBe(true);
     a = await login('a');
     b = await login('b');
     await a.getByRole('button', { name: /saved wishes/i }).click();
     await a.getByText('Check history').click();
     await expect(a.getByText(/Scheduled check/)).toBeVisible();
     const btn = (name: string) => b.getByRole('button', { name, exact: true });
+    await expect(b.getByRole('region', { name: 'Collection checks' })).toContainText('Searchable');
+    await b
+      .getByRole('region', { name: 'Collection checks' })
+      .screenshot({ path: info.outputPath('prepared.png') });
     await btn('Inspect privately').click();
     await b.getByLabel('Cut start (s)').fill('4');
     await b.getByLabel('Cut end (s)').fill('10');
@@ -172,16 +196,48 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await b.getByLabel(/I reviewed the picture/).check();
     await b.getByLabel(/I can see/).check();
     await btn('Share 6 seconds with Alex').click();
+    // The same scheduled match and release must survive both independent save decisions.
+    await btn('Keep a copy').press('Enter');
+    await btn('Both sides').click();
+    await btn('Ask Alex to share both sides').click();
+    await a.getByRole('button', { name: 'Review film for Jo' }).click();
+    await a.getByRole('button', { name: 'Play film with sound' }).click();
+    await a.getByRole('button', { name: 'Send to Jo for saving' }).click();
+    await a.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await btn('Play film with sound').click();
+    await btn('Save to my Box').click();
+    await expect(b.getByRole('dialog')).toContainText('Saved to your Box');
+    await b.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    expect(output.writes).toBe(1);
     await a.getByRole('button', { name: 'Show both sides' }).click();
     await a.getByRole('button', { name: 'Play', exact: true }).click();
     const video = a.getByLabel('Shared view from Jo');
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(3.2);
     await btn('Revoke access').click();
     await expect(video).toHaveCount(0);
+    state.mode = 'restricted';
+    box.version = '5';
+    await btn('Check collection now').press('Enter');
+    await expect(b.getByText(/check Pinecone access, then resume/)).toBeVisible();
+    state.mode = 'connected';
+    await btn('Resume check').press('Enter');
+    await expect(b.getByRole('region', { name: 'Collection checks' })).toContainText('Searchable');
+    state.fail = 'delete';
     await btn('Disconnect').click();
+    await expect(b.getByText(/Sound pattern removal pending/)).toBeVisible();
+    advance(901000);
+    await expect(b.getByText(/Sound pattern removal is overdue/)).toBeVisible();
+    await b
+      .getByRole('region', { name: 'Partner pairing' })
+      .screenshot({ path: info.outputPath('overdue.png') });
+    state.fail = '';
+    await btn('Refresh').press('Enter');
+    await expect(b.getByText(/Sound pattern removal is overdue/)).toHaveCount(0);
+    expect(state.docs.size).toBe(0);
     await expect(a.getByLabel(/invitation/i)).toBeVisible();
     expect(paid).toBe(1);
-    expect(box.downloads).toBe(1);
+    expect(box.downloads).toBe(2);
+    expect(output.files.size).toBe(1);
   } finally {
     global.fetch = real;
     for (const fn of cleanup.reverse()) await fn();

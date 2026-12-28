@@ -48,6 +48,7 @@ function environment(c: TestCluster, role = 'b') {
   return {
     COUNTERSHOT_DATA_ROOT: c.dataRoot,
     COUNTERSHOT_ROLE: role,
+    COUNTERSHOT_CONNECTOR_MODE: role === 'b' ? 'fixture' : 'disabled',
     COUNTERSHOT_PEER_A_STATUS_URL: c.peerUrls.aStatus,
     COUNTERSHOT_PEER_C_COMPARE_URL: c.peerUrls.cCompare,
     COUNTERSHOT_SVC_B_TO_A_SECRET: c.peerSecrets.bToA,

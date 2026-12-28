@@ -3,6 +3,24 @@
  * Never import Node or server modules here.
  */
 
+export const SEARCH_DISCLOSURE = 'pinecone-2026-12.v2';
+export interface SearchScope {
+  readonly pairAlias: string;
+  readonly pairRevision: number;
+  readonly wishAlias: string;
+  readonly wishRevision: number;
+  readonly attempt: number;
+  readonly deadlineAt: string;
+  readonly extractorVersion: string;
+}
+export interface RetrievalAttempt extends SearchScope {
+  readonly corpus: number;
+  readonly ranking: string;
+  readonly firstHits: readonly string[];
+  readonly expandedHits: readonly string[] | null;
+  readonly outcome: string;
+}
+
 export type ErrorCode =
   | 'bad_request'
   | 'unauthorized'
@@ -76,6 +94,7 @@ export interface SaveAuthorizeRequest extends PlaybackAuthRequest {
 }
 
 export interface SaveAuthorizeResponse extends PlaybackAuthResponse {
+  cues?: { startMs: number; endMs: number; text: string }[];
   saveRevision: number;
 }
 
@@ -172,7 +191,10 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function hasOnlyAllowedKeys(value: unknown, allowed: readonly string[]): value is Record<string, unknown> {
+export function hasOnlyAllowedKeys(
+  value: unknown,
+  allowed: readonly string[],
+): value is Record<string, unknown> {
   if (!isPlainObject(value)) return false;
   const set = new Set(allowed);
   return Object.keys(value).every((key) => set.has(key));
@@ -272,3 +294,39 @@ export type AuthorizationInput =
   | { kind: 'review'; reviewId: string; revision: number; session: string; requireBytes: boolean }
   | { kind: 'release'; grantAlias: string; grantRevision: number; scope: ReleaseScope };
 export type AuthorizationDenial = 'not_found' | 'conflict' | 'gone' | 'service_unavailable';
+
+export type SaveState =
+  | 'offered'
+  | 'alex_review'
+  | 'sending'
+  | 'jo_review'
+  | 'dispatching'
+  | 'checking'
+  | 'verified'
+  | 'declined'
+  | 'cancelled'
+  | 'expired';
+export interface SaveView {
+  saveId: string;
+  saveRevision: number;
+  grantAlias: string;
+  grantRevision: number;
+  format: SaveFormat;
+  recipient: 'Jo';
+  soundtrack: 'Alex' | 'Jo';
+  label: string;
+  durationMs: number;
+  expiry: string;
+  state: SaveState;
+  digest: string | null;
+  byteCount: number | null;
+  acknowledgedAt: string | null;
+  folder?: string;
+  receipt?: { item: string; version: string; verifiedAt: string };
+}
+export interface SaveList {
+  items: SaveView[];
+  outputAlias?: string;
+  folder?: string;
+  simulated?: boolean;
+}

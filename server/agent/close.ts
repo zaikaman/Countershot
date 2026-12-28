@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { retireCollection, enqueueCleanupObligation, runCleanupSweep, retireViews } from '../store/cleanup.js';
+import {
+  expireSaves,
+  retireCollection,
+  enqueueCleanupObligation,
+  runCleanupSweep,
+  retireViews,
+} from '../store/cleanup.js';
 import {
   acknowledgeOutboxEvent,
   commitWithOutboxEvent,
@@ -9,10 +15,11 @@ import {
 } from '../store/events.js';
 import { atomic } from '../store/database.js';
 import { cancelScopeJobs } from '../store/jobs.js';
-import { withdrawPairLocally } from '../store/pairs.js';
+import { DISCLOSURE_VERSION, withdrawPairLocally } from '../store/pairs.js';
 import { closeWishOnB, updateWishProgressOnA } from '../store/wishes.js';
 
 export interface ScopePeer {
+  saveRequest?: (route: string, init: RequestInit) => Promise<Response>;
   postEvent(envelope: PeerEventEnvelope): Promise<void>;
   deleteQueryOnC(alias: string): Promise<void>;
 }
@@ -48,10 +55,12 @@ export function invalidateScope(db: DatabaseSync, clock: () => number, input: Cl
   }
   if (!wishAlias) {
     cancelScopeJobs(db, clock, pairAlias);
-    if (role === 'b') retireCollection(db, clock, pairAlias);
+    if (role === 'b') retireCollection(db, clock, pairAlias, input.triggerAtMs);
     withdrawPairLocally(db, now, pairAlias);
     if (cause === 'expired') {
-      db.prepare("UPDATE pairs SET status = 'expired', withdrawn_at = NULL WHERE pair_alias = ?").run(pairAlias);
+      db.prepare("UPDATE pairs SET status = 'expired', withdrawn_at = NULL WHERE pair_alias = ?").run(
+        pairAlias,
+      );
     }
   }
   db.prepare('INSERT OR IGNORE INTO terminal_scopes VALUES (?, ?, 1, ?)').run(
@@ -106,10 +115,13 @@ export function closeScope(
 }
 
 export function expireScopes(db: DatabaseSync, clock: () => number): boolean {
+  const savesEnded = expireSaves(db, clock);
   const now = new Date(clock()).toISOString();
   const expired = db
-    .prepare("SELECT pair_alias,expires_at FROM pairs WHERE status IN ('active','pending') AND expires_at <= ?")
-    .all(now);
+    .prepare(
+      "SELECT pair_alias,MIN(expires_at,?) expires_at FROM pairs WHERE status IN ('active','pending') AND (expires_at <= ? OR disclosure_version != ?)",
+    )
+    .all(now, now, DISCLOSURE_VERSION);
   const overdue = db
     .prepare(
       `SELECT pair_alias, wish_id AS alias,deadline_at FROM wishes WHERE state != 'closed' AND deadline_at <= ?
@@ -146,7 +158,7 @@ export function expireScopes(db: DatabaseSync, clock: () => number): boolean {
       cause: 'expired',
       triggerAtMs: Date.parse(JSON.parse(String(row.terms)).expiry),
     });
-  if (!expired.length && !overdue.length) return !!ended.length || !!stale.length;
+  if (!expired.length && !overdue.length) return savesEnded || !!ended.length || !!stale.length;
   atomic(db, () => {
     for (const pair of expired) {
       invalidateScope(db, clock, {

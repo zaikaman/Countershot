@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { fakeIndex } from '../support/pinecone.js';
+import { project } from '../../server/media/projection.js';
+import { configuredIndex } from '../../server/integrations/pinecone.js';
+import { loadRoleConfig, validateSampleConfig } from '../../server/config.js';
+import os from 'node:os';
+
+const ns = randomUUID();
+const q = project(
+  [
+    { hash: 0x081003, tMs: 0 },
+    { hash: 0x101003, tMs: 12 },
+  ],
+  0,
+  200,
+)!;
+const docs = [randomUUID(), randomUUID()].map((_id) => ({
+  _id,
+  scope: ns,
+  feature: q.projectionVersion,
+  dense: q.dense,
+  sparse: q.sparse,
+}));
+const ids = docs.map((d) => d._id);
+test('T199 an exact sound match in another scope cannot displace or leak into a weaker authorized result', async () => {
+  const { index, state } = fakeIndex();
+  const other = randomUUID();
+  const decoy = { ...docs[0]!, _id: randomUUID(), scope: other };
+  const local = { ...docs[1]!, dense: [...q.dense].reverse(), sparse: { indices: [9], values: [1] } };
+  await index.verify();
+  await index.upsert(other, [decoy]);
+  const lsn = await index.upsert(ns, [local]);
+  assert.deepEqual(await index.search(ns, q, 20, 'fused', lsn), [local._id]);
+  assert.equal((await index.fetch(ns, [decoy._id])).size, 0);
+  await index.remove(ns, [local._id]);
+  assert.equal(state.docs.size, 1);
+  assert.ok(state.docs.has(other + '/' + decoy._id));
+});
+test('T198 operator scope and pinned settings, no secret, sample or fallback', () => {
+  const env = {
+    COUNTERSHOT_ROLE: 'b',
+    COUNTERSHOT_CONNECTOR_MODE: 'sprites_gateway',
+    COUNTERSHOT_DATA_ROOT: os.tmpdir(),
+    COUNTERSHOT_PINECONE_GATEWAY: 'http://sprite.internal/v1/gateway/pinecone/selected',
+    COUNTERSHOT_PINECONE_INDEX: 'countershot-windows',
+  };
+  assert.ok(configuredIndex(loadRoleConfig(env)));
+  for (const change of [
+    { COUNTERSHOT_ROLE: 'c' },
+    { COUNTERSHOT_ROLE: 'a' },
+    { PINECONE_API_KEY: 'forbidden' },
+    { COUNTERSHOT_PINECONE_GATEWAY: 'https://elsewhere.invalid' },
+    { COUNTERSHOT_PINECONE_API_VERSION: 'other' },
+    { COUNTERSHOT_DEPLOYED: '1', COUNTERSHOT_CONNECTOR_MODE: 'fixture' },
+  ])
+    assert.throws(() => loadRoleConfig({ ...env, ...change }));
+  assert.throws(() => validateSampleConfig({ COUNTERSHOT_PINECONE_GATEWAY: env.COUNTERSHOT_PINECONE_GATEWAY }));
+});
+test('T198 schema, isolated document operations, visibility and exact deletion', async () => {
+  const { index, state } = fakeIndex();
+  await index.verify();
+  const lsn = await index.upsert(ns, docs);
+  await index.visible(ns, docs, lsn);
+  await index.checkInventory(ns, ids);
+  await assert.rejects(index.checkInventory(ns, [ids[1]!]));
+  for (const kind of ['dense', 'sparse', 'fused'] as const)
+    assert.deepEqual(await index.search(ns, q, 20, kind, lsn), ids);
+  assert.deepEqual(await index.search(randomUUID(), q, 20, 'fused', '0'), []);
+  const request = state.calls.find((c) => c.body.fusion)?.body;
+  assert.deepEqual(request?.fusion, { type: 'rrf', rank_constant: 60 });
+  assert.deepEqual(request?.include_fields, []);
+  assert.doesNotMatch(JSON.stringify(state.calls), /box|time|tMs|filename|mp4|wish|Alex|Jo|question|landmarks/i);
+  state.stale = true;
+  await assert.rejects(index.visible(ns, docs, lsn));
+  state.stale = false;
+  await index.remove(ns, [ids[0]!]);
+  assert.equal(state.docs.size, 1);
+  state.fail = 'delete';
+  await assert.rejects(index.remove(ns, [ids[1]!]), { delay: 120000 });
+  await assert.rejects(index.upsert(ns, Array(101).fill(docs[0])));
+  await assert.rejects(index.search('../outside', q, 20, 'dense', '0'));
+});
+test('T198 missing grant, schema mismatch and partial visibility fail closed', async () => {
+  const { state, index } = fakeIndex();
+  state.mode = 'restricted';
+  await assert.rejects(index.verify());
+  assert.equal(state.calls.length, 0);
+  state.mode = 'connected';
+  state.wrongSchema = true;
+  await assert.rejects(index.verify());
+  state.wrongSchema = false;
+  state.partial = true;
+  const lsn = await index.upsert(ns, docs);
+  await assert.rejects(index.visible(ns, docs, lsn));
+});

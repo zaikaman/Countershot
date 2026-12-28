@@ -31,6 +31,7 @@ void startTestCluster({
       loadRoleConfig({
         COUNTERSHOT_DATA_ROOT: baseRoot,
         COUNTERSHOT_ROLE: role,
+        COUNTERSHOT_CONNECTOR_MODE: role === 'b' ? 'fixture' : 'disabled',
         ...(role === 'a'
           ? {
               COUNTERSHOT_PEER_B_EXCHANGE_URL: cluster.peerUrls.bExchange,

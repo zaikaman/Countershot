@@ -121,7 +121,11 @@ function local(ctx: Authority, input: AuthorizationInput) {
 }
 
 // No transaction spans I/O. A verified snapshot is the only object callers can serve.
-export async function authorize(ctx: Authority, input: AuthorizationInput) {
+export async function authorize(
+  ctx: Authority,
+  input: AuthorizationInput,
+  purpose: 'playback' | 'save' = 'playback',
+) {
   const start = ctx.clock(),
     mono = performance.now();
   const initial = local(ctx, input);
@@ -130,13 +134,21 @@ export async function authorize(ctx: Authority, input: AuthorizationInput) {
   const active = await ctx.peer
     .checkActiveOnA(
       w.wishAlias,
-      input.kind === 'release'
-        ? { grantAlias: input.grantAlias, grantRevision: input.grantRevision, sessionRef: input.scope.sessionRef }
+      input.kind === 'release' && purpose === 'playback'
+        ? {
+            grantAlias: input.grantAlias,
+            grantRevision: input.grantRevision,
+            sessionRef: input.scope.sessionRef,
+          }
         : undefined,
     )
     .catch(() => deny('service_unavailable'));
   if (
     !active.active ||
+    (purpose === 'save' &&
+      (input.kind !== 'release' ||
+        active.release?.grantAlias !== input.grantAlias ||
+        active.release.grantRevision !== input.grantRevision)) ||
     active.pairAlias !== w.pairAlias ||
     active.pairRevision !== w.pairRevision ||
     active.wishRevision !== w.wishRevision ||
@@ -148,7 +160,9 @@ export async function authorize(ctx: Authority, input: AuthorizationInput) {
     active.deadlineAt !== w.deadlineAt
   )
     return deny();
-  await verifyCached(ctx.db, ctx.clock, ctx.peer.box, source.versionId).catch(() => deny('service_unavailable'));
+  await verifyCached(ctx.db, ctx.clock, ctx.peer.box, source.versionId).catch(() =>
+    deny('service_unavailable'),
+  );
   if (!(await recordingIsIntact(source))) return deny();
   let bytes: Buffer | null = null;
   if (input.kind === 'release' || input.requireBytes) {
@@ -156,7 +170,8 @@ export async function authorize(ctx: Authority, input: AuthorizationInput) {
     const stat = await fs.promises.lstat(file).catch(() => deny());
     if (!stat.isFile() || stat.size !== cut!.byte_count || stat.size > RENDER_MAX_BYTES) return deny();
     bytes = await fs.promises.readFile(file).catch(() => deny());
-    if (bytes.length !== stat.size || createHash('sha256').update(bytes).digest('hex') !== cut!.digest) return deny();
+    if (bytes.length !== stat.size || createHash('sha256').update(bytes).digest('hex') !== cut!.digest)
+      return deny();
   }
   const expires = Math.min(start + 2000, Date.parse(cut?.terms.expiry ?? w.deadlineAt));
   const recheck = () => {

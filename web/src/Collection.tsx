@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClientApiError, type CountershotClient } from './client';
 
 interface Status {
+  search: { state: string; prepared: number; expected: number; insufficient: number; verifiedAt: string | null };
   collectionAlias: string;
   collectionRevision: number;
   source: 'box' | 'local';
@@ -90,13 +91,33 @@ export function Collection({ client }: { client: CountershotClient }) {
               : 'Check complete.'}
         {s.lastComplete ? ' Last complete check ' + display(s.lastComplete) : ''}
       </p>
+      <p className="cs-hint" role="status">
+        <strong>
+          {s.search.state === 'searchable'
+            ? s.search.prepared
+              ? 'Searchable'
+              : 'No searchable sound yet'
+            : s.search.state === 'incomplete'
+              ? 'Sound search incomplete'
+              : 'Preparing sound search'}
+        </strong>
+        {s.search.expected ? ' · ' + s.search.prepared + ' of ' + s.search.expected + ' sound windows ready' : ''}
+        {s.search.insufficient ? ' · ' + s.search.insufficient + ' skipped for insufficient sound' : ''}
+        {s.search.verifiedAt &&
+        s.search.expected &&
+        (!s.lastComplete || display(s.search.verifiedAt) !== display(s.lastComplete))
+          ? ' · Last verified ' + display(s.search.verifiedAt)
+          : ''}
+      </p>
       {s.pausedCheckId ? (
         <p className="cs-hint">
-          {s.reason === 'storage'
-            ? 'Ask the operator to free working space, then resume the check.'
-            : s.source === 'box'
-              ? 'Ask the operator to reconnect the same Box account, then resume. A different account or folder requires a new pairing.'
-              : 'Check your recordings and connection, then resume.'}
+          {s.reason?.startsWith('search_')
+            ? 'Ask the operator to check Pinecone access, then resume.'
+            : s.reason === 'storage'
+              ? 'Ask the operator to free working space, then resume the check.'
+              : s.source === 'box'
+                ? 'Ask the operator to reconnect the same Box account, then resume. A different account or folder requires a new pairing.'
+                : 'Check your recordings and connection, then resume.'}
         </p>
       ) : null}
       {s.nextRun ? (

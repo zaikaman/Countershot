@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
-export const DISCLOSURE_VERSION = '2026-12-27.v1';
+import { SEARCH_DISCLOSURE } from '../../shared/contracts.js';
+export const DISCLOSURE_VERSION = SEARCH_DISCLOSURE;
 export const DEFAULT_PAIR_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface PairRecord {
@@ -114,7 +115,7 @@ function mapPair(r: RawPairRow): PairRecord {
     bConsentedAt: r.b_consented_at,
     aAcceptedRev: r.a_accepted_rev,
     bAcceptedRev: r.b_accepted_rev,
-    featureProcessingConsent: r.feature_processing_consent === 1,
+    featureProcessingConsent: r.feature_processing_consent === 1 && r.disclosure_version === DISCLOSURE_VERSION,
     expiresAt: r.expires_at,
     withdrawnAt: r.withdrawn_at,
     updatedAt: r.updated_at,
@@ -211,10 +212,7 @@ export function getCurrentPair(db: DatabaseSync, nowMs: number): PairRecord | nu
     | undefined;
   if (!row) return null;
   if ((row.status === 'active' || row.status === 'pending') && Date.parse(row.expires_at) <= nowMs) {
-    db.prepare("UPDATE pairs SET status = 'expired', updated_at = ? WHERE pair_alias = ?").run(
-      new Date(nowMs).toISOString(),
-      row.pair_alias,
-    );
+    // Only expireScopes may persist expiry. It also retires provider data and grants.
     return mapPair({ ...row, status: 'expired' });
   }
   return mapPair(row);
@@ -233,7 +231,7 @@ export function recordLocalPairConsent(
 ): PairRecord {
   const nowIso = new Date(nowMs).toISOString();
   const existing = getPairByAlias(db, input.pairAlias);
-  if (existing?.status === 'withdrawn') {
+  if (existing && (existing.status !== 'pending' || existing.disclosureVersion !== DISCLOSURE_VERSION)) {
     throw new Error('Withdrawn pair cannot be reused; create a new pair.');
   }
 

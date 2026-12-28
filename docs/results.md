@@ -15,8 +15,8 @@ All outcomes start as **unmeasured**. Record only verified commands, environment
 | SC-007 | Phone and laptop selection, trim, approval, sync playback, seek, switch, replay, keyboard | **Staged pass on laptop and emulated phone** | [T119](#t119-synchronized-playback) and [device checks](device-checks.md). Physical phone pending `T118`, `T181` |
 | SC-008 | ≥ 2 first-time viewers understand muted first 30 s (who filmed, why, consent, not generated) | **Unmeasured** | Pending `T190` |
 | SC-009 | Two isolated opposite visitor runs; all 3 outcomes reproduced from guide | **Unmeasured** | Pending `T168`, `T186`–`T187` |
-| SC-010 | ≥ 18/20 first-pass fused window hits @20 before expansion; sparse/dense/fused + outage separation | **Unmeasured** | Pending `T176`, `T206`, `T215` |
-| SC-011 | 1 verified new Box file per format; 0 unauthorized/duplicate writes; no re-import; clean inspection | **Unmeasured** | Pending `T208`, `T214`, `T216` |
+| SC-010 | ≥ 18/20 first-pass fused window hits @20 before expansion; sparse/dense/fused + outage separation | **Unmeasured on held-out data** | [T206 controlled checks](#t206-scoped-sound-search). Live and frozen evaluation pending `T215`, `T176` |
+| SC-011 | 1 verified new Box file per format, 0 unauthorized or duplicate writes, no re-import, clean inspection | **Passed locally with simulated Box** | [T214 controlled checks](#t214-keeping-an-approved-moment). Live verification pending `T216` |
 | SC-012 | Trace 1 scheduled discovery through real Box + Pinecone to verified save + 1 denial per service | **Unmeasured** | Pending `T148`, `T215`–`T216`, `T187`, `T191` |
 
 ## 1. Workstation checks
@@ -171,6 +171,46 @@ A separate local HTTP run used a fresh three-role test cluster per case. B then 
 - **Still pending (`T005` / `BLK-002`)**: held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
 
 ## 4. Controlled faults
+
+### T214 keeping an approved moment
+
+**Staged on 2026-12-28 UTC.** Windows, Node 24.11.1, FFmpeg and FFprobe 8.0, SQLite and three local services on `main` at `5deed3c` plus the Phase 6A and 6B changes. Box and Pinecone were gateway doubles. These results cover application behavior. The live connector sequence, actual provider permissions and persistence in Jo’s account remain open at `T215` and `T216`.
+
+**Fixture and inspection.** The local generator in `tests/support/release.ts` created two 12-second recordings with different camera colors and sound levels. White frames and a high tone marked the excluded regions. The Windows offline voice added the word “outside”. Inputs included a variable frame rate, 90-degree rotation, a 120 ms audio delay, chapters and private metadata. Jo approved [4, 10) seconds. The integration suite ran separate FFprobe and FFmpeg processes on the bytes recovered from the multipart files.
+
+| Output | Bytes | Decoded result |
+| --- | ---: | --- |
+| Jo’s clip | 66,652 | Identical to the approved cut. All 150 frames showed Jo’s cyan picture. |
+| Both sides | 69,846 | Identical at Alex’s preview, Jo’s preview and the destination. All 150 frames showed blue on the left and cyan on the right. Sound energy matched Alex’s louder input. |
+
+Both files presented six seconds at 25 fps with one H.264 stream and one AAC stream. Each decoded to 288,768 mono samples at 48 kHz, including 768 samples of codec padding. The first and last 4,800 samples stayed below the marker threshold. No outside picture, audible marker, extra track, chapter, location or private title appeared. The independent check converts to RGB before reducing the image to two pixels so the decoder keeps each side’s color separate.
+
+**Authority and recovery.** Ordinary playback created no save. A lease or a partial read alone could not authorize delivery. Refusal by either owner preserved playback. The wrong actor, wrong purpose, expired or stale terms, modified preview, changed original, changed folder, missing privacy fields, shared ancestor and revoked release all blocked saving. A lost transfer acknowledgment resolved through the existing receipt after one stream. Duplicate confirmation produced one upload. A simulated timeout after commit survived restart and verified by read-back without a second POST. Name conflict and corrupted read-back stayed unresolved. The gateway double rejected any sharing, overwrite or deletion operation. A reserved name copied to input produced zero downloads and zero observations.
+
+Cancellation during inspection initially exposed a race between the issuing service and the receiver’s cleanup. Each transfer controller now belongs to its local store. Tests wait for the inspector to release the file and check both the deletion records and actual paths. All tested temporary copies disappeared within the 15-minute deadline on the controlled clock. Revoking playback and withdrawing consent left the verified output in simulated Box.
+
+**Browser checks.** Playwright ran 20 passing Chrome scenarios across 1280 × 800 and an emulated 390 × 844 touch phone. Separate runs on both layouts took a single wish through consent, initial miss, scheduled discovery with both browsers closed, release, both film approvals, one verified upload, playback, revocation and withdrawal. The final keepsake reruns covered missing and shared destinations, keyboard and touch controls, reduced motion, focus restoration, refusal followed by ordinary playback, both formats and read-only recovery from Checking Box. The built public shell contained no save controls or save client URL. A deployed visitor runtime and physical phone remain separate checks.
+
+**Local commands.** Build, lint and type checking passed. The unit, contract, integration and infrastructure suites passed 30, 47, 56 and 8 tests respectively. The nine tests in `npm run test:us7` overlap those counts. The live setup requires B's `COUNTERSHOT_BOX_OUTPUT_FOLDER` ID and `COUNTERSHOT_BOX_OUTPUT_ALIAS` in addition to its existing input folder and gateway configuration. The combined film uses two aspect-preserving 480 × 480 panels and a maximum duration of 30 seconds.
+
+### T206 scoped sound search
+
+**Verification.** Build, lint and type checking passed. The local suites passed 30 unit, 40 contract, 52 integration and 8 infrastructure tests. The contract checks included a stronger exact match in a different scope. That document never appeared in the results. The overlapping foundation and story suites passed as well.
+
+Chrome passed all 18 scenarios on a single build, nine on a laptop viewport and nine on an emulated touch phone. The runs covered sign-in, consent, upload, immediate and saved searches, a later match with the browsers closed, private review, trim, approval, synchronized playback, loss of provider access, keyboard recovery, revocation, withdrawal and cleanup. One earlier laptop run failed the fractional-rate preview during a concurrent worker rebuild. Four isolated repeats and both final browser runs passed.
+
+**Staged locally on 2026-12-28 UTC** using Windows, Node 24.11.1, npm 11.6.2, FFmpeg, SQLite and three local services on `main` at `5deed3c` plus Phase 6A changes. The tests used synthetic media, simulated Box and Pinecone gateways and a simulated model. No hosted operation or provider charge was required.
+
+| Check | Observed result |
+| --- | --- |
+| Consent and isolation | Neither unchecked form made a Pinecone request. The previous disclosure retired the pairing. Switching a provider generation to fixture mode paused processing. A visitor credential and A's credential could not retrieve a query on B's listener at C. A received 404 for Jo’s preparation status. |
+| Projection | The 13-second case produced starts at 0, 4 and 5 seconds. A partner peak at the exclusive end contributed nothing. Sparse collisions, both unit norms, short and silent inputs, and parity with C passed. Projection `spec-v3-pair20-h16x8-8000x4000-v1` retains the calibrated timing thresholds. |
+| Gateway | Verified the pinned `2026-10` header, approved destination, schema, scope and feature filters, sparse and dense requests and equal-weight fusion. The request contained no media, question, Box reference, time coordinate or provider credential. A forced foreign hit blocked the search. |
+| Completeness | A partial upsert retried only the missing document. A stale search and a missing second inventory page stayed incomplete. Once visibility recovered the same IDs produced one review without repeating the complete write. An unchanged scan made no extra upsert. Replacement retired the old IDs. |
+| Rival check | The first 20 results omitted a supported winner. The worker expanded once to 80 on the same attempt. Continued omission blocked review. A returned winner could proceed only after all timing checks. Two recordings with the same marker produced four windows. A hidden rival forced a tie and zero proposals. A missing timing page blocked ranking, and a dismissed rival stayed excluded. |
+| Retirement | Withdrew while the gateway held a write. No review appeared. Deletion remained overdue at 901 seconds during a simulated outage. Restoring access cleared the scoped documents and retained the breach record. Verification covers reachable documents. Backup retention remains unknown. |
+
+**Evaluation boundary.** B stores initial ranks before expansion and rejects edits to attempt rows. The local `retrieval_evaluation` view joins returned IDs to their version and bounds for scoring. No Alex lookup vector is stored there. Search visibility checks use [Pinecone's write and query sequence headers](https://docs.pinecone.io/guides/data/check-data-freshness). The hosted gateway must still demonstrate header forwarding, inventory response shape, schema, limits and deletion at `T215`. The [rank fusion](https://docs.pinecone.io/guides/search/reciprocal-rank-fusion) tests exercise the protocol and safety checks. Held-out recall, ranking quality, cost and latency remain unmeasured.
 
 ### T146 saved search recovery
 

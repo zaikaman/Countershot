@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { Keepsake } from './Keepsake';
 import { BothSides } from './BothSides';
 import type { Session } from './usePlayback';
 import type { CaptionCue } from './Captions';
 import type { RecordingItem } from './Library';
 import type { PlaybackPosition } from './RequestMoment';
-import type { ApprovedView } from '@shared/contracts';
+import type { SaveView, SaveList, ApprovedView } from '@shared/contracts';
 import type { CountershotClient } from './client';
 import type { WishSummary } from './WishStatus';
 
@@ -14,6 +15,7 @@ interface Share {
   status: 'active' | 'revoked' | 'expired';
   cleanup: string;
   label?: string;
+  durationMs?: number;
   recipientLabel?: string;
   expiry: string;
 }
@@ -25,6 +27,7 @@ export function SharedViews({
   client: CountershotClient;
   announce: (message: string) => void;
 }) {
+  const [saves, setSaves] = useState<SaveView[]>([]);
   const [items, setItems] = useState<Share[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +40,8 @@ export function SharedViews({
         const reply = await client.request<{ items: Share[] }>('/api/grants', { background: true, signal });
         if (signal.aborted) return;
         setItems(reply.data.items);
+        const list = await client.request<SaveList>('/api/saves', { background: true, signal });
+        if (!signal.aborted) setSaves(list.data.items);
         setError('');
       } catch {
         if (signal.aborted) return;
@@ -53,7 +58,10 @@ export function SharedViews({
   async function revoke(item: Share) {
     setBusy(true);
     try {
-      await client.request('/api/grants/' + item.grantAlias, { method: 'DELETE', ifMatch: String(item.revision) });
+      await client.request('/api/grants/' + item.grantAlias, {
+        method: 'DELETE',
+        ifMatch: String(item.revision),
+      });
       setItems((rows) =>
         rows.map((row) =>
           row.grantAlias === item.grantAlias ? { ...row, status: 'revoked', cleanup: 'pending' } : row,
@@ -86,6 +94,20 @@ export function SharedViews({
                   {item.label} · {item.recipientLabel}
                 </strong>
                 <p className="cs-muted">Playback until {new Date(item.expiry).toLocaleString()}</p>
+                {item.durationMs && (
+                  <Keepsake
+                    client={client}
+                    role="b"
+                    items={saves.filter((s) => s.grantAlias === item.grantAlias)}
+                    release={{
+                      grantAlias: item.grantAlias,
+                      grantRevision: item.revision,
+                      label: item.label ?? 'My view',
+                      durationMs: item.durationMs,
+                      expiry: item.expiry,
+                    }}
+                  />
+                )}
                 <button
                   className="cs-button cs-button--secondary"
                   disabled={busy}

@@ -4,6 +4,18 @@ import type { BatchComparisonResult } from '../media/compare.js';
 import type { PeerEventEnvelope } from '../store/events.js';
 import type { ConsentPeerNotifier } from './consent.js';
 
+function saveRequest(base: string, key: string) {
+  return async (route: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    headers.set('authorization', 'Bearer ' + key);
+    return fetch(base + route, {
+      ...init,
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.any([AbortSignal.timeout(60000), ...(init.signal ? [init.signal] : [])]),
+    });
+  };
+}
 async function peerFetch(url: string, init: RequestInit): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -46,7 +58,11 @@ async function deliverEvent(base: string, secret: string, event: PeerEventEnvelo
       headers: { authorization: 'Bearer ' + secret },
     });
     if (!lookup.ok) throw Error('Receipt unavailable');
-    const receipt = (await lookup.json()) as { status: string; eventId: string; appliedRevision: number | null };
+    const receipt = (await lookup.json()) as {
+      status: string;
+      eventId: string;
+      appliedRevision: number | null;
+    };
     if (
       receipt.eventId !== event.eventId ||
       (receipt.status !== 'unknown' && receipt.appliedRevision !== event.resourceRevision)
@@ -83,6 +99,7 @@ export function createPeerClientForA(options: {
   const consentPeer: ConsentPeerNotifier | undefined =
     options.bExchangeUrl && options.aToBSecret
       ? {
+          saveRequest: saveRequest(options.bExchangeUrl, options.aToBSecret),
           postEvent: (event) => deliverEvent(options.bExchangeUrl!, options.aToBSecret!, event),
           deleteQueryOnC: (alias) => removeQuery(options.cQueryUrl, options.aToCSecret, alias),
         }
@@ -126,7 +143,10 @@ export function createPeerClientForA(options: {
     async release(alias, method, payload, signal, range) {
       if (!options.bExchangeUrl || !options.aToBSecret) throw Error('Exchange is unavailable');
       const url =
-        options.bExchangeUrl + '/releases/' + encodeURIComponent(alias) + (method === 'POST' ? '/authorize' : '');
+        options.bExchangeUrl +
+        '/releases/' +
+        encodeURIComponent(alias) +
+        (method === 'POST' ? '/authorize' : '');
       const json = JSON.stringify(payload);
       return fetch(url, {
         method,
@@ -178,6 +198,7 @@ export function createPeerClientForB(options: {
   const consentPeer: ConsentPeerNotifier | undefined =
     options.aStatusUrl && options.bToASecret
       ? {
+          saveRequest: saveRequest(options.aStatusUrl, options.bToASecret),
           postEvent: (event) => deliverEvent(options.aStatusUrl!, options.bToASecret!, event),
           deleteQueryOnC: (alias) => removeQuery(options.cCompareUrl, options.bToCSecret, alias),
         }
@@ -201,6 +222,14 @@ export function createPeerClientForB(options: {
         throw new Error(`Requester active check failed with status ${res.status}`);
       }
       return (await res.json()) as ActiveWish;
+    },
+    featuresOnC: async (alias, scope) => {
+      if (!options.cCompareUrl || !options.bToCSecret) throw Error('Matcher unavailable');
+      return postJson<unknown>(
+        options.cCompareUrl + '/queries/' + encodeURIComponent(alias) + '/features',
+        options.bToCSecret,
+        { ...scope },
+      );
     },
     compareBatchOnC: async (payload) => {
       if (!options.cCompareUrl || !options.bToCSecret) {

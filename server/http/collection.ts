@@ -1,5 +1,6 @@
 import type { RequestHandler, Router, Response } from 'express';
 import { getCurrentPair } from '../store/pairs.js';
+import { generation } from '../store/windows.js';
 import { currentScan, nextCheck, iso } from '../store/scans.js';
 import { resumeJob } from '../store/jobs.js';
 import { binding, verifyBox, BoxFailure } from '../integrations/box.js';
@@ -19,6 +20,31 @@ export function mountCollection(
     if (pair?.status !== 'active' || !pair.featureProcessingConsent) throw conflict();
     return pair;
   };
+  const searchStatus = () => {
+    const p = getCurrentPair(db, clock());
+    const g = p?.status === 'active' ? generation(db, p.pairAlias) : undefined;
+    const due = db
+      .prepare(
+        "SELECT MIN(due_at) due FROM cleanup_obligations WHERE target_ref LIKE 'windows:%' AND status!='verified'",
+      )
+      .get()?.due;
+    const counts = db
+      .prepare(
+        "SELECT count(*) total,count(*) FILTER (WHERE state='visible') visible,count(*) FILTER (WHERE state='insufficient') skipped FROM search_windows WHERE generation=? AND state NOT IN ('retired','deleted')",
+      )
+      .get(g?.id ?? null)!;
+    const scan = p ? currentScan(db, p.pairAlias) : null;
+    return {
+      state: p?.status !== 'active' ? 'retired' : scan ? 'incomplete' : (g?.state ?? 'preparing'),
+      scopeRevision: p?.scopeRevision ?? null,
+      prepared: counts.visible,
+      expected: counts.total,
+      insufficient: counts.skipped,
+      verifiedAt: g ? db.prepare('SELECT verified_at FROM search_generations WHERE id=?').get(g.id)?.verified_at : null,
+      removal: due ? (String(due) <= iso(clock()) ? 'overdue' : 'pending') : null,
+    };
+  };
+  api.get('/collection/search', ctx.requireSession, (_req, res) => res.json(searchStatus()));
   const status = (res: Response) => {
     const pair = current();
     const alias = pair.pairAlias;
@@ -34,6 +60,7 @@ export function mountCollection(
       .get(alias);
     res.set('ETag', '"' + pair.scopeRevision + '"').json({
       collectionRevision: pair.scopeRevision,
+      search: searchStatus(),
       collectionAlias: pair.bCollectionAlias,
       source: hasBox ? 'box' : 'local',
       scope: hasBox ? 'account_read_write' : 'local_only',
