@@ -1,0 +1,156 @@
+name: Test and deploy Countershot
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  test:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [server, laptop-chrome, phone-chrome]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - name: Install media tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+      - run: npm ci
+      - if: matrix.suite == 'server'
+        run: npm run lint
+      - if: matrix.suite == 'server'
+        run: npm run typecheck
+      - run: npm run build
+      - name: Unit tests
+        if: matrix.suite == 'server'
+        run: npm test
+      - name: API contracts
+        if: matrix.suite == 'server'
+        run: npm run test:contract
+      - name: Integration tests
+        if: matrix.suite == 'server'
+        run: npm run test:integration
+      - name: Browser tests against disposable workspaces
+        if: matrix.suite != 'server'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          google-chrome --version
+          npm run test:browser -- --project=${{ matrix.suite }} --workers=1 --reporter=list
+      - name: Package tested workspace
+        if: matrix.suite == 'server' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          tar -czf workspace.tgz package.json package-lock.json fly.workspace.toml infra/workspace.Dockerfile infra/workspace.Dockerfile.dockerignore dist/server dist/shared dist/scripts/bootstrap.js dist/scripts/workspace.js dist/web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.suite == 'server' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: workspace-${{ github.sha }}
+          path: workspace.tgz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  deploy:
+    name: Fly production
+    needs: test
+    if: github.repository == 'zaikaman/Countershot' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: countershot-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://countershot.fly.dev
+    env:
+      IMAGE: registry.fly.io/countershot:git-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-${{ github.sha }}
+      - name: Build production image from tested files
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          tar -xzf workspace.tgz
+          docker build --file infra/workspace.Dockerfile --tag $env:IMAGE .
+      - name: Smoke test image with temporary storage
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker run --detach --rm --name smoke --publish 127.0.0.1:8080:8080 --tmpfs /data -e COUNTERSHOT_ORIGIN=https://countershot.fly.dev -e COUNTERSHOT_REGISTRATION=public $env:IMAGE
+          try {
+            $headers = @{ Host = 'countershot.fly.dev' }
+            for ($attempt = 1; $attempt -le 15; $attempt++) {
+              try {
+                $health = Invoke-RestMethod http://127.0.0.1:8080/health -Headers $headers
+                break
+              } catch {
+                if ($attempt -eq 15) { throw }
+                Start-Sleep -Seconds 2
+              }
+            }
+            if ($health.status -ne 'ok' -or !$health.registration) { throw 'Image health check failed' }
+            Invoke-WebRequest http://127.0.0.1:8080/app -Headers $headers -OutFile smoke.html
+            if ((Get-FileHash smoke.html).Hash -ne (Get-FileHash dist/web/index.html).Hash) { throw 'Unexpected image frontend' }
+          } finally {
+            docker logs smoke
+            docker stop smoke
+          }
+      - name: Install verified Fly CLI
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest https://github.com/superfly/flyctl/releases/download/v0.5.42/flyctl_0.5.42_Linux_x86_64.tar.gz -OutFile flyctl.tar.gz
+          if ((Get-FileHash flyctl.tar.gz).Hash -ne 'd6f84b79fc986403c0f569b55164e59348d80d2a6645ca618a507b7e3c658493') { throw 'Unexpected flyctl checksum' }
+          tar -xzf flyctl.tar.gz flyctl
+          ./flyctl version
+      - name: Check current main before releasing
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tip = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
+          if ($tip -eq $env:GITHUB_SHA) { 'release=true' >> $env:GITHUB_OUTPUT }
+          else { 'Skipped deployment because main has moved.' >> $env:GITHUB_STEP_SUMMARY }
+      - name: Publish and roll out the tested image
+        if: steps.head.outputs.release == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:FLY_API_TOKEN) { throw 'Missing production environment secret FLY_API_TOKEN' }
+          ./flyctl auth docker
+          docker push $env:IMAGE
+          ./flyctl deploy -a countershot -c fly.workspace.toml --image $env:IMAGE --ha=false --no-public-ips --wait-timeout 180s
+          ./flyctl checks list -a countershot
+      - name: Verify public health and frontend
+        if: steps.head.outputs.release == 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $health = Invoke-RestMethod https://countershot.fly.dev/health -MaximumRetryCount 6 -RetryIntervalSec 3
+          if ($health.status -ne 'ok' -or !$health.registration -or $health.privateSetup) { throw 'Production health check failed' }
+          Invoke-WebRequest "https://countershot.fly.dev/app?release=$env:GITHUB_SHA" -OutFile public.html
+          if ((Get-FileHash public.html).Hash -ne (Get-FileHash dist/web/index.html).Hash) { throw 'Production frontend differs from tested build' }
+          "Verified [Countershot](https://countershot.fly.dev/) on $env:IMAGE" >> $env:GITHUB_STEP_SUMMARY
