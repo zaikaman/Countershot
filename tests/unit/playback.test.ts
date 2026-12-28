@@ -1,3 +1,4 @@
+import { groupMoments } from '../../shared/moments.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Playback, type PlayerState } from '../../shared/playback.js';
@@ -239,4 +240,112 @@ test('T108 native control attempts cannot resume a paused player or bypass a pen
   assert.equal(f.state().phase, 'paused');
   assert.equal(f.b.starts, 0);
   f.player.dispose();
+});
+
+test('group playback uses each cut origin and the intersection of their approved intervals', async () => {
+  const a = new Video(),
+    b = new Video(),
+    c = new Video();
+  a.duration = 20;
+  c.duration = 4;
+  c.readyState = 0;
+  const commands: PlaybackAction[] = [];
+  const authorize = async (p: PlaybackAction) => {
+    commands.push(p);
+    return { ...p, validForMs: 2000, expiresAt: new Date(Date.now() + 2000).toISOString() };
+  };
+  let phase = '';
+  const player = new Playback({
+    a,
+    b,
+    authorize,
+    url: '/first',
+    view: { startA: 6200, endA: 12000, excerptOriginA: 6000, grantAlias: 'first', grantRevision: 1 },
+    others: [
+      {
+        b: c,
+        authorize,
+        url: '/second',
+        view: { startA: 7500, endA: 11000, excerptOriginA: 7000, grantAlias: 'second', grantRevision: 4 },
+      },
+    ],
+    update: (s) => {
+      phase = s.phase;
+    },
+    now: () => 0,
+  });
+  player.open(7000, true);
+  await settle();
+  assert.equal(phase, 'aligning');
+  assert.ok(a.paused && b.paused && c.paused);
+  assert.notEqual(commands[0]!.playId, commands[1]!.playId);
+  c.readyState = 4;
+  player.tick();
+  await settle();
+  assert.deepEqual([a.currentTime, b.currentTime, c.currentTime], [7.5, 1.5, 0.5]);
+  assert.ok(!a.paused && !b.paused && !c.paused && b.muted && c.muted);
+  player.seek(1200);
+  await settle();
+  assert.deepEqual([a.currentTime, b.currentTime, c.currentTime], [8.7, 2.7, 1.7]);
+  for (let i = 0; i < 3; i++) {
+    player.sample(8700, 2700, 0);
+    player.sample(8700, 1900, 1);
+  }
+  await settle();
+  assert.equal(commands.filter((p) => p.action === 'seek').length, 4);
+  c.currentTime = 3.99;
+  player.tick();
+  assert.equal(phase, 'ended');
+  assert.ok(a.paused && b.paused && c.paused);
+  assert.deepEqual([a.currentTime, b.currentTime, c.currentTime], [10.999, 4.999, 3.999]);
+  player.dispose();
+});
+
+test('a missing renewal for any angle stops playback and clears every buffered shared source', async () => {
+  const a = new Video(),
+    b = new Video(),
+    c = new Video();
+  a.duration = 20;
+  let now = 0;
+  let phase = '';
+  const authorize = async (p: PlaybackAction) => {
+    if (p.action === 'renew' && p.grantAlias === 'second') throw Error('revoked');
+    return { ...p, validForMs: 2000, expiresAt: new Date(Date.now() + 2000).toISOString() };
+  };
+  const view = { startA: 6200, endA: 12000, excerptOriginA: 6000, grantAlias: 'first', grantRevision: 2 };
+  const player = new Playback({
+    a,
+    b,
+    authorize,
+    url: '/one',
+    view,
+    others: [{ b: c, authorize, url: '/two', view: { ...view, grantAlias: 'second' } }],
+    update: (s) => {
+      phase = s.phase;
+    },
+    now: () => now,
+  });
+  player.open(7000, true);
+  await settle();
+  assert.equal(phase, 'playing');
+  now = 1001;
+  player.tick();
+  await settle();
+  assert.equal(phase, 'denied');
+  assert.ok(a.paused && b.paused && c.paused && !b.src && !c.src);
+});
+
+test('moment threads follow the exact original instant across separate sends and trimmed replies', () => {
+  const first = {
+    sourceVersionId: 'v1',
+    selectedMs: 4300,
+    updatedAt: '2026-12-27',
+    startMs: 100,
+    friend: 'Alex',
+  };
+  const second = { ...first, updatedAt: '2026-12-28', startMs: 800, friend: 'Sam' };
+  const next = { ...first, selectedMs: 4301 };
+  const other = { ...first, sourceVersionId: 'v2' };
+  const groups = groupMoments([first, next, other, second]);
+  assert.deepEqual([...groups.values()], [[second, first], [next], [other]]);
 });

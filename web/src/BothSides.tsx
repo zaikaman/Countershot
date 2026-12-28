@@ -48,7 +48,7 @@ export function BothSides({
       }}
     >
       <div className="cs-theater-head">
-        {session.client.prefix && <span>Simulating Alex</span>}
+        {session.client.prefix === '/sample' && <span>Simulating Alex</span>}
         <button className="cs-button cs-button--secondary" onClick={back}>
           <Icon name="back" /> Back to my video
         </button>
@@ -129,7 +129,11 @@ export function BothSides({
               setMuted(v === 0);
             }}
           />
-          <Evidence view={view} chosenMs={selectedMs - view.startA} pause={() => controller.current?.pause()} />
+          <Evidence
+            view={view}
+            chosenMs={selectedMs - view.startA}
+            pause={() => controller.current?.pause()}
+          />
         </>
       )}
     </dialog>

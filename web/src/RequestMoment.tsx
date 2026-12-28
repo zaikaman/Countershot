@@ -1,5 +1,5 @@
 import { usePeople } from './workspace';
-import { useEffect, useMemo, type RefObject, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, type RefObject, useState, type FormEvent } from 'react';
 import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
@@ -13,6 +13,7 @@ export interface PlaybackPosition {
 }
 
 interface RequestMomentProps {
+  recipients?: { id: string; name: string; handle: string; pairAlias: string }[] | undefined;
   videoRef: RefObject<HTMLVideoElement | null>;
   initialPosition: PlaybackPosition | undefined;
   client: CountershotClient;
@@ -30,6 +31,7 @@ function fmtClock(ms: number): string {
 }
 
 export function RequestMoment({
+  recipients,
   client,
   videoRef,
   initialPosition,
@@ -41,6 +43,14 @@ export function RequestMoment({
   onAnnounce,
 }: RequestMomentProps) {
   const { b, local } = usePeople();
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const available = recipients ?? [];
+  const chosen =
+    picked === null && available.length === 1 ? available : available.filter((f) => picked?.includes(f.id));
+  const [progress, setProgress] = useState('');
+  const retry = useRef(new Map<string, { key: string; payload: string }>());
+  const ready = local ? chosen.length > 0 : pairActive;
+  const label = chosen.length === 1 ? chosen[0]!.name : available.length === 0 ? b : 'friends';
   const initialMs = initialPosition?.timeMs ?? Math.floor(recording.durationMs / 2);
   const initialStart = Math.max(0, Math.min(initialMs - 4000, recording.durationMs - 8000));
   const [manual, setManual] = useState(!local);
@@ -111,27 +121,67 @@ export function RequestMoment({
       return;
     }
     videoRef.current?.pause();
-    if (!pairActive) {
+    if (!ready || sending) {
       setError('Connect with your partner before asking for another view.');
       return;
     }
     setSending(true);
     try {
-      const res = await client.request<WishSummary>('/api/wishes', {
-        method: 'POST',
-        body: {
-          pairAlias,
-          versionId: recording.versionId,
-          startMs: Math.round(clampedStart),
-          selectedMs: Math.round(instantMs),
-          endMs: Math.round(clampedEnd),
-          confirmedQuestion: question.trim(),
-          ...(optIn && planning?.modelProvider ? { modelConsent: planning.modelProvider } : {}),
-        },
-      });
-      onWishCreated(res.data);
-      setOptIn(false);
-      onAnnounce(res.data.statusMessage);
+      const body = {
+        versionId: recording.versionId,
+        startMs: Math.round(clampedStart),
+        selectedMs: Math.round(instantMs),
+        endMs: Math.round(clampedEnd),
+        confirmedQuestion: question.trim(),
+        ...(optIn && planning?.modelProvider ? { modelConsent: planning.modelProvider } : {}),
+      };
+      if (!local) {
+        const res = await client.request<WishSummary>('/api/wishes', {
+          method: 'POST',
+          body: { ...body, pairAlias },
+        });
+        onWishCreated(res.data);
+        setOptIn(false);
+        onAnnounce(res.data.statusMessage);
+        return;
+      }
+      const sent: WishSummary[] = [];
+      const failed: typeof chosen = [];
+      const queue = [...chosen];
+      const worker = async () => {
+        while (queue.length) {
+          const friend = queue.shift()!;
+          const request = { ...body, pairAlias: friend.pairAlias };
+          const payload = JSON.stringify(request);
+          const prior = retry.current.get(friend.id);
+          const key = prior?.payload === payload ? prior.key : crypto.randomUUID();
+          retry.current.set(friend.id, { key, payload });
+          try {
+            const res = await client
+              .forFriend(friend.id)
+              .request<WishSummary>('/api/wishes', { method: 'POST', body: request, idempotencyKey: key });
+            sent.push(res.data);
+            retry.current.delete(friend.id);
+          } catch {
+            failed.push(friend);
+          }
+          setProgress(sent.length + failed.length + ' of ' + chosen.length + ' processed');
+        }
+      };
+      await Promise.all([worker(), worker()]);
+      if (failed.length) {
+        setPicked(failed.map((f) => f.id));
+        setError(
+          (sent.length ? sent.length + ' sent. ' : '') +
+            'Couldn’t send to ' +
+            failed.map((f) => f.name).join(', ') +
+            '. Only those friends are selected for retry.',
+        );
+        return;
+      }
+      setPicked(null);
+      onWishCreated(sent[0]!);
+      onAnnounce('Sent to ' + chosen.map((f) => f.name).join(', ') + '.');
     } catch (err) {
       if (err instanceof ClientApiError) {
         setError(`${err.message} ${err.action}`);
@@ -139,6 +189,7 @@ export function RequestMoment({
         setError('Could not start search right now.');
       }
     } finally {
+      setProgress('');
       setSending(false);
     }
   }
@@ -290,9 +341,52 @@ export function RequestMoment({
           </div>
         </div>
 
+        {local && available.length > 0 && (
+          <fieldset disabled={sending} className="ask-friends">
+            <legend className="cs-label">Who should we ask?</legend>
+            {available.length > 1 && (
+              <button
+                className="cs-quiet"
+                type="button"
+                onClick={() =>
+                  setPicked(chosen.length === available.length ? [] : available.map((f) => f.id))
+                }
+              >
+                {chosen.length === available.length ? 'Clear all' : 'Select all'}
+              </button>
+            )}
+            <div className="ask-options">
+              {available.map((f) => (
+                <label key={f.id} title={'@' + f.handle}>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(f)}
+                    onChange={(e) =>
+                      setPicked(
+                        e.currentTarget.checked
+                          ? [...chosen.map((c) => c.id), f.id]
+                          : chosen.filter((c) => c.id !== f.id).map((c) => c.id),
+                      )
+                    }
+                  />
+                  <span className="friend-initial" aria-hidden="true">
+                    {Array.from(f.name)[0]}
+                  </span>
+                  <span>
+                    {f.name}
+                    {available.some((other) => other.id !== f.id && other.name === f.name)
+                      ? ' @' + f.handle
+                      : ''}
+                  </span>
+                  <Icon name={chosen.includes(f) ? 'check' : 'plus'} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <div className="cs-field">
           <label htmlFor="cs-req-question" className="cs-label">
-            Question for {b} (optional)
+            Question for {local ? label : b} (optional)
           </label>
           <input
             id="cs-req-question"
@@ -306,8 +400,10 @@ export function RequestMoment({
         </div>
 
         <p className="cs-hint">
-          {b} receives your question and the timing within this selection. We compare sound patterns once. No
-          video is shared.
+          {local
+            ? 'Each friend sees your question and timing. Your video and the recipient list stay private.'
+            : b +
+              ' receives your question and the timing within this selection. We compare sound patterns once. No video is shared.'}
         </p>
         {planning?.modelProvider ? (
           <label className="cs-checkbox-row">
@@ -324,7 +420,7 @@ export function RequestMoment({
             settings.
           </p>
         ) : null}
-        {!pairActive ? (
+        {(local ? !available.length : !pairActive) ? (
           <p className="cs-hint">
             {local ? (
               <a href="#partner">Connect with your partner to start searching.</a>
@@ -333,9 +429,13 @@ export function RequestMoment({
             )}
           </p>
         ) : null}
-        <button type="submit" className="cs-button cs-button--primary" disabled={sending || !pairActive}>
+        <button type="submit" className="cs-button cs-button--primary" disabled={sending || !ready}>
           <Icon name="frames" />
-          {sending ? 'Searching sound patterns…' : 'Find another view'}
+          {sending
+            ? progress || 'Searching sound patterns…'
+            : chosen.length > 1
+              ? 'Ask ' + chosen.length + ' friends'
+              : 'Find another view'}
         </button>
       </form>
     </section>

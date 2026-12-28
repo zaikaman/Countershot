@@ -13,18 +13,29 @@ export interface MediaClock {
   removeAttribute(name: string): void;
   load(): void;
 }
-export type Phase = 'checking' | 'aligning' | 'paused' | 'playing' | 'ended' | 'blocked' | 'denied' | 'failed';
+export type Phase =
+  'checking' | 'aligning' | 'paused' | 'playing' | 'ended' | 'blocked' | 'denied' | 'failed';
 export interface PlayerState {
   phase: Phase;
   elapsed: number;
   wantsPlay: boolean;
 }
-export interface Options {
-  a: MediaClock;
+export interface Track {
   b: MediaClock;
   view: WindowBounds & { grantAlias: string; grantRevision: number };
   url: string;
   authorize: (command: PlaybackAction, signal: AbortSignal) => Promise<PlayPermission>;
+}
+
+export function commonWindow(views: readonly WindowBounds[]) {
+  const startA = Math.max(...views.map((v) => v.startA));
+  const endA = Math.min(...views.map((v) => v.endA));
+  return { startA, endA, durationMs: endA - startA };
+}
+
+export interface Options extends Track {
+  a: MediaClock;
+  others?: Track[];
   update: (state: PlayerState) => void;
   now: () => number;
 }
@@ -43,22 +54,32 @@ export class Playback {
   private starting = false;
   private attempt = 0;
   private request?: AbortController;
-  private playId = '';
+  private readonly tracks;
+  private readonly bounds;
   private sequence = 0;
   private expires = 0;
   private renewal = Infinity;
   private repairs: number[] = [];
-  private misses = 0;
-  private lastSample = -Infinity;
   private lastElapsed = -1;
   private lastPhase?: Phase;
   private lastIntent = false;
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    this.tracks = [options, ...(options.others ?? [])].map(({ b, url, view, authorize }) => ({
+      b,
+      url,
+      view,
+      authorize,
+      playId: '',
+      misses: 0,
+      lastSample: -Infinity,
+    }));
+    this.bounds = { ...options.view, ...commonWindow(this.tracks.map((t) => t.view)) };
+  }
 
   private publish(phase: Phase) {
     this.phase = phase;
-    const elapsed = this.target - this.options.view.startA;
+    const elapsed = this.target - this.bounds.startA;
     if (elapsed === this.lastElapsed && phase === this.lastPhase && this.lastIntent === this.intent) return;
     this.lastIntent = this.intent;
     this.lastElapsed = elapsed;
@@ -68,18 +89,22 @@ export class Playback {
 
   private freeze() {
     this.options.a.pause();
-    this.options.b.pause();
+    for (const t of this.tracks) {
+      t.b.pause();
+      t.misses = 0;
+    }
     this.starting = false;
     this.attempt++;
-    this.misses = 0;
   }
 
   dispose() {
     this.live = false;
     this.request?.abort();
     this.freeze();
-    this.options.b.removeAttribute('src');
-    this.options.b.load();
+    for (const { b } of this.tracks) {
+      b.removeAttribute('src');
+      b.load();
+    }
   }
 
   deny() {
@@ -97,11 +122,14 @@ export class Playback {
   open(current: number, play = false, restored = false) {
     if (this.live) return;
     this.live = true;
-    this.options.b.muted = true;
-    this.playId = crypto.randomUUID();
+    if (this.bounds.durationMs <= 0) return this.fail();
+    for (const t of this.tracks) {
+      t.b.muted = true;
+      t.playId = crypto.randomUUID();
+    }
     this.sequence = 0;
     this.expires = this.options.now() + 2000;
-    this.target = entryTime(this.options.view, current);
+    this.target = entryTime(this.bounds, current);
     this.intent = play;
     this.repairs = [];
     void this.check('start', restored);
@@ -114,17 +142,11 @@ export class Playback {
 
   private async check(action: Action, restored = false) {
     if (!this.valid()) return;
-    const { now, authorize, view, b, url } = this.options;
+    const { now } = this.options;
     const started = now();
     this.request?.abort();
     const request = (this.request = new AbortController());
-    const command = {
-      action,
-      playId: this.playId,
-      sequence: ++this.sequence,
-      grantAlias: view.grantAlias,
-      grantRevision: view.grantRevision,
-    };
+    const sequence = ++this.sequence;
     this.renewal = Infinity;
     if (action !== 'renew') {
       this.freeze();
@@ -132,25 +154,35 @@ export class Playback {
       this.publish('checking');
     }
     try {
-      const reply = await authorize(command, request.signal);
+      // Keep one short lease per friend. A seek or resume waits for every
+      // grant, and the earliest expiry bounds the whole presentation.
+      const deadlines = await Promise.all(
+        this.tracks.map(async ({ playId, view, authorize }) => {
+          const { grantAlias, grantRevision } = view;
+          const reply = await authorize(
+            { action, playId, sequence, grantAlias, grantRevision },
+            request.signal,
+          );
+          if (
+            reply.playId !== playId ||
+            reply.sequence !== sequence ||
+            reply.grantRevision !== grantRevision ||
+            !Number.isSafeInteger(reply.validForMs) ||
+            reply.validForMs > 2000
+          )
+            throw Error('Invalid playback permission');
+          return started + reply.validForMs;
+        }),
+      );
       if (request.signal.aborted || !this.valid()) return;
-      const until = started + reply.validForMs;
-      if (
-        reply.playId !== command.playId ||
-        reply.sequence !== command.sequence ||
-        reply.grantRevision !== command.grantRevision ||
-        !Number.isSafeInteger(reply.validForMs) ||
-        reply.validForMs > 2000 ||
-        until <= now()
-      )
-        return this.deny();
-      this.expires = until;
+      this.expires = Math.min(...deadlines);
+      if (!this.valid()) return;
       this.renewal = started + 1000;
       if (action === 'renew') return;
       // A suspended ID may already be retired. Establish a new play before
       // authorizing reentry, and attach no buffered source until both succeed.
       if (restored) return void this.check('reentry');
-      if (action === 'start' || action === 'reentry') b.src = url;
+      if (action === 'start' || action === 'reentry') for (const { b, url } of this.tracks) b.src = url;
       this.publish('aligning');
       this.tick();
     } catch {
@@ -185,7 +217,7 @@ export class Playback {
 
   seek(elapsed: number) {
     if (!this.valid() || !Number.isFinite(elapsed)) return;
-    const { startA, endA } = this.options.view;
+    const { startA, endA } = this.bounds;
     this.target = Math.min(endA - 1, startA + Math.max(0, Math.round(elapsed)));
     void this.check('seek');
   }
@@ -193,7 +225,7 @@ export class Playback {
   replay() {
     if (!this.valid()) return;
     this.intent = true;
-    this.target = this.options.view.startA;
+    this.target = this.bounds.startA;
     void this.check('replay');
   }
 
@@ -205,21 +237,21 @@ export class Playback {
   }
 
   private align() {
-    const { a, b, view } = this.options;
-    if (this.starting || a.readyState < 1 || b.readyState < 1) return;
+    const { a } = this.options;
+    const view = this.bounds;
+    if (this.starting || a.readyState < 1 || this.tracks.some(({ b }) => b.readyState < 1)) return;
     if (
       !Number.isFinite(a.duration) ||
-      !Number.isFinite(b.duration) ||
       Math.round(a.duration * 1000) < view.endA ||
-      Math.round(b.duration * 1000) !== view.endA - view.excerptOriginA
+      this.tracks.some(({ b, view: v }) => Math.round(b.duration * 1000) !== v.endA - v.excerptOriginA)
     )
       return this.fail();
     if (!this.positioned) {
       this.positioned = true;
       a.currentTime = this.target / 1000;
-      b.currentTime = (this.target - view.excerptOriginA) / 1000;
+      for (const { b, view: v } of this.tracks) b.currentTime = (this.target - v.excerptOriginA) / 1000;
     }
-    if (a.seeking || b.seeking || a.readyState < 3 || b.readyState < 3) return;
+    if (a.seeking || a.readyState < 3 || this.tracks.some(({ b }) => b.seeking || b.readyState < 3)) return;
     if (this.stalled) {
       this.stalled = false;
       if (this.intent) return void this.check('resume');
@@ -228,12 +260,12 @@ export class Playback {
     if (this.target >= view.endA - 1) return this.finish();
     this.starting = true;
     const attempt = this.attempt;
-    b.muted = true;
-    void Promise.all([a.play(), b.play()])
+    for (const { b } of this.tracks) b.muted = true;
+    void Promise.all([a.play(), ...this.tracks.map(({ b }) => b.play())])
       .then(() => {
         if (attempt !== this.attempt || !this.starting || !this.valid()) return;
         this.starting = false;
-        this.lastSample = this.options.now();
+        for (const t of this.tracks) t.lastSample = this.options.now();
         this.publish('playing');
       })
       .catch(() => {
@@ -245,42 +277,46 @@ export class Playback {
   }
 
   private finish() {
-    const { a, b, view } = this.options;
+    const { a } = this.options;
+    const view = this.bounds;
     this.freeze();
     this.intent = false;
     this.target = view.endA;
     a.currentTime = (view.endA - 1) / 1000;
-    b.currentTime = (view.endA - 1 - view.excerptOriginA) / 1000;
+    for (const { b, view: v } of this.tracks) b.currentTime = (view.endA - 1 - v.excerptOriginA) / 1000;
     this.publish('ended');
   }
 
   tick() {
     if (!this.valid()) return;
-    const { a, b, view, now } = this.options;
+    const { a, now } = this.options;
+    const view = this.bounds;
     if (now() >= this.renewal) void this.check('renew');
     if (this.phase === 'aligning') return this.align();
     if (this.phase !== 'playing') return;
     const master = Math.round(a.currentTime * 1000);
-    const other = Math.round(b.currentTime * 1000);
-    if (master < view.startA || other < view.startA - view.excerptOriginA) return this.fail();
-    // Stop inside the last frame even when the two sources end independently.
-    if (Math.max(master, other + view.excerptOriginA) >= view.endA - 16) {
-      return this.finish();
-    }
+    const times = this.tracks.map((t) => Math.round(t.b.currentTime * 1000));
+    const timeline = times.map((ms, i) => ms + this.tracks[i]!.view.excerptOriginA);
+    if (Math.min(master, ...timeline) < view.startA) return this.fail();
+    if (Math.max(master, ...timeline) >= view.endA - 16) return this.finish();
     this.target = master;
     this.publish('playing');
-    if (now() - this.lastSample >= 100) this.sample(master, other);
+    this.tracks.forEach((track, i) => {
+      if (now() - track.lastSample >= 100) this.sample(master, times[i]!, i);
+    });
   }
 
-  sample(aMs: number, bMs: number) {
+  sample(aMs: number, bMs: number, index = 0) {
     if (!this.valid() || this.phase !== 'playing') return;
-    const { view, now } = this.options;
-    this.lastSample = now();
-    if (Math.abs(aMs - view.excerptOriginA - bMs) <= 80) {
-      this.misses = 0;
+    const { now } = this.options;
+    const track = this.tracks[index]!;
+    track.lastSample = now();
+    if (Math.abs(aMs - track.view.excerptOriginA - bMs) <= 80) {
+      track.misses = 0;
       return;
     }
-    if (++this.misses < 3) return;
+    if (++track.misses < 3) return;
+    const view = this.bounds;
     this.repairs = this.repairs.filter((at) => now() - at < 5000);
     if (this.repairs.length >= 2) return this.fail();
     this.repairs.push(now());

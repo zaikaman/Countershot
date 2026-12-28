@@ -30,7 +30,7 @@ export interface WishRouteOptions {
  * Strict safe allowlist for requester A. Never includes candidateId, candidates,
  * candidateCount, thumbnail, rejectionReason, shiftMs, or durationB.
  */
-function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
+export function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
   const release = w.state === 'ready' ? approvedView(db, w.wishId, now) : null;
   const stage = db.prepare('SELECT stage FROM enrollment WHERE wish=?').get(w.wishId)?.stage;
   const history = db

@@ -160,6 +160,28 @@ export class ApiClient {
 }
 
 export class CountershotClient extends ApiClient {
+  private readonly friends = new Map<string, CountershotClient>();
+  override clearPrivateState() {
+    this.friends.clear();
+    super.clearPrivateState();
+  }
+  forFriend(id: string): CountershotClient {
+    const stored = this.friends.get(id);
+    if (stored) return stored;
+    const send = this.request.bind(this);
+    // Delegate requests to the signed-in client to keep cancellation, expiry
+    // and CSRF handling shared. Original media and captions belong to the user.
+    const scoped = new (class extends CountershotClient {
+      override url(path: string) {
+        return path.startsWith('/api/recordings/') ? path : path.replace(/^\/api\//, this.prefix + '/');
+      }
+      override request<T>(path: string, options: RequestOptions = {}) {
+        return send<T>(this.url(path), options);
+      }
+    })('/api/friends/' + encodeURIComponent(id));
+    this.friends.set(id, scoped);
+    return scoped;
+  }
   async previewFilm(id: string, digest: string, size: number, signal: AbortSignal) {
     const response = await fetch('/api/saves/' + encodeURIComponent(id) + '/preview', {
       cache: 'no-store',

@@ -1,3 +1,6 @@
+import { Inbox } from './Inbox';
+import { useInbox } from './useInbox';
+import './inbox.css';
 import { Collection } from './Collection';
 import { Keepsake } from './Keepsake';
 import { SharedViews } from './SharedViews';
@@ -33,7 +36,7 @@ function Workspace({
   busy,
   error,
   rename,
-  switchFriend,
+  startConnection,
   refresh,
 }: {
   session: SessionInfo;
@@ -42,10 +45,14 @@ function Workspace({
   busy: boolean;
   error: string | null;
   rename: (name: string) => void;
-  switchFriend: (space: string) => void;
+  startConnection: (action: 'new' | 'join') => void;
   refresh: () => void;
 }) {
-  const [page, setPage] = useState(currentPage);
+  const [route, setPage] = useState(currentPage);
+  const page = profile && ['requests', 'reviews'].includes(route) ? 'inbox' : route;
+  const [settingsId, setSettingsId] = useState(profile?.current);
+  const settingsClient =
+    settingsId && settingsId !== profile?.current ? client.forFriend(settingsId) : client;
   const [announcement, announce] = useState('');
   const [pair, setPair] = useState<PairState>({ status: 'unpaired' });
   const [tracks, setTracks] = useState<Record<string, CaptionCue[]>>({});
@@ -65,7 +72,17 @@ function Workspace({
   const bothWays = pair.twoWay === 'enabled';
   const canAsk = session.role === 'a' || bothWays;
   const canReview = session.role === 'b' || bothWays;
-  const shared = { pair, profile, session, recordings, wishes, reviews };
+  const feed = useInbox(client, local, [profile?.spaces.length, pair.status, pair.twoWay, page].join(':'));
+  const shared = {
+    pair,
+    profile,
+    session,
+    recordings,
+    wishes: local ? feed.wishes : wishes,
+    reviews: local ? feed.reviews.length : reviews,
+    connections: feed.connections.length,
+    eligible: feed.connections.some((c) => c.canAsk),
+  };
   const people = useMemo(
     () => ({
       local,
@@ -108,6 +125,7 @@ function Workspace({
             home: 'Home',
             requests: ask ? 'Requests' : 'Reviews',
             reviews: 'Reviews',
+            inbox: 'Inbox',
             recordings: 'Recordings',
             moment: 'Find a moment',
             account: 'Account',
@@ -119,7 +137,8 @@ function Workspace({
     return () => cancelAnimationFrame(id);
   }, [local, page, ask]);
   const show = (key: string) => !local || key === page;
-  const activeFriend = profile?.spaces.find((s) => s.id === profile.current);
+  const activeFriend =
+    profile?.spaces.find((s) => s.id === settingsId) ?? profile?.spaces.find((s) => s.id === profile.current);
   const inbox = (
     <>
       <ReviewInbox
@@ -140,9 +159,33 @@ function Workspace({
   );
   const pairing = (
     <div id="view-partner" className="panel-wrap" tabIndex={-1} hidden={!show('partner')}>
-      {profile && !profile.partner && ask ? (
+      {profile && profile.spaces.length > 1 && (
+        <div className="friend-settings">
+          <h1>Partners</h1>
+          <div role="group" aria-label="Connection settings">
+            {profile.spaces.map((f, i) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={f.id === activeFriend?.id}
+                onClick={() => setSettingsId(f.id)}
+              >
+                <span className="friend-initial">
+                  {f.partner ? Array.from(f.partner)[0] : <Icon name="plus" />}
+                </span>
+                <span>
+                  {f.partner ?? (f.pending ? 'Invite sent' : 'New invitation')}
+                  <small>{f.handle ? '@' + f.handle : 'Link ' + (i + 1)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {profile && !activeFriend?.partner && ask ? (
         <Invite
-          client={client}
+          key={activeFriend?.id}
+          client={settingsClient}
           name={session.displayLabel}
           pending={!!activeFriend?.pending}
           refresh={refresh}
@@ -151,10 +194,24 @@ function Workspace({
         <>
           {profile && (
             <p className="partner-name">
-              <strong>{profile.partner}</strong> · @{activeFriend?.handle}
+              <strong>{activeFriend?.partner}</strong> · @{activeFriend?.handle}
             </p>
           )}
-          <Pairing client={client} role={session.role} onPairUpdate={setPair} onAnnounce={announce} />
+          <People
+            value={
+              profile
+                ? { local: true, a: session.displayLabel, b: activeFriend?.partner ?? 'your friend' }
+                : people
+            }
+          >
+            <Pairing
+              key={activeFriend?.id}
+              client={settingsClient}
+              role={activeFriend?.role ?? session.role}
+              onPairUpdate={setPair}
+              onAnnounce={announce}
+            />
+          </People>
           {local && (
             <a href="#recordings" className="next-link">
               Go to recordings →
@@ -162,18 +219,21 @@ function Workspace({
           )}
         </>
       )}
-      {profile?.multiple && (profile.partner || activeFriend?.pending) && (
+      {profile?.multiple && (activeFriend?.partner || activeFriend?.pending) && (
         <div className="more-friends">
           <button
             className="cs-button cs-button--secondary"
             disabled={busy}
-            onClick={() => switchFriend('new')}
+            onClick={() => {
+              const unused = profile.spaces.find((f) => !f.partner && !f.pending);
+              if (unused) setSettingsId(unused.id);
+              else startConnection('new');
+            }}
           >
             <Icon name="plus" /> Invite another friend
           </button>
           <p className="cs-hint">
-            Choose who can request each video in Library. Switch friends above the menu to see your requests
-            and reviews.
+            Choose who can request each video in Library. Find everyone’s replies in Inbox.
           </p>
         </div>
       )}
@@ -182,7 +242,7 @@ function Workspace({
   return (
     <People value={people}>
       <div className={'desk owner' + (local ? '' : ' provisioned')}>
-        <Sidebar {...shared} page={page} logout={logout} busy={busy} switchFriend={switchFriend} />
+        <Sidebar {...shared} page={page} logout={logout} busy={busy} />
         <main>
           <div className="cs-sr-only" role="status" aria-live="polite">
             {announcement}
@@ -213,6 +273,23 @@ function Workspace({
                 videoRef={original}
                 client={client}
                 pairAlias={pair.pairAlias ?? ''}
+                recipients={
+                  profile
+                    ? profile.spaces.flatMap((friend) => {
+                        const connection = feed.connections.find((c) => c.id === friend.id && c.canAsk);
+                        return connection && friend.partner
+                          ? [
+                              {
+                                id: friend.id,
+                                name: friend.partner,
+                                handle: friend.handle ?? '',
+                                pairAlias: connection.pairAlias,
+                              },
+                            ]
+                          : [];
+                      })
+                    : undefined
+                }
                 cues={tracks[selected.versionId] ?? []}
                 pairActive={
                   canAsk &&
@@ -222,8 +299,10 @@ function Workspace({
                 recording={selected}
                 onWishCreated={(wish) => {
                   setLatestWish(wish);
-                  if (local) location.hash = 'requests';
-                  else {
+                  if (local) {
+                    void feed.refresh();
+                    location.hash = 'inbox';
+                  } else {
                     const heading = document.getElementById('wish-status-heading');
                     heading?.focus({ preventScroll: true });
                     heading?.scrollIntoView({ block: 'start' });
@@ -235,42 +314,41 @@ function Workspace({
           ) : (
             page === 'moment' && <a href="#recordings">Choose a recording first</a>
           )}
-          {local && (
-            <div id="view-reviews" className="panel-wrap" tabIndex={-1} hidden={!show('reviews')}>
-              <People value={{ local, a: people.b, b: people.a }}>{inbox}</People>
+          {local ? (
+            page === 'inbox' && (
+              <div id="view-inbox" tabIndex={-1}>
+                <Inbox
+                  feed={feed}
+                  client={client}
+                  name={session.displayLabel}
+                  recordings={recordings}
+                  tracks={tracks}
+                  original={original}
+                  onReturn={select}
+                  announce={announce}
+                />
+              </div>
+            )
+          ) : (
+            <div id="view-requests" className="panel-wrap" tabIndex={-1} hidden={!show('requests')}>
+              {ask ? (
+                <WishStatus
+                  key={pair.status + String(canAsk)}
+                  client={client}
+                  latestWish={latestWish}
+                  onAnnounce={announce}
+                  onItems={setWishes}
+                  recordings={recordings}
+                  tracks={tracks}
+                  original={original}
+                  onReturn={select}
+                />
+              ) : (
+                inbox
+              )}
+              {ask && !local && pair.status === 'active' ? <Keepsake client={client} role="a" /> : null}
             </div>
           )}
-          <div id="view-requests" className="panel-wrap" tabIndex={-1} hidden={!show('requests')}>
-            {ask ? (
-              <WishStatus
-                key={pair.status + String(canAsk)}
-                client={client}
-                latestWish={latestWish}
-                onAnnounce={announce}
-                onItems={setWishes}
-                recordings={recordings}
-                tracks={tracks}
-                original={original}
-                onReturn={select}
-              />
-            ) : (
-              inbox
-            )}
-            {ask && !local && pair.status === 'active' ? <Keepsake client={client} role="a" /> : null}
-            {local && !wishes.length && (
-              <a
-                className="next-link"
-                href={!canAsk || pair.status !== 'active' ? '#partner' : selected ? '#moment' : '#recordings'}
-              >
-                {!canAsk || pair.status !== 'active'
-                  ? 'Check partner connection'
-                  : selected
-                    ? 'Choose a moment'
-                    : 'Open recordings'}{' '}
-                →
-              </a>
-            )}
-          </div>
           {!ask && !local && pair.status === 'active' && (
             <div className="panel-wrap" id="view-collection" tabIndex={-1}>
               <Collection client={client} />
@@ -298,9 +376,9 @@ function Workspace({
             </div>
           )}
           {local &&
-            !['home', 'partner', 'requests', 'reviews', 'moment', 'recordings', 'account'].includes(page) && (
-              <a href="#home">Return home</a>
-            )}
+            !['home', 'partner', 'inbox', 'requests', 'reviews', 'moment', 'recordings', 'account'].includes(
+              page,
+            ) && <a href="#home">Return home</a>}
         </main>
       </div>
     </People>
@@ -461,33 +539,17 @@ function App() {
       setError('Couldn’t refresh your friends. Reload to try again.');
     }
   }
-  async function switchFriend(space: string) {
+  async function startConnection(action: 'new' | 'join') {
     if (busy || !profile) return;
     setError(null);
     setBusy(true);
     try {
-      const unused = profile.spaces.find((s) => !s.partner && !s.pending);
-      if (space === 'new' && unused) space = unused.id;
-      if (space !== profile.current) {
-        const body =
-          space === 'join'
-            ? { action: 'join', invite: invitation }
-            : space === 'new'
-              ? { action: 'new' }
-              : { action: 'switch', space };
-        await client.request('/api/account', { method: 'POST', body });
-        client.clearPrivateState();
-        notifyOtherTabs('switch');
-        const keepLibrary =
-          body.action === 'switch' &&
-          location.hash === '#recordings' &&
-          profile.spaces.find((s) => s.id === space)?.partner;
-        history.replaceState(null, '', keepLibrary ? '/app#recordings' : '/app#partner');
-        location.reload();
-      } else {
-        location.hash = 'partner';
-        setBusy(false);
-      }
+      const body = action === 'join' ? { action, invite: invitation } : { action };
+      await client.request('/api/account', { method: 'POST', body });
+      client.clearPrivateState();
+      notifyOtherTabs('switch');
+      history.replaceState(null, '', '/app#partner');
+      location.reload();
     } catch (e) {
       setError(
         e instanceof ClientApiError
@@ -557,7 +619,7 @@ function App() {
         user={session.username}
         busy={busy}
         error={error}
-        join={() => void switchFriend('join')}
+        join={() => void startConnection('join')}
       />
     );
   if (invitation && mode === 'signup')
@@ -585,7 +647,7 @@ function App() {
     <Workspace
       {...common}
       refresh={() => void refresh()}
-      switchFriend={(space) => void switchFriend(space)}
+      startConnection={(space) => void startConnection(space)}
       logout={() => void logout()}
       rename={(name) => setSession({ ...session, displayLabel: name })}
     />

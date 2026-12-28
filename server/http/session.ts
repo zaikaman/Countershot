@@ -380,6 +380,7 @@ export function createSessionHandlers(options: SessionServiceOptions) {
   }
 
   return {
+    lookupSession,
     requireSession,
     requireCsrf,
     loginHandler,

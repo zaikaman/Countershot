@@ -1,7 +1,7 @@
 import type { Playback } from '@shared/playback';
 export { Playback, type PlayerState } from '@shared/playback';
 
-export function observeFrames(a: HTMLVideoElement, b: HTMLVideoElement, player: Playback) {
+export function observeFrames(a: HTMLVideoElement, b: HTMLVideoElement, player: Playback, index = 0) {
   let frameA = 0,
     frameB = 0;
   let first: VideoFrameCallbackMetadata | undefined;
@@ -12,7 +12,7 @@ export function observeFrames(a: HTMLVideoElement, b: HTMLVideoElement, player: 
     if (!first || !second) return;
     const skew = first.expectedDisplayTime - second.expectedDisplayTime;
     if (Math.abs(skew) < 100)
-      player.sample(Math.round(first.mediaTime * 1000 - skew), Math.round(second.mediaTime * 1000));
+      player.sample(Math.round(first.mediaTime * 1000 - skew), Math.round(second.mediaTime * 1000), index);
     first = second = undefined;
   };
   const onA: VideoFrameRequestCallback = (_, frame) => {
@@ -25,7 +25,10 @@ export function observeFrames(a: HTMLVideoElement, b: HTMLVideoElement, player: 
     compare();
     frameB = b.requestVideoFrameCallback(onB);
   };
-  if (typeof a.requestVideoFrameCallback === 'function' && typeof b.requestVideoFrameCallback === 'function') {
+  if (
+    typeof a.requestVideoFrameCallback === 'function' &&
+    typeof b.requestVideoFrameCallback === 'function'
+  ) {
     frameA = a.requestVideoFrameCallback(onA);
     frameB = b.requestVideoFrameCallback(onB);
   }

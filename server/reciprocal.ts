@@ -117,8 +117,11 @@ export function syncReciprocal(
 
 // Only the workspace router can reach this app, after verifying the original
 // session. Bind its CSRF token and deadlines to the same person in this search.
-export function bindSession(db: DatabaseSync, session: AuthenticatedSession) {
-  const role = session.role === 'a' ? 'b' : 'a';
+export function bindSession(
+  db: DatabaseSync,
+  session: AuthenticatedSession,
+  role: 'a' | 'b' = session.role === 'a' ? 'b' : 'a',
+) {
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO sessions(token_hash, owner_id, origin, csrf_token, issued_at, last_seen_at,

@@ -1,3 +1,4 @@
+import { groupMoments, momentKey } from '@shared/moments';
 import { Icon, Wordmark } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
@@ -14,6 +15,8 @@ interface Props {
   recordings: RecordingItem[];
   wishes: WishSummary[];
   reviews: number;
+  connections: number;
+  eligible: boolean;
 }
 export function Sidebar({
   session,
@@ -25,8 +28,7 @@ export function Sidebar({
   page,
   busy,
   logout,
-  switchFriend,
-}: Props & { page: string; busy: boolean; logout: () => void; switchFriend: (space: string) => void }) {
+}: Props & { page: string; busy: boolean; logout: () => void }) {
   const ask = !!profile || session.role === 'a',
     box = !ask && pair.boxSelected;
   const nav = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
@@ -46,42 +48,18 @@ export function Sidebar({
           <Icon name="exit" />
         </button>
       </div>
-      {profile?.multiple && (profile.partner || profile.spaces.length > 1) && (
-        <label className="friend-switch">
-          <Icon name="partner" />
-          <select
-            aria-label="Active friend"
-            disabled={busy}
-            value={profile.current}
-            onChange={(event) => switchFriend(event.currentTarget.value)}
-          >
-            {profile.spaces.map((space, i) => (
-              <option key={space.id} value={space.id}>
-                {space.partner
-                  ? space.partner +
-                    ' · @' +
-                    space.handle +
-                    (profile.spaces.filter((s) => s.handle === space.handle).length > 1
-                      ? ' · ' + (i + 1)
-                      : '')
-                  : (space.pending ? 'Invite sent' : 'New invitation') + ' · ' + (i + 1)}
-              </option>
-            ))}
-            <option value="new">+ Invite a friend</option>
-          </select>
-        </label>
-      )}
       <nav aria-label="Workspace">
         {nav('home', 'Home', 'home')}
         {!box && nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length)}
         {ask && recordings.length > 0 && nav('moment', 'Moment', 'frames')}
-        {nav(
-          'requests',
-          ask ? 'Requests' : 'Reviews',
-          profile ? 'outgoing' : 'inbox',
-          ask ? wishes.filter((w) => w.state === 'ready').length : reviews,
-        )}
-        {profile && nav('reviews', 'Reviews', 'inbox', reviews)}
+        {profile
+          ? nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)
+          : nav(
+              'requests',
+              ask ? 'Requests' : 'Reviews',
+              'inbox',
+              ask ? wishes.filter((w) => w.state === 'ready').length : reviews,
+            )}
         {!ask && pair.status === 'active' && !profile && nav('collection', 'Collection', 'library')}
         {nav('partner', profile?.multiple ? 'Partners' : 'Partner', 'partner')}
         {profile && nav('account', 'Account', 'person')}
@@ -110,23 +88,29 @@ export function Dashboard({
   recordings,
   wishes,
   reviews,
+  connections,
+  eligible,
   select,
 }: Props & { select: (rec: RecordingItem) => void }) {
   const ask = !!profile || session.role === 'a',
     box = !ask && pair.boxSelected;
-  const connected = pair.status === 'active',
+  const connected = profile ? connections > 0 : pair.status === 'active',
     waiting = pair.status === 'pending' && pair.selfConsentedAt;
   const ready = wishes.filter((w) => w.state === 'ready').length;
   const matching = wishes.find((w) => w.state === 'ready') ?? wishes[0];
+  const total = profile ? groupMoments(wishes).size : wishes.length;
+  const angles = matching
+    ? wishes.filter((w) => w.release && momentKey(w) === momentKey(matching)).length
+    : 0;
   const featured = profile
     ? (recordings.find((r) => r.versionId === matching?.sourceVersionId) ?? recordings[0])
     : null;
-  const missingPartner = profile && !profile.partner;
+  const missingPartner = profile && !profile.spaces.some((f) => f.partner);
   const added = box || recordings.length > 0;
   const next =
     profile && connected && reviews
       ? 'reviews'
-      : profile && connected && pair.twoWay !== 'enabled'
+      : profile && connected && !eligible
         ? 'partner'
         : !connected && (!waiting || missingPartner)
           ? 'partner'
@@ -178,16 +162,18 @@ export function Dashboard({
             ? [
                 ready ? 'Ready to watch' : 'Your requests',
                 ready
-                  ? 'Your partner approved a clip. Play the two angles together.'
-                  : 'See the latest search results and your partner’s decisions.',
-                'View requests',
+                  ? angles > 1
+                    ? 'Watch all ' + (angles + 1) + ' angles together in sync.'
+                    : 'A friend approved a clip. Play the two angles together.'
+                  : 'See the latest results and replies from your friends.',
+                profile ? 'Open inbox' : 'View requests',
               ]
             : [
                 reviews ? 'Ready for review' : 'You’re all set',
                 reviews
                   ? 'Inspect the cut and decide exactly what to share.'
                   : 'When your partner finds a match, you’ll see it in Reviews.',
-                'Open reviews',
+                profile ? 'Open inbox' : 'Open reviews',
               ];
   return (
     <section className="dash">
@@ -204,7 +190,10 @@ export function Dashboard({
         <div>
           <h2>{heading}</h2>
           <p>{copy}</p>
-          <a className="cs-button" href={'#' + next}>
+          <a
+            className="cs-button"
+            href={'#' + (profile && ['reviews', 'requests'].includes(next) ? 'inbox' : next)}
+          >
             {button}
             <Icon name="arrow" />
           </a>
@@ -291,8 +280,8 @@ export function Dashboard({
             [
               connected,
               connected
-                ? profile?.partner
-                  ? 'Connected with ' + profile.partner
+                ? profile
+                  ? connections + ' connected friend' + (connections === 1 ? '' : 's')
                   : 'Connected'
                 : waiting
                   ? 'Awaiting partner'
@@ -308,7 +297,7 @@ export function Dashboard({
               ask ? wishes.length > 0 : reviews > 0,
               ask
                 ? wishes.length
-                  ? wishes.length + ' request' + (wishes.length === 1 ? '' : 's')
+                  ? total + (profile ? ' moment' : ' request') + (total === 1 ? '' : 's')
                   : 'Find a moment'
                 : reviews
                   ? reviews + ' pending'
@@ -319,7 +308,11 @@ export function Dashboard({
               ? [[reviews === 0, reviews ? reviews + ' to review' : 'Reviews up to date', 'reviews']]
               : []),
           ].map(([done, title, to], i) => (
-            <a key={i} className="task" href={'#' + to}>
+            <a
+              key={i}
+              className="task"
+              href={'#' + (profile && (to === 'reviews' || to === 'requests') ? 'inbox' : to)}
+            >
               <span className={done ? 'done' : ''}>{done ? <Icon name="check" /> : i + 1}</span>
               {title}
               <Icon name="arrow" />

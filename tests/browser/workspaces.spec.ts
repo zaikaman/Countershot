@@ -148,11 +148,11 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await a.getByLabel('Question for Sam (optional)').fill('Who laughed at the drawing?');
     await snap(a, info, 'moment');
     await button(a, 'Find another view').click();
-    await expect(a.locator('#view-requests .cs-wish-list')).toContainText('Waiting for a reply', {
+    await expect(a.locator('#view-inbox .cs-wish-list')).toContainText('Waiting for a reply', {
       timeout: target ? 60000 : 15000,
     });
     await snap(a, info, 'sent');
-    await visit(b, 'Reviews');
+    await visit(b, 'Inbox');
     await button(b, 'Inspect privately').click();
     await expect
       .poll(() => b.locator('.cs-cut video').evaluate((v: HTMLVideoElement) => v.readyState))
@@ -187,7 +187,7 @@ test('signup, private invite, independent consent, uploads, decision and synchro
       .poll(() => a.locator('.featured-video video').evaluate((v: HTMLVideoElement) => v.readyState))
       .toBeGreaterThan(1);
     await snap(a, info, 'library-home');
-    await visit(a, 'Requests');
+    await visit(a, 'Inbox');
     await expect(button(a, 'Show both sides')).toBeVisible();
     // The same invite and recordings work in reverse while the first clip is still shared.
     await visit(b, 'Library');
@@ -198,10 +198,10 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await button(b, 'Use automatic timing').click();
     await b.getByLabel('Question for Maya (optional)').fill('What was on the screen?');
     await button(b, 'Find another view').click();
-    await expect(b.locator('#view-requests .cs-wish-list')).toContainText('Waiting for a reply', {
+    await expect(b.locator('#view-inbox .cs-wish-list')).toContainText('Waiting for a reply', {
       timeout: target ? 60000 : 15000,
     });
-    await visit(a, 'Reviews');
+    await visit(a, 'Inbox');
     await button(a, 'Inspect privately').click();
     await button(a, 'Preview cut').click();
     await button(a, 'Play preview with sound').click();
@@ -221,7 +221,7 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await snap(b, info, 'reverse-playback');
     await button(b, 'Back to my video').click();
     // Removing Sam from this video's audience ends his access, not Maya's.
-    await visit(b, 'Requests');
+    await visit(b, 'Inbox');
     await expect(button(b, 'Show both sides')).toBeVisible();
     await visit(a, 'Library');
     await a.locator('.video-access').click();
@@ -229,19 +229,19 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await button(a, 'Save access').click();
     await expect(a.locator('.video-access')).toContainText('Only you');
     await expect(button(b, 'Show both sides')).toHaveCount(0, { timeout: 12000 });
-    await visit(a, 'Requests');
+    await visit(a, 'Inbox');
     await expect(button(a, 'Show both sides')).toBeVisible();
-    await visit(b, 'Reviews');
+    await visit(b, 'Inbox');
     await button(b, 'Revoke access').click();
     await expect(button(a, 'Show both sides')).toHaveCount(0, { timeout: 10000 });
-    await visit(a, 'Reviews');
+    await visit(a, 'Inbox');
     await expect(button(a, 'Revoke access')).toHaveCount(0);
     await visit(a, 'Partner');
     await button(a, 'Disconnect').click();
     await expect(a.locator('.cs-pairing')).toContainText('disconnected');
     await visit(b, 'Partner');
     await expect(b.locator('.cs-pairing')).toContainText('disconnected');
-    await visit(b, 'Requests');
+    await visit(b, 'Inbox');
     await expect(button(b, 'Show both sides')).toHaveCount(0);
     await visit(b, 'Partner');
     for (const p of [a, b]) {
@@ -407,7 +407,7 @@ test('public members invite multiple friends, keep one library and choose access
   const secret = randomBytes(32).toString('hex');
   const b = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const c = await browser.newPage({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
-  const incoming = (p: Page) => p.getByLabel('Active friend');
+
   const issue = async (p: Page) => {
     await button(p, 'Create invite link').click();
     return p.getByLabel('Invitation link').inputValue();
@@ -443,7 +443,7 @@ test('public members invite multiple friends, keep one library and choose access
       await friend.getByLabel('Chosen moment (s)').fill('12');
       await button(friend, 'Use automatic timing').click();
       await button(friend, 'Find another view').click();
-      await expect(friend.locator('#view-requests .cs-wish-list')).toContainText(
+      await expect(friend.locator('#view-inbox .cs-wish-list')).toContainText(
         allowed ? 'Waiting for a reply' : "This view isn't available",
         { timeout: target ? 60000 : 20000 },
       );
@@ -462,7 +462,7 @@ test('public members invite multiple friends, keep one library and choose access
     await expect(a.getByLabel('Question for Jordan (optional)')).toBeVisible({ timeout: 20000 });
     await visit(a, 'Library');
     const media = (await a.locator('.cs-recording-item video').getAttribute('src'))!;
-    const original = await incoming(a).inputValue();
+
     await visit(a, 'Partner');
     await expect(a.locator('.cs-pairing')).toContainText('You can both request and share clips');
     await button(a, 'Invite another friend').click();
@@ -494,9 +494,10 @@ test('public members invite multiple friends, keep one library and choose access
     await snap(a, info, 'personal-library');
     await ask(b, true, true);
     await ask(c, true, false);
-    await expect(c.locator('#view-requests')).not.toContainText('Waiting for a reply');
-    await incoming(a).selectOption(original);
-    await expect(a.locator('.partner-name')).toContainText('Jordan');
+    await expect(c.locator('#view-inbox')).not.toContainText('Waiting for a reply');
+    await visit(a, 'Inbox');
+    await expect(a.locator('.inbox-row')).toContainText('From Jordan');
+    await expect(button(a, 'Inspect privately')).toHaveCount(1);
     await visit(a, 'Library');
     await expect(a.locator('.cs-recording-item')).toContainText('room-01');
     await expect(a.locator('.video-access')).toContainText('Jordan');
@@ -513,11 +514,11 @@ test('public members invite multiple friends, keep one library and choose access
     await expect(a.locator('.video-access')).toContainText('Vale');
     await expect(a.locator('.video-access')).not.toContainText('Jordan');
     for (const p of [b, c]) expect((await p.request.get(service.origin + media)).status()).toBe(404);
-    await expect(b.locator('#view-requests .cs-wish-list')).not.toContainText('Waiting for a reply', {
+    await expect(b.locator('#view-inbox .cs-wish-list')).not.toContainText('Waiting for a reply', {
       timeout: 12000,
     });
     await c.reload();
-    await expect(c.locator('#view-requests .cs-wish-list')).toContainText('Waiting for a reply');
+    await expect(c.locator('#view-inbox .cs-wish-list')).toContainText('Waiting for a reply');
     // A fresh grant must allow a fresh match without reviving the old request.
     await a.locator('.video-access').click();
     await access.getByRole('checkbox', { name: /Jordan/ }).check();
@@ -525,8 +526,150 @@ test('public members invite multiple friends, keep one library and choose access
     await expect(a.locator('.video-access')).toContainText('Jordan, Vale');
     await ask(b, false, true);
     await expect(
-      b.locator('#view-requests .cs-wish-state').filter({ hasText: 'Waiting for a reply' }),
+      b.locator('#view-inbox .cs-wish-state').filter({ hasText: 'Waiting for a reply' }),
     ).toHaveCount(1);
+    // Both friends allow Harper to find the same instant on their cameras.
+    for (const p of [b, c]) {
+      await visit(p, 'Library');
+      await p.locator('.video-access').click();
+      await p
+        .getByRole('dialog')
+        .getByRole('checkbox', { name: /Harper/ })
+        .check();
+      await button(p, 'Save access').click();
+      await expect(p.locator('.video-access')).toContainText('Harper');
+    }
+    await a.getByRole('button', { name: /Find a moment/ }).click();
+    await button(a, 'Adjust timing').click();
+    await a.getByLabel('Chosen moment (s)').fill('10');
+    await button(a, 'Use automatic timing').click();
+    await button(a, 'Select all').click();
+    await a.getByLabel('Question for friends (optional)').fill('What did you see?');
+    await snap(a, info, 'ask-two');
+    // Model a lost acknowledgement after the server accepted one recipient.
+    const retry = !target && info.project.name === 'phone-chrome';
+    if (retry)
+      await a.route(
+        '**/api/friends/*/wishes',
+        async (route) => {
+          const result = await route.fetch();
+          expect(result.ok()).toBeTruthy();
+          await route.abort();
+        },
+        { times: 1 },
+      );
+    await button(a, 'Ask 2 friends').click();
+    if (retry) {
+      await expect(a.getByText(/Only those friends are selected for retry/)).toBeVisible();
+      await expect(a.locator('.ask-options input:checked')).toHaveCount(1);
+      await button(a, 'Find another view').click();
+    }
+    const mail = a.locator('.inbox-row');
+    await expect(a.locator('.moment-reply').filter({ hasText: 'Waiting for a reply' })).toHaveCount(2, {
+      timeout: target ? 90000 : 30000,
+    });
+    await expect(button(a, 'Inspect privately')).toHaveCount(2);
+    await snap(a, info, 'all-inbox');
+    await button(a, 'To review').click();
+    await expect(mail).toHaveCount(2);
+    await button(a, 'Sent').click();
+    await expect(mail).toHaveCount(1);
+    await expect(mail).toContainText('To Vale');
+    await a.getByLabel('Search inbox').fill('Jordan');
+    await expect(mail).toHaveCount(1);
+    await expect(mail).toContainText('To Jordan');
+    await a.getByLabel('Search inbox').clear();
+    await button(a, 'All').click();
+    await a.reload();
+    await expect(mail).toHaveCount(3);
+    for (const p of [b, c]) {
+      await visit(p, 'Inbox');
+      await expect(p.locator('.inbox-row').filter({ hasText: 'What did you see?' })).toHaveCount(1);
+      await expect(p.locator('#view-inbox')).not.toContainText(p === b ? 'Vale' : 'Jordan');
+    }
+    await mail.filter({ hasText: 'From Jordan' }).getByRole('button', { name: 'Inspect privately' }).click();
+    await button(a, 'Decline request').click();
+    await expect(button(a, 'Inspect privately')).toHaveCount(1, { timeout: 12000 });
+    await expect(mail.filter({ hasText: 'From Vale' })).toHaveCount(1);
+    // Same original, two independently trimmed replies. Vale starts half
+    // a second later. Check the actual frame-aligned cuts after preview.
+    const origins: number[] = [];
+    for (const p of [b, c]) {
+      await button(p, 'Inspect privately').click();
+      if (p === c) {
+        const cut = p.getByLabel('Cut start (s)');
+        await cut.fill(String(Number(await cut.inputValue()) + 0.5));
+      }
+      await button(p, 'Preview cut').click();
+      await button(p, 'Play preview with sound').click();
+      origins.push(Number(await p.getByLabel('Cut start (s)').inputValue()));
+      await p.getByLabel(/I reviewed the picture/).check({ timeout: 25000 });
+      await p.getByLabel(/I can see/).check();
+      await p.getByRole('button', { name: /Share .* seconds with Harper/ }).click();
+      await button(p, 'Shared').click();
+      await expect(p.locator('.inbox-row')).toContainText('Shared with Harper');
+      if (p === b) await expect(button(a, 'Show both sides')).toBeVisible({ timeout: 12000 });
+    }
+    await button(a, 'Sent').click();
+    await expect(button(a, 'Watch 3 angles')).toBeVisible({ timeout: 15000 });
+    await a.reload();
+    await button(a, 'Sent').click();
+    await expect(mail).toHaveCount(1);
+    await expect(mail).toContainText('2 of 2 replies ready');
+    await snap(a, info, 'thread');
+    await button(a, 'Watch 3 angles').click();
+    const theater = a.getByRole('dialog', { name: 'All angles' });
+    const clock = theater.getByLabel('Shared time');
+    const streams = theater.locator('video');
+    await expect(streams).toHaveCount(3);
+    await expect(clock).toBeVisible({ timeout: 15000 });
+    const times = () => streams.evaluateAll((v) => v.map((node) => (node as HTMLVideoElement).currentTime));
+    await expect.poll(() => clock.inputValue().then(Number), { timeout: 12000 }).toBeGreaterThan(350);
+    await button(a, 'Pause').click();
+    await clock.press('Home');
+    await expect.poll(() => times().then((t) => t[2]!)).toBeLessThan(0.005);
+    const start = await times();
+    expect(origins[1]! - origins[0]!).toBeGreaterThan(0.45);
+    expect(start[1]! - start[2]!).toBeCloseTo(origins[1]! - origins[0]!, 2);
+    expect(start[2]).toBeCloseTo(0, 2);
+    await expect.poll(() => theater.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await snap(a, info, 'all-angles');
+    await button(a, 'Play').click();
+    await expect.poll(() => clock.inputValue().then(Number), { timeout: 12000 }).toBeGreaterThan(650);
+    await button(a, 'Jordan').click();
+    await expect(a.getByLabel('Shared view from Jordan')).toBeVisible();
+    await expect(theater.locator('.angle-tile[aria-hidden=false]')).toHaveCount(1);
+    await button(a, 'All angles').click();
+    await button(a, 'Pause').click();
+    await expect(theater.locator('.cs-player-status')).toHaveText('Paused');
+    const moved = (await times()).map((t, i) => t - start[i]!);
+    expect(Math.min(...moved)).toBeGreaterThan(0.55);
+    expect(Math.max(...moved) - Math.min(...moved)).toBeLessThan(0.1);
+    await button(a, 'Jump to chosen moment').click();
+    await expect.poll(() => times().then((t) => Math.abs(t[0]! - 10))).toBeLessThan(0.05);
+    await clock.press('Home');
+    await expect
+      .poll(() => times().then((t) => Math.max(...t.map((v, i) => Math.abs(v - start[i]!)))))
+      .toBeLessThan(0.05);
+    await button(a, 'Replay').click();
+    await expect.poll(() => clock.inputValue().then(Number)).toBeGreaterThan(300);
+    await a.keyboard.press('Escape');
+    await expect(button(a, 'Watch 3 angles')).toBeFocused();
+    await button(a, 'Watch 3 angles').click();
+    await expect(clock).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => clock.inputValue().then(Number)).toBeGreaterThan(350);
+    await button(b, 'Revoke access').click();
+    await expect(theater).toHaveCount(0, { timeout: 12000 });
+    await expect(button(a, 'Watch 3 angles')).toHaveCount(0, { timeout: 12000 });
+    await button(a, 'Show both sides').click();
+    await expect(a.getByLabel('Shared view from Vale')).toBeVisible({ timeout: 12000 });
+    await button(a, 'Back to my video').click();
+    await visit(a, 'Inbox');
+    const vale = a.locator('.moment-reply').filter({ hasText: 'From Vale' });
+    await vale.locator('summary').click();
+    await vale.getByRole('button', { name: 'Cancel request' }).click();
+    await expect(button(c, 'Revoke access')).toHaveCount(0, { timeout: 12000 });
+    await expect(mail.filter({ hasText: 'From Vale' })).toHaveCount(1);
     for (const p of [b, c]) {
       await visit(p, 'Library');
       await button(p, 'Delete video').click();
@@ -541,8 +684,9 @@ test('public members invite multiple friends, keep one library and choose access
     await expect(c.getByRole('heading', { name: 'Join Jordan?' })).toBeVisible();
     await button(c, 'Accept invitation').click();
     await expect(c.locator('.partner-name')).toContainText('Jordan');
-    await expect(incoming(c).locator('option')).toHaveCount(4);
+    await expect(c.locator('.friend-settings button')).toHaveCount(3);
     await snap(c, info, 'second-incoming');
+    await visit(a, 'Library');
     await button(a, 'Delete video').click();
     await button(a, 'Delete permanently').click();
     await expect(a.locator('.cs-recording-item')).toHaveCount(0);
@@ -629,7 +773,7 @@ test('existing friends can upgrade a one-way connection without another link', a
     await button(b, 'Allow requests both ways').click();
     for (const p of [a, b]) {
       await expect(p.locator('.cs-pairing')).toContainText('You can both request and share clips');
-      await expect(p.getByLabel('Active friend').locator('option')).toHaveCount(2);
+      await expect(p.getByLabel('Active friend')).toHaveCount(0);
     }
   } finally {
     await b.close();

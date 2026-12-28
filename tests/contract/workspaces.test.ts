@@ -306,6 +306,25 @@ test('personal workspaces keep credentials, invitation scopes and permissions se
     assert.equal((await call('account', undefined, partner)).status, 401);
     const { current } = (await (await call('account', undefined, nextOwner)).json()) as { current: string };
     assert.equal((await call('account', { action: 'switch', space: current }, reset)).status, 404);
+    assert.equal((await call('inbox')).status, 401);
+    assert.equal((await call('inbox', undefined, partner)).status, 401);
+    assert.equal((await call('friends/' + current + '/wishes', undefined, reset)).status, 404);
+    assert.equal((await call('friends/' + space + '/pairs/current', undefined, nextOwner)).status, 200);
+    assert.equal(
+      (await call('friends/' + space + '/account', { action: 'rename', name: 'Other' }, nextOwner)).status,
+      403,
+    );
+    const inbox = (await (await call('inbox', undefined, nextOwner)).json()) as {
+      connections: { id: string; canAsk: boolean }[];
+    };
+    assert.deepEqual(
+      inbox.connections.map((c) => [c.id, c.canAsk]),
+      [[space, true]],
+    );
+    assert.equal(
+      ((await (await call('account', undefined, nextOwner)).json()) as { current: string }).current,
+      current,
+    );
     const friend = await identity(await call('register', { ...signup, username: 'mira', name: 'Mira' }), 'a');
     const newLink = (await (await call('account', { action: 'invite' }, nextOwner)).json()) as {
       invite: string;

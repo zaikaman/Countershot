@@ -98,7 +98,7 @@ export function accountDirectory(root: string) {
       throw new ApiError(
         'conflict',
         'You’re already friends. You can both request clips.',
-        'Select their name above the menu.',
+        'Open your inbox or check Partners.',
       );
     return from;
   }

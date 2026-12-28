@@ -6,6 +6,7 @@ import { assertSafeBootstrapRoot, renewInvitations, type BootstrapMaterial } fro
 import { createSessionHandlers } from './http/session.js';
 import { ApiError, assertExactKeys } from './http/errors.js';
 import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.js';
+import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
 import { bindSession, mutualScope } from './reciprocal.js';
 import { allowBothWays, getCurrentPair, DEFAULT_PAIR_LIFETIME_MS } from './store/pairs.js';
@@ -303,16 +304,43 @@ export function createWorkspaces(
         .get(current, Date.now()) as { username: string; workspace: string } | undefined;
     const identity = lookup();
     if (!identity) throw unauth();
-    const { username: user, workspace: id } = identity;
-    const a = seat(user, id);
-    if (!a) throw unauth();
-    const cluster = await pool.open(id, res);
+    const { username: user, workspace: homeId } = identity;
+    const homeSeat = seat(user, homeId);
+    if (!homeSeat) throw unauth();
+    const home = await pool.open(homeId, res);
     if (!lookup()) throw unauth();
+    const homeSession = sessionFor(home, homeSeat);
+    if (req.path === '/api/inbox' && req.method === 'GET') {
+      return homeSession.requireSession(req, res, (error) => {
+        if (error) return next(error);
+        return res.json(readInbox(root, db, spaces(user)));
+      });
+    }
+    // A friend URL identifies an exchange, never the user or their role.
+    // Authenticate the login workspace first and bind only this user's seat.
+    const scope =
+      /^\/api\/friends\/([a-f0-9-]{36})\/(wishes|reviews|grants|pairs|consent|account)(?:\/|$)/.exec(
+        req.path,
+      );
+    const id = scope?.[1] ?? homeId;
+    const a = seat(user, id);
+    if (!a) throw new ApiError('not_found', 'Connection unavailable.', 'Refresh your friends.');
+    if (scope) req.url = req.url.replace('/api/friends/' + id + '/', '/api/');
+    const cluster = id === homeId ? home : await pool.open(id, res);
+    if (!lookup()) throw unauth();
+    if (id !== homeId) {
+      const verified = homeSession.lookupSession(req);
+      if (!verified) throw unauth();
+      bindSession(cluster.stores[a.role].db, verified, a.role);
+    }
     const session = sessionFor(cluster, a);
     const store = cluster.stores[a.role].db;
     if (req.path !== '/api/account') {
       if (req.method === 'POST') {
-        limit('write:' + user, 240);
+        // Each approved angle renews its own two-second playback lease.
+        // Bound playback per membership so a group doesn't exhaust writes.
+        if (/^\/api\/wishes\/[^/]+\/playback\/?$/i.test(req.path)) limit('play:' + user + ':' + id, 150);
+        else limit('write:' + user, 240);
         if (req.path.toLowerCase().replace(/\/$/, '') === '/api/recordings') {
           if (req.get('x-recording-id'))
             throw new ApiError(
@@ -407,6 +435,8 @@ export function createWorkspaces(
         'pairAlias',
       ]);
       const action = body.action;
+      if (scope && !['consent', 'mutual', 'invite', 'cancel'].includes(String(action)))
+        throw new ApiError('forbidden', 'This action requires your account.', 'Open account settings.');
       if (action === 'welcome') db.prepare('UPDATE accounts SET welcomed=1 WHERE username=?').run(user);
       else if (!setupHash && action === 'preview') {
         const from = sender(body.invite, user);

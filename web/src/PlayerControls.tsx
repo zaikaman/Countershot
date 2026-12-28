@@ -5,6 +5,7 @@ import type { Playback, PlayerState } from './playback';
 import { Icon } from './Identity';
 
 interface Props {
+  selectedMs?: number;
   state: PlayerState;
   controller: RefObject<Playback | null>;
   view: ApprovedView;
@@ -19,6 +20,7 @@ interface Props {
 const clock = (ms: number) => (ms / 1000).toFixed(1);
 
 export function PlayerControls({
+  selectedMs,
   state,
   controller,
   view,
@@ -39,23 +41,35 @@ export function PlayerControls({
     <div className="cs-transport">
       <div className="cs-scrub cs-tabular">
         <span>{clock(elapsed)} s</span>
-        <input
-          type="range"
-          aria-label="Shared time"
-          min={0}
-          max={last}
-          step={1}
-          value={Math.min(elapsed, last)}
-          aria-valuetext={clock(elapsed) + ' seconds of ' + clock(durationMs) + ' seconds'}
-          onChange={(e) => controller.current?.seek(e.target.valueAsNumber)}
-          onKeyDown={(e) => {
-            const step = { ArrowRight: 100, ArrowUp: 100, ArrowLeft: -100, ArrowDown: -100 }[e.key];
-            if (step !== undefined) {
-              e.preventDefault();
-              controller.current?.seek(elapsed + step);
-            }
-          }}
-        />
+        <div className="shared-track">
+          {selectedMs !== undefined && (
+            <button
+              type="button"
+              className="moment-pin"
+              aria-label="Jump to chosen moment"
+              title="Jump to chosen moment"
+              style={{ left: ((selectedMs - view.startA) / durationMs) * 100 + '%' }}
+              onClick={() => controller.current?.seek(selectedMs - view.startA)}
+            />
+          )}
+          <input
+            type="range"
+            aria-label="Shared time"
+            min={0}
+            max={last}
+            step={1}
+            value={Math.min(elapsed, last)}
+            aria-valuetext={clock(elapsed) + ' seconds of ' + clock(durationMs) + ' seconds'}
+            onChange={(e) => controller.current?.seek(e.target.valueAsNumber)}
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 100, ArrowUp: 100, ArrowLeft: -100, ArrowDown: -100 }[e.key];
+              if (step !== undefined) {
+                e.preventDefault();
+                controller.current?.seek(elapsed + step);
+              }
+            }}
+          />
+        </div>
         <span>{clock(durationMs)} s</span>
       </div>
       <div className="cs-transport-row">

@@ -1,0 +1,308 @@
+.moment-replies {
+  grid-column: 2/-1;
+  min-width: 0;
+}
+.moment-reply {
+  border-top: 1px solid var(--line);
+}
+.moment-reply summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 0.8rem;
+  align-items: center;
+  min-height: 3.7rem;
+  font-size: 0.96rem;
+  list-style: none;
+}
+.moment-reply summary::-webkit-details-marker {
+  display: none;
+}
+.moment-reply summary small {
+  color: var(--muted);
+  font-size: 0.89rem;
+}
+.moment-reply summary:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 0.22rem;
+}
+.moment-reply .friend-initial {
+  background: #e7edff;
+  color: #183fb7;
+  width: 2rem;
+  height: 2rem;
+  font: 600 1.1rem var(--title);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.moment-reply:nth-of-type(2n) .friend-initial {
+  background: #ffebc7;
+  color: #6a4119;
+}
+.moment-reply .cs-wish-state {
+  font-size: 0.88rem;
+  color: var(--muted);
+  font-weight: 520;
+}
+.moment-reply .cs-wish-state.available {
+  color: #173fbf;
+  font-weight: 630;
+}
+.moment-reply summary > .cs-icon {
+  transform: rotate(90deg);
+  width: 1rem;
+}
+.moment-reply[open] summary > .cs-icon {
+  transform: rotate(-90deg);
+}
+.reply-actions {
+  padding: 0 0 0.95rem 2.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1.3rem;
+  flex-wrap: wrap;
+}
+.reply-actions .cs-reveal {
+  margin: 0;
+}
+.reply-actions .cs-quiet {
+  color: var(--muted);
+}
+dialog.angle-theater {
+  max-width: 70rem;
+  text-align: center;
+  min-width: 0;
+}
+.angle-theater header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  text-align: left;
+  margin: 0 0 1rem;
+}
+.angle-theater header h2 {
+  font: 560 clamp(1.45rem, 2.6vw, 2rem)/1.13 var(--title);
+  letter-spacing: -0.045em;
+}
+.angle-theater header p {
+  font-size: 0.94rem;
+  color: var(--muted);
+  margin-top: 0.28rem;
+}
+.angle-theater header button {
+  flex: none;
+}
+.angle-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.32rem;
+  background: white;
+  border-radius: 1.2rem;
+  overflow: hidden;
+  position: relative;
+  grid-auto-rows: clamp(8rem, 23dvh, 17rem);
+}
+.angle-grid[data-count='3'] {
+  grid-template-columns: 2fr 1fr;
+  grid-auto-rows: clamp(7.5rem, 25dvh, 18rem);
+}
+.angle-grid[data-count='3'][data-focus='false'] .angle-tile:first-child {
+  grid-row: span 2;
+}
+.angle-grid[data-count='4'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.angle-grid[data-focus='true'] {
+  grid-template-columns: 1fr;
+  grid-auto-rows: clamp(15rem, 51dvh, 35rem);
+}
+.angle-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #131312;
+}
+.angle-tile[aria-hidden='true'] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+}
+.angle-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.angle-grid[data-ready='false'] video {
+  visibility: hidden;
+}
+.angle-tile button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 0;
+  background: linear-gradient(transparent calc(100% - 4.5rem), #000b);
+  color: white;
+  padding: 0.85rem 1rem;
+  font-weight: 590;
+  text-align: left;
+}
+.angle-tile button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.angle-tile button:focus-visible {
+  outline-offset: -5px;
+  outline-color: white;
+}
+.angle-tile button .cs-icon {
+  width: 1.15rem;
+  flex: none;
+}
+.angle-selection {
+  margin: 0.8rem auto 0.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.1rem;
+}
+.angle-selection .cs-button {
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  min-width: 0;
+}
+.angle-selection .cs-button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.angle-selection .cs-button[aria-pressed='false']:hover {
+  background: var(--wash);
+}
+.angle-theater .cs-shared-caption:empty {
+  display: none;
+}
+.angle-theater .cs-transport {
+  margin-bottom: 0;
+}
+.angle-theater .cs-muted {
+  font-size: 0.9rem;
+}
+@media (max-width: 1000px) {
+  .moment-replies {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 740px) {
+  .angle-grid,
+  .angle-grid[data-count='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: clamp(6rem, 16dvh, 10rem);
+    gap: 0.2rem;
+    border-radius: 0.85rem;
+  }
+  .angle-grid[data-count='3'][data-focus='false'] .angle-tile:first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+  .angle-grid[data-focus='true'] {
+    grid-template-columns: 1fr;
+    grid-auto-rows: clamp(14rem, 48dvh, 30rem);
+  }
+  .angle-theater header {
+    margin-bottom: 0.65rem;
+  }
+  .angle-tile button {
+    font-size: 0.875rem;
+    padding: 0.45rem 0.65rem;
+  }
+  .angle-tile button .cs-icon {
+    width: 1rem;
+  }
+  .angle-selection {
+    margin: 0.55rem auto 0.25rem;
+  }
+  .angle-selection .cs-button {
+    font-size: 0.91rem;
+    padding-inline: 0.66rem;
+  }
+  .angle-theater .cs-transport-row {
+    gap: 0.35rem;
+    margin: 0 0 0.5rem;
+  }
+  .angle-theater .cs-transport-row .cs-button {
+    flex: auto;
+    min-width: 0;
+    padding: 0.5rem;
+    font-size: 0.88rem;
+  }
+  .angle-theater .cs-transport-row input {
+    flex-basis: 100%;
+    height: 30px;
+  }
+}
+@media (max-width: 600px) {
+  .moment-reply summary {
+    grid-template-columns: auto 1fr auto;
+    gap: 0 0.65rem;
+    padding: 0.55rem 0;
+  }
+  .moment-reply summary .cs-wish-state {
+    grid-column: 2;
+  }
+  .moment-reply summary > .cs-icon {
+    grid-row: 1/3;
+    grid-column: 3;
+  }
+  .moment-reply .friend-initial {
+    grid-row: 1/3;
+  }
+  .reply-actions {
+    padding-left: 0;
+  }
+  .moment-thread .reply-actions .cs-follow {
+    margin: 0;
+  }
+}
+
+.shared-track {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.angle-theater .cs-player-status {
+  margin-bottom: 0.55rem;
+}
+.moment-pin {
+  position: absolute;
+  top: -0.75rem;
+  width: 2.5rem;
+  height: 1.9rem;
+  background: transparent;
+  transform: translateX(-50%);
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.moment-pin::after {
+  content: '';
+  width: 0.68rem;
+  height: 0.68rem;
+  border-radius: 0.1rem;
+  background: #be411d;
+  transform: rotate(45deg);
+}
+.moment-pin:hover::after,
+.moment-pin:focus-visible::after {
+  transform: rotate(45deg) scale(1.24);
+}
