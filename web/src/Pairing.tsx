@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ClientApiError, type CountershotClient } from './client';
+
+export interface PairState {
+  status: 'unpaired' | 'pending' | 'active' | 'withdrawn' | 'expired';
+  pairAlias?: string;
+  scopeRevision?: number;
+  disclosureVersion?: string;
+  collectionAlias?: string | null;
+  selfConsentedAt?: string | null;
+  expiresAt?: string;
+  withdrawnAt?: string | null;
+}
+
+interface ConsentInfo {
+  role: 'a' | 'b';
+  disclosureVersion: string;
+  providerAccessNotice: string;
+  featureProcessingNotice: string;
+  maxLifetimeDays: number;
+  inputFolderAlias?: string;
+  outputFolderAlias?: string;
+}
+
+interface PairingProps {
+  client: CountershotClient;
+  role: 'a' | 'b';
+  onPairUpdate: (pair: PairState) => void;
+  onAnnounce: (msg: string) => void;
+}
+
+export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps) {
+  const [consent, setConsent] = useState<ConsentInfo | null>(null);
+  const [pair, setPair] = useState<PairState>({ status: 'unpaired' });
+  const [etag, setEtag] = useState<string | null>(null);
+  const [invitation, setInvitation] = useState('');
+  const [collectionAlias, setCollectionAlias] = useState(role === 'a' ? 'alex-local' : 'jo-local');
+  const [optIn, setOptIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [cRes, pRes] = await Promise.all([
+        client.request<ConsentInfo>('/api/consent'),
+        client.request<PairState>('/api/pairs/current'),
+      ]);
+      setConsent(cRes.data);
+      setPair(pRes.data);
+      setEtag(pRes.etag);
+      onPairUpdate(pRes.data);
+    } catch {
+      setError('Could not load pairing details right now.');
+    }
+  }, [client, onPairUpdate]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      client.request<ConsentInfo>('/api/consent'),
+      client.request<PairState>('/api/pairs/current'),
+    ])
+      .then(([cRes, pRes]) => {
+        if (!active) return;
+        setConsent(cRes.data);
+        setPair(pRes.data);
+        setEtag(pRes.etag);
+        onPairUpdate(pRes.data);
+      })
+      .catch(() => {
+        if (active) setError('Could not load pairing details right now.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, onPairUpdate]);
+
+  useEffect(() => {
+    if (busy || (pair.status !== 'pending' && pair.status !== 'active')) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      client
+        .request<PairState>('/api/pairs/current', { background: true })
+        .then((pRes) => {
+          if (!active) return;
+          if (pRes.data.status !== pair.status || pRes.data.scopeRevision !== pair.scopeRevision || pRes.data.selfConsentedAt !== pair.selfConsentedAt) {
+            setPair(pRes.data);
+            setEtag(pRes.etag);
+            onPairUpdate(pRes.data);
+            if (pRes.data.status === 'active') {
+              onAnnounce('Connected with your partner.');
+            }
+          }
+        })
+        .catch(() => {
+          // Keep waiting calmly; manual Refresh remains available.
+        });
+    }, pair.status === 'active' ? 1500 : 750);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [client, busy, pair.status, pair.scopeRevision, pair.selfConsentedAt, onPairUpdate, onAnnounce]);
+
+  async function handleConnect(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!consent) return;
+    setError(null);
+    if (!invitation.trim()) {
+      setError('Enter the single-use invitation for your account.');
+      return;
+    }
+    if (!optIn) {
+      setError('Confirm sound pattern comparison permission before connecting.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await client.request<PairState>('/api/pairs', {
+        method: 'POST',
+        body: {
+          invitation: invitation.trim(),
+          collectionAlias: collectionAlias.trim() || (role === 'a' ? 'alex-local' : 'jo-local'),
+          searchDisclosureVersion: consent.disclosureVersion,
+          featureProcessingConsent: true,
+        },
+      });
+      setInvitation('');
+      setOptIn(false);
+      setPair(res.data);
+      setEtag(res.etag);
+      onPairUpdate(res.data);
+      onAnnounce(res.data.status === 'active' ? 'Connected with your partner.' : 'Waiting for your partner to agree.');
+    } catch (err) {
+      if (err instanceof ClientApiError) {
+        setError(`${err.message} ${err.action}`);
+      } else {
+        setError('Could not connect right now. Check your invitation and retry.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDisconnect() {
+    if (!pair.pairAlias || !pair.scopeRevision) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await client.request<void>(`/api/pairs/${encodeURIComponent(pair.pairAlias)}`, {
+        method: 'DELETE',
+        ifMatch: etag ?? `"${pair.scopeRevision}"`,
+      });
+      await refresh();
+      onAnnounce('Disconnected. Active searches and sound patterns are closed.');
+      window.requestAnimationFrame(() => headingRef.current?.focus());
+    } catch (err) {
+      if (err instanceof ClientApiError) {
+        setError(`${err.message} ${err.action}`);
+      } else {
+        setError('Could not disconnect right now.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="cs-panel cs-panel--wide" aria-labelledby="pairing-heading">
+      <div className="cs-section-head">
+        <h2 id="pairing-heading" ref={headingRef} tabIndex={-1} className="cs-subheading">
+          Partner pairing
+        </h2>
+        <button
+          type="button"
+          className="cs-button cs-button--secondary cs-button--compact"
+          onClick={() => void refresh()}
+          disabled={busy}
+        >
+          Refresh
+        </button>
+      </div>
+
+      {error ? (
+        <p className="cs-alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {pair.status === 'active' ? (
+        <div>
+          <p className="cs-status">Connected — both owners agreed to sound pattern comparison.</p>
+          <dl className="cs-meta">
+            <div>
+              <dt className="cs-meta-label">Your collection</dt>
+              <dd className="cs-meta-value">{pair.collectionAlias ?? 'Selected'}</dd>
+            </div>
+            <div>
+              <dt className="cs-meta-label">Access ends</dt>
+              <dd className="cs-meta-value cs-tabular">
+                {pair.expiresAt ? new Date(pair.expiresAt).toLocaleDateString() : '—'}
+              </dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            className="cs-button cs-button--secondary"
+            onClick={() => void handleDisconnect()}
+            disabled={busy}
+          >
+            Disconnect
+          </button>
+        </div>
+      ) : pair.status === 'pending' && pair.selfConsentedAt ? (
+        <div>
+          <p className="cs-status-warm">Waiting for your partner to confirm their side with their invitation.</p>
+          <p className="cs-hint">
+            No recordings are compared until both accounts agree separately.
+          </p>
+          <button
+            type="button"
+            className="cs-button cs-button--secondary"
+            onClick={() => void handleDisconnect()}
+            disabled={busy}
+          >
+            Cancel request
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={(e) => void handleConnect(e)} noValidate>
+          {pair.status === 'pending' ? (
+            <p className="cs-hint">Your partner has agreed. Review the collection and enter your own invitation to connect.</p>
+          ) : pair.status === 'withdrawn' ? (
+            <p className="cs-hint">Your previous pairing was disconnected. Use a new invitation to pair again.</p>
+          ) : pair.status === 'expired' ? (
+            <p className="cs-hint">Your previous pairing expired. Use a new invitation to pair again.</p>
+          ) : null}
+
+          {consent ? (
+            <div className="cs-disclosure">
+              <p>Connect with {role === 'a' ? 'Jo' : 'Alex'} to find another view of a moment.</p>
+              <p>{consent.featureProcessingNotice}</p>
+              <p className="cs-muted">{consent.providerAccessNotice}</p>
+              {role === 'b' && consent.inputFolderAlias ? (
+                <p className="cs-hint">
+                  Private Box scope: <span className="cs-mono">{consent.inputFolderAlias}</span> (input) and{' '}
+                  <span className="cs-mono">{consent.outputFolderAlias}</span> (saves).
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="cs-inline-fields">
+            <div className="cs-field">
+              <label htmlFor="cs-invitation" className="cs-label">
+                Invitation
+              </label>
+              <input
+                id="cs-invitation"
+                type="text"
+                className="cs-input"
+                autoComplete="off"
+                value={invitation}
+                onChange={(e) => setInvitation(e.target.value)}
+              />
+            </div>
+            <div className="cs-field">
+              <label htmlFor="cs-collection" className="cs-label">
+                Collection label
+              </label>
+              <input
+                id="cs-collection"
+                maxLength={64}
+                type="text"
+                className="cs-input"
+                value={collectionAlias}
+                onChange={(e) => setCollectionAlias(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <label className="cs-checkbox-row" htmlFor="cs-opt-in">
+            <input
+              id="cs-opt-in"
+              type="checkbox"
+              checked={optIn}
+              onChange={(e) => setOptIn(e.target.checked)}
+            />
+            <span>Allow sound pattern comparison for this pairing</span>
+          </label>
+
+          <button type="submit" className="cs-button cs-button--primary" disabled={busy || !consent}>
+            {busy ? 'Connecting…' : 'Agree and connect'}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}

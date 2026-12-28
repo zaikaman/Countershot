@@ -1,0 +1,266 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { MediaError, DEFAULT_RESOURCE_LIMITS } from '../media/limits.js';
+import { extractPcmWindow } from '../media/audio.js';
+import { getDefaultAnalysisWorkerPool } from '../media/analysis-worker.js';
+import type { BatchComparisonResult } from '../media/compare.js';
+import { loadThresholds } from '../media/compare.js';
+import { EXTRACTOR_VERSION } from '../media/features.js';
+import { atomic } from '../store/database.js';
+import { getLocalIndexOnB, upsertLocalIndexOnB } from '../store/features.js';
+import { getPairByAlias, listOwnerRecordings, recordingIsIntact } from '../store/pairs.js';
+import {
+  createCandidateAndPendingReviewOnB,
+  getDismissedVersionsOnB,
+  getWishInstructionOnB,
+  upsertWishInstructionOnB,
+} from '../store/wishes.js';
+import { deriveProposalBoundsOnB, mergeCandidateBatches } from './candidates.js';
+
+export interface ActiveWish {
+  active: boolean;
+  pairAlias: string;
+  pairRevision: number;
+  wishRevision: number;
+  aVersionRef: string;
+  lengthMs: number;
+  instantMs: number;
+  queryAlias: string;
+  attempt: number;
+  deadlineAt: string;
+}
+
+export interface SearchPeerClient {
+  checkActiveOnA(wishAlias: string): Promise<ActiveWish>;
+  compareBatchOnC(payload: Record<string, unknown>): Promise<BatchComparisonResult>;
+}
+
+const BATCH_SIZE = 10;
+
+export async function executeSearchOnB(
+  db: DatabaseSync,
+  clock: () => number,
+  peer: SearchPeerClient,
+  input: {
+    pairAlias: string;
+    pairRevision: number;
+    wishAlias: string;
+    wishRevision: number;
+    aVersionRef: string;
+    lengthMs: number;
+    instantMs: number;
+    confirmedQuestion: string;
+    recipientLabel: string;
+    saved: boolean;
+    attempt: number;
+    deadlineAt: string;
+    queryAlias: string;
+  },
+): Promise<{ state: 'review' | 'miss' | 'weak' | 'tied' | 'incomplete' | 'needs_input'; reasonCode?: string }> {
+  const pair = getPairByAlias(db, input.pairAlias);
+  const eligible = () => {
+    const current = getPairByAlias(db, input.pairAlias);
+    return current?.status === 'active' && current.scopeRevision === input.pairRevision &&
+      current.bCollectionAlias === pair?.bCollectionAlias && current.featureProcessingConsent &&
+      Date.parse(input.deadlineAt) <= Date.parse(current.expiresAt) && Date.parse(input.deadlineAt) > clock() &&
+      !db.prepare('SELECT 1 FROM terminal_scopes WHERE scope_key = ?').get(`wish:${input.pairAlias}:${input.wishAlias}`);
+  };
+  if (!pair || !eligible()) return { state: 'needs_input' };
+  async function verifyLive() {
+    const check = await peer.checkActiveOnA(input.wishAlias);
+    return eligible() && check.active && check.pairAlias === input.pairAlias && check.pairRevision === input.pairRevision &&
+      check.wishRevision === input.wishRevision && check.aVersionRef === input.aVersionRef &&
+      check.lengthMs === input.lengthMs && check.instantMs === input.instantMs &&
+      check.queryAlias === input.queryAlias && check.attempt === input.attempt && check.deadlineAt === input.deadlineAt;
+  }
+  try {
+    if (!await verifyLive()) return { state: 'needs_input' };
+  } catch {
+    return { state: 'incomplete' };
+  }
+  const prior = getWishInstructionOnB(db, input.wishAlias);
+  if (prior) {
+    if (prior.state === 'closed' || prior.pairAlias !== input.pairAlias || prior.wishRevision !== input.wishRevision ||
+        prior.attempt > input.attempt || prior.attempt + 1 < input.attempt ||
+        prior.confirmedQuestion !== input.confirmedQuestion || prior.aVersionRef !== input.aVersionRef ||
+        prior.lengthMs !== input.lengthMs || prior.instantRelMs !== input.instantMs ||
+        (prior.attempt === input.attempt && prior.queryAlias !== input.queryAlias)) return { state: 'needs_input' };
+    if (prior.state === 'review' || prior.state === 'miss') return { state: prior.state };
+  }
+  const nowMs = clock();
+  upsertWishInstructionOnB(db, nowMs, {
+    wishAlias: input.wishAlias,
+    pairAlias: input.pairAlias,
+    pairRevision: input.pairRevision,
+    wishRevision: input.wishRevision,
+    aVersionRef: input.aVersionRef,
+    lengthMs: input.lengthMs,
+    instantRelMs: input.instantMs,
+    confirmedQuestion: input.confirmedQuestion,
+    recipientLabel: input.recipientLabel,
+    saved: input.saved,
+    queryAlias: input.queryAlias,
+    attempt: input.attempt,
+    deadlineAt: input.deadlineAt,
+  });
+
+  const existingInstr = getWishInstructionOnB(db, input.wishAlias);
+  if (existingInstr?.state === 'closed') {
+    return { state: 'needs_input', reasonCode: 'wish_closed' };
+  }
+
+  const dismissed = getDismissedVersionsOnB(db, input.wishAlias);
+  const currentRecordings = () => listOwnerRecordings(db, 'b').filter(
+    (r) => r.collectionAlias === pair.bCollectionAlias && !dismissed.has(r.versionId),
+  );
+
+  const recordings = currentRecordings();
+  const unchanged = () => eligible() &&
+    getWishInstructionOnB(db, input.wishAlias)?.queryAlias === input.queryAlias &&
+    currentRecordings().map(r => r.versionId).join() === recordings.map(r => r.versionId).join();
+  if (recordings.length === 0) {
+    return { state: 'miss', reasonCode: 'no_eligible_recordings' };
+  }
+
+  // Ensure local spectral landmark index exists for each eligible recording version.
+  const indexed: Array<{ versionId: string; durationMs: number; perspectiveLabel: string; landmarks: Array<{ hash: number; tMs: number }> }> = [];
+  for (const rec of recordings) {
+    if (!await recordingIsIntact(rec) || !unchanged()) return { state: 'incomplete' };
+    let entry = getLocalIndexOnB(db, rec.versionId, EXTRACTOR_VERSION);
+    if (!entry) {
+      try {
+        const landmarks: typeof indexed[number]['landmarks'] = [];
+        // Use bounded blocks with two seconds of overlap for peak pairing.
+        for (let start = 0; start < rec.durationMs; start += 28_000) {
+          if (!unchanged()) return { state: 'incomplete' };
+          const end = Math.min(start + 30_000, rec.durationMs);
+          const pcm = await extractPcmWindow(rec.privatePath, start, end, undefined, { silenceRmsThreshold: 0 });
+          const block = await getDefaultAnalysisWorkerPool().runExtract({
+            kind: 'extract', samples: pcm.samples, sampleRateHz: pcm.sampleRateHz,
+            windowStartMs: 0, windowEndMs: end - start,
+          });
+          for (const lm of block.landmarks) {
+            if (end === rec.durationMs || lm.tMs < 28_000) landmarks.push({ hash: lm.hash, tMs: start + lm.tMs });
+          }
+          if (end === rec.durationMs) break;
+        }
+        if (!unchanged()) return { state: 'incomplete' };
+        upsertLocalIndexOnB(db, clock(), {
+          versionId: rec.versionId,
+          collectionAlias: rec.collectionAlias,
+          extractorVersion: EXTRACTOR_VERSION,
+          landmarks,
+          durationMs: rec.durationMs,
+        });
+        entry = { versionId: rec.versionId, durationMs: rec.durationMs, landmarks };
+      } catch (error) {
+        if (error instanceof MediaError && error.code === 'quiet_interval') continue;
+        return { state: 'incomplete' };
+      }
+    }
+    // Up to 120 landmarks per second. Overlap pages to retain boundary matches.
+    for (let start = 0; start < entry.durationMs; start += 20_000) {
+      const end = start + 30_000;
+      const landmarks = entry.landmarks.filter(l => l.tMs >= start && l.tMs < end);
+      indexed.push({ ...entry, landmarks, perspectiveLabel: rec.perspectiveLabel });
+      if (end >= entry.durationMs) break;
+    }
+  }
+
+  if (indexed.length === 0) {
+    return { state: 'miss', reasonCode: 'no_usable_audio' };
+  }
+
+  const pages: (typeof indexed)[] = [];
+  let count = 0;
+  for (const candidate of indexed) {
+    if (!pages.length || pages.at(-1)!.some(item => item.versionId === candidate.versionId) || pages.at(-1)!.length >= BATCH_SIZE ||
+        count + candidate.landmarks.length > DEFAULT_RESOURCE_LIMITS.comparisonMaxLandmarks) {
+      pages.push([]);
+      count = 0;
+    }
+    pages.at(-1)!.push(candidate);
+    count += candidate.landmarks.length;
+  }
+  const batchTotal = pages.length;
+  const batchResults: BatchComparisonResult[] = [];
+  for (let b = 0; b < batchTotal; b += 1) {
+    const slice = pages[b]!;
+    try {
+      if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+      const res = await peer.compareBatchOnC({
+        queryAlias: input.queryAlias,
+        pairAlias: input.pairAlias,
+        pairRevision: input.pairRevision,
+        wishAlias: input.wishAlias,
+        wishRevision: input.wishRevision,
+        attempt: input.attempt,
+        extractorVersion: EXTRACTOR_VERSION,
+        batchIndex: b,
+        batchTotal,
+        candidates: slice.map((s) => ({
+          candidateAlias: s.versionId,
+          landmarks: s.landmarks,
+        })),
+      });
+      if (res.batchIndex !== b || res.batchTotal !== batchTotal || res.results.length !== slice.length ||
+          !slice.every(s => res.results.some(r => r.candidateAlias === s.versionId))) return { state: 'incomplete' };
+      batchResults.push(res);
+    } catch {
+      return { state: 'incomplete', reasonCode: 'matcher_unavailable' };
+    }
+  }
+
+  try {
+    if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+  } catch {
+    return { state: 'incomplete' };
+  }
+  const thresholds = loadThresholds();
+  const merged = mergeCandidateBatches(batchResults, thresholds, dismissed);
+
+  if (merged.status !== 'matched' || !merged.topCandidateAlias || merged.shiftMs === null) {
+    if (merged.status === 'incomplete') return { state: 'incomplete', reasonCode: 'incomplete_batches' };
+    if (merged.status === 'ambiguous') return { state: 'tied', reasonCode: 'ambiguous' };
+    if (merged.status === 'weak') return { state: 'weak', reasonCode: 'weak_signal' };
+    return { state: 'miss', reasonCode: 'no_match' };
+  }
+
+  const winner = indexed.find((i) => i.versionId === merged.topCandidateAlias);
+  if (!winner) {
+    return { state: 'incomplete', reasonCode: 'winner_missing' };
+  }
+
+  const bounds = deriveProposalBoundsOnB(merged.shiftMs, input.lengthMs, input.instantMs, winner.durationMs);
+  if (!bounds) {
+    return { state: 'miss', reasonCode: 'no_overlap_at_instant' };
+  }
+
+  const original = recordings.find(r => r.versionId === winner.versionId);
+  if (!original || !await recordingIsIntact(original) || !unchanged()) return { state: 'incomplete' };
+  try {
+    if (!await verifyLive() || !unchanged()) return { state: 'incomplete' };
+  } catch {
+    return { state: 'incomplete' };
+  }
+
+  const proposal = {
+    wishAlias: input.wishAlias,
+    versionId: winner.versionId,
+    attempt: input.attempt,
+    shiftMs: merged.shiftMs,
+    proposedStartMs: bounds.startB,
+    proposedEndMs: bounds.endB,
+    instantOnBMs: bounds.instantOnB,
+    supportCount: merged.supportCount,
+    weightedScore: merged.weightedScore,
+    competingScore: merged.competingScore,
+    recipientLabel: input.recipientLabel,
+    question: input.confirmedQuestion,
+    perspectiveLabel: winner.perspectiveLabel,
+    deadlineAt: input.deadlineAt,
+  };
+  atomic(db, () => createCandidateAndPendingReviewOnB(db, clock(), proposal));
+
+  // Never leak candidate IDs, shiftMs, or evidence to A.
+  return { state: 'review' };
+}

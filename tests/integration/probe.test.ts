@@ -183,6 +183,19 @@ describe('server/media probe, process and audio (T016)', () => {
     assert.ok(estHz > 380 && estHz < 520, `Expected ~440 Hz inside [0,5000), got ${estHz.toFixed(1)} Hz`);
   });
 
+  it('keeps delayed audio on the video timeline and rejects silent truncation', async () => {
+    const delayed = path.join(tmpDir, 'delayed.mp4');
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-i', validMp4, '-itsoffset', '0.65',
+      '-i', validMp4, '-map', '0:v', '-map', '1:a', '-c', 'copy', delayed,
+    ]);
+    const pcm = await extractPcmWindow(delayed, 0, 1600);
+    assert.ok(pcm.samples.subarray(0, 8000).every(v => Math.abs(v) < 0.01));
+    assert.ok(pcm.samples.subarray(12000).some(v => Math.abs(v) > 0.5));
+    await assert.rejects(extractPcmWindow(validMp4, 0, 1600, { pcmRollingSamples: 8000 }),
+      (error: unknown) => error instanceof MediaError && error.code === 'output_limit_exceeded');
+  });
+
   it('enforces cancellation, stderr cap, timeout, and rejects non-local protocol paths with temp cleanup', async () => {
     await assert.rejects(
       () =>

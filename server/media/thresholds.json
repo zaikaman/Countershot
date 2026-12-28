@@ -1,0 +1,12 @@
+{
+  "version": "cal-a4-s1500-r2",
+  "extractorVersion": "spec-v3",
+  "lagBinMs": 10,
+  "minAnchors": 4,
+  "minSpreadMs": 1500,
+  "minBins": 2,
+  "minWinnerRunnerRatio": 2,
+  "competingSeparationMs": 100,
+  "calibratedAt": "2026-12-27T19:25:41.831Z",
+  "tuningManifestDigest": "6afaba1040e002dab31ab1a6353c2a397813b704eb0ec1085774ea822f437734"
+}

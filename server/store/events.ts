@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
 export type PeerService = 'a' | 'b' | 'c';
@@ -54,7 +55,7 @@ export function commitWithOutboxEvent(
   const nowIso = new Date(clock()).toISOString();
   const streamKey = streamKeyFor(draft.sender, draft.audience, draft.pairAlias);
 
-  db.exec('BEGIN IMMEDIATE');
+  db.exec('SAVEPOINT outbox_write');
   try {
     localWriteFn();
 
@@ -91,11 +92,11 @@ export function commitWithOutboxEvent(
       nowIso,
     );
 
-    db.exec('COMMIT');
+    db.exec('RELEASE outbox_write');
     return { ...draft, sequence };
   } catch (err) {
     try {
-      db.exec('ROLLBACK');
+      db.exec('ROLLBACK TO outbox_write; RELEASE outbox_write');
     } catch {
       // ignore
     }
@@ -114,21 +115,27 @@ export function applyInboundEvent(
   const scopeKey = scopeKeyFor(envelope);
   const pairScopeKey = `pair:${envelope.pairAlias}`;
   const closure = isClosureKind(envelope.kind);
+  const canonical = JSON.stringify(envelope, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value,
+  );
+  const digest = createHash('sha256').update(canonical).digest('hex');
 
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = db
       .prepare(
-        `SELECT event_id, resource_revision, applied_status, applied_at
+        `SELECT event_id, resource_revision, applied_status, applied_at, content_digest
          FROM event_receipts
          WHERE sender = ? AND event_id = ?`,
       )
       .get(envelope.sender, envelope.eventId) as
-      | { event_id: string; resource_revision: number; applied_status: string; applied_at: string }
+      | { event_id: string; resource_revision: number; applied_status: string; applied_at: string; content_digest: string | null }
       | undefined;
 
     if (existing) {
-      if (existing.resource_revision !== envelope.resourceRevision) {
+      if (existing.resource_revision !== envelope.resourceRevision || existing.content_digest !== digest) {
         db.exec('COMMIT');
         return {
           status: 'conflict',
@@ -157,8 +164,8 @@ export function applyInboundEvent(
 
     if (terminal && !closure) {
       db.prepare(
-        `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, applied_status, applied_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'ignored_terminal', ?)`,
+        `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, content_digest, applied_status, applied_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ignored_terminal', ?)`,
       ).run(
         envelope.sender,
         envelope.eventId,
@@ -167,6 +174,7 @@ export function applyInboundEvent(
         envelope.sequence,
         envelope.resourceRevision,
         envelope.kind,
+        digest,
         nowIso,
       );
       db.exec('COMMIT');
@@ -184,8 +192,8 @@ export function applyInboundEvent(
       }
       if (envelope.sequence <= lastSeq) {
         db.prepare(
-          `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, applied_status, applied_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'ignored_stale', ?)`,
+          `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, content_digest, applied_status, applied_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ignored_stale', ?)`,
         ).run(
           envelope.sender,
           envelope.eventId,
@@ -194,6 +202,7 @@ export function applyInboundEvent(
           envelope.sequence,
           envelope.resourceRevision,
           envelope.kind,
+          digest,
           nowIso,
         );
         db.exec('COMMIT');
@@ -213,8 +222,8 @@ export function applyInboundEvent(
     }
 
     db.prepare(
-      `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, applied_status, applied_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'applied', ?)`,
+      `INSERT INTO event_receipts (sender, event_id, audience, stream_key, sequence, resource_revision, kind, content_digest, applied_status, applied_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'applied', ?)`,
     ).run(
       envelope.sender,
       envelope.eventId,
@@ -223,6 +232,7 @@ export function applyInboundEvent(
       envelope.sequence,
       envelope.resourceRevision,
       envelope.kind,
+      digest,
       nowIso,
     );
 

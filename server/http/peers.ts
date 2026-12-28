@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { getReceiptForCaller, type PeerService } from '../store/events.js';
-import { ApiError } from './errors.js';
+import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { executeSearchOnB, type SearchPeerClient } from '../agent/search.js';
+import { applyInboundEvent, getReceiptForCaller, type PeerEventEnvelope, type PeerService } from '../store/events.js';
+import { invalidateScope } from '../agent/close.js';
+import { runCleanupSweep } from '../store/cleanup.js';
+import { validAlias, validRevision, validateScope } from './comparison.js';
+import { DISCLOSURE_VERSION, recordPeerPairConsent, getPairByAlias, getRecordingVersion } from '../store/pairs.js';
+import { getWishOnA } from '../store/wishes.js';
+import { ApiError, assertExactKeys } from './errors.js';
 import { errorHandler, noStoreHeaders, strictJsonBody } from './middleware.js';
 import type { HealthResponse, ReceiptResponse } from '../../shared/contracts.js';
 
@@ -117,4 +123,165 @@ export function createPeerListenerApp(options: PeerListenerOptions): Express {
 
   app.use(errorHandler);
   return app;
+}
+
+function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOptions, sender: 'a' | 'b') {
+  app.post(sender === 'a' ? ['/pair', '/events'] : '/events', auth, async (req, res) => {
+    const body = assertExactKeys(req.body, [
+      'eventId', 'operationId', 'sender', 'audience', 'pairAlias', 'pairRevision', 'wishAlias',
+      'wishRevision', 'resourceRevision', 'sequence', 'kind', 'expiry', 'payload',
+    ]);
+    const audience = sender === 'a' ? 'b' : 'a';
+    const { db, clock } = options;
+    if (res.locals.peerSender !== sender || body.sender !== sender || body.audience !== audience) {
+      throw new ApiError('forbidden', 'Incorrect event direction.', 'Check the directional credential.');
+    }
+    if (!validAlias(body.eventId) || !validAlias(body.operationId) || !validAlias(body.pairAlias) ||
+        !validRevision(body.sequence) || !validRevision(body.resourceRevision) || !validRevision(body.pairRevision) ||
+        (body.kind !== 'pair.accepted' && body.kind !== 'pair.closed' && body.kind !== 'wish.closed') ||
+        (req.path === '/pair' && body.kind !== 'pair.accepted') ||
+        (body.kind === 'wish.closed' ? !validAlias(body.wishAlias) : body.wishAlias !== undefined)) {
+      throw new ApiError('bad_request', 'Invalid event scope.', 'Check the event envelope.');
+    }
+    const event = body as unknown as PeerEventEnvelope;
+    const result = applyInboundEvent(db, clock, event, env => {
+      const pair = getPairByAlias(db, env.pairAlias);
+      if (env.kind === 'pair.accepted') {
+        const payload = assertExactKeys(env.payload, ['expiresAt', 'disclosureVersion']);
+        const invitation = db.prepare('SELECT expires_at FROM invitations WHERE pair_alias = ? AND intended_role = ?')
+          .get(env.pairAlias, audience);
+        if (!invitation || env.pairRevision !== (pair?.scopeRevision ?? 1) || env.resourceRevision !== env.pairRevision ||
+            payload.disclosureVersion !== DISCLOSURE_VERSION || typeof env.expiry !== 'string' ||
+            payload.expiresAt !== env.expiry || env.expiry !== invitation.expires_at || Date.parse(env.expiry) <= clock()) {
+          throw new ApiError('conflict', 'Pair scope changed or expired.', 'Review the current invitation.');
+        }
+        recordPeerPairConsent(db, clock(), {
+          peerRole: sender, pairAlias: env.pairAlias, scopeRevision: env.pairRevision,
+          disclosureVersion: DISCLOSURE_VERSION, expiresAtIso: env.expiry,
+        });
+      } else {
+        invalidateScope(db, clock, { pairAlias: env.pairAlias, wishAlias: env.wishAlias, cause: env.kind });
+      }
+      options.onPairChanged?.();
+    });
+    if (result.status === 'conflict') throw new ApiError('conflict', result.reason, 'Reconcile event receipt.');
+    if (event.kind !== 'pair.accepted') {
+      await runCleanupSweep(db, clock, { deleteQueryOnC: options.deleteQueryOnC });
+    }
+    res.status(200).json(result);
+  });
+}
+
+export interface ExchangeRouteOptions {
+  db: DatabaseSync;
+  clock: () => number;
+  searchPeer: SearchPeerClient;
+  deleteQueryOnC?: ((alias: string) => Promise<void>) | undefined;
+  onPairChanged?: () => void;
+}
+
+export function mountExchangeRoutes(app: Express, auth: RequestHandler, options: ExchangeRouteOptions): void {
+  mountEvents(app, auth, options, 'a');
+
+  app.post('/requests', auth, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const sender = res.locals.peerSender as PeerService;
+      if (sender !== 'a') {
+        throw new ApiError('forbidden', 'Only requester A may submit requests.', 'Use the permitted peer direction.');
+      }
+      const body = assertExactKeys(req.body, [
+        'pairAlias',
+        'pairRevision',
+        'wishAlias',
+        'wishRevision',
+        'aVersionRef',
+        'purpose',
+        'attempt',
+        'recipientLabel',
+        'confirmedQuestion',
+        'lengthMs',
+        'instantMs',
+        'saved',
+        'deadlineAt',
+        'queryAlias',
+      ]);
+      if (body.purpose !== 'moment_match') {
+        throw new ApiError('bad_request', 'Unsupported request purpose.', 'Use moment_match.');
+      }
+      const scope = validateScope(body);
+      const { aVersionRef, recipientLabel, confirmedQuestion, deadlineAt, queryAlias } = body;
+      if (!validAlias(aVersionRef) || !validAlias(queryAlias) || recipientLabel !== 'Alex' ||
+          typeof confirmedQuestion !== 'string' || confirmedQuestion.length > 240 ||
+          typeof deadlineAt !== 'string' || !Number.isFinite(Date.parse(deadlineAt))) {
+        throw new ApiError('bad_request', 'Invalid search instruction.', 'Check the scoped search request.');
+      }
+      if (Date.parse(deadlineAt) <= options.clock()) throw new ApiError('gone', 'Search expired.', 'Request a new search.');
+      const outcome = await executeSearchOnB(options.db, options.clock, options.searchPeer, {
+        ...scope, aVersionRef, recipientLabel, confirmedQuestion, deadlineAt, queryAlias,
+      });
+      // Return only safe coarse status — never leak candidate details, shiftMs, or B metadata.
+      res.status(200).json(outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/close', auth, async (req: Request, res: Response) => {
+    const sender = res.locals.peerSender as PeerService;
+    if (sender !== 'a') {
+      throw new ApiError('forbidden', 'Only requester A may close via exchange.', 'Use the permitted peer direction.');
+    }
+    const body = assertExactKeys(req.body, ['pairAlias', 'pairRevision', 'wishAlias', 'cause']);
+    if (!validAlias(body.pairAlias) || !validRevision(body.pairRevision) ||
+        (body.wishAlias !== undefined && !validAlias(body.wishAlias))) {
+      throw new ApiError('bad_request', 'Invalid closure scope.', 'Check the request.');
+    }
+    invalidateScope(options.db, options.clock, { pairAlias: body.pairAlias, wishAlias: body.wishAlias, cause: 'closed' });
+    await runCleanupSweep(options.db, options.clock, { deleteQueryOnC: options.deleteQueryOnC });
+    res.status(200).json({ closed: true });
+  });
+}
+
+export interface StatusRouteOptions {
+  db: DatabaseSync;
+  clock: () => number;
+  deleteQueryOnC?: ((alias: string) => Promise<void>) | undefined;
+  onPairChanged?: () => void;
+}
+
+export function mountStatusRoutes(app: Express, auth: RequestHandler, options: StatusRouteOptions): void {
+  mountEvents(app, auth, options, 'b');
+
+  app.get('/active/:alias', auth, (req: Request, res: Response) => {
+    const sender = res.locals.peerSender as PeerService;
+    if (sender !== 'b') {
+      throw new ApiError('forbidden', 'Only contributor B may verify active wish status.', 'Use the permitted peer direction.');
+    }
+    const alias = String(req.params.alias ?? '').trim();
+    const wish = getWishOnA(options.db, alias);
+    if (!wish) {
+      res.status(200).json({ active: false, pairRevision: 0, wishRevision: 0, deadlineAt: null });
+      return;
+    }
+    const pairRow = options.db
+      .prepare('SELECT status, scope_revision, expires_at FROM pairs WHERE pair_alias = ?')
+      .get(wish.pairAlias) as { status: string; scope_revision: number; expires_at: string } | undefined;
+    const nowMs = options.clock();
+    const pairActive = Boolean(pairRow && pairRow.status === 'active' && Date.parse(pairRow.expires_at) > nowMs);
+    const version = getRecordingVersion(options.db, wish.sourceVersionId);
+    const wishActive = version?.isCurrent && pairRow?.scope_revision === wish.pairRevision &&
+      (wish.state === 'searching' || wish.state === 'review') && Date.parse(wish.deadlineAt) > nowMs;
+    res.status(200).json({
+      active: Boolean(pairActive && wishActive),
+      pairAlias: wish.pairAlias,
+      aVersionRef: wish.sourceVersionId,
+      lengthMs: wish.endMs - wish.startMs,
+      instantMs: wish.selectedMs - wish.startMs,
+      queryAlias: wish.queryAlias,
+      attempt: wish.attemptsUsed,
+      pairRevision: pairRow?.scope_revision ?? 0,
+      wishRevision: wish.scopeRevision,
+      deadlineAt: wish.deadlineAt,
+    });
+  });
 }

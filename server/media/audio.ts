@@ -34,7 +34,10 @@ export async function extractPcmWindow(
   }
   const maxRolling = Math.max(1, effective.pcmRollingSamples);
   const blockSamples = Math.max(1, effective.pcmBlockSamples);
-  const targetSamples = Math.min(maxAllowedSamples, maxRolling);
+  if (maxAllowedSamples > maxRolling) {
+    throw new MediaError('output_limit_exceeded', 'Analysis interval exceeds the PCM buffer.', 'Use a shorter interval.');
+  }
+  const targetSamples = maxAllowedSamples;
 
   const collected: Float32Array[] = [];
   let totalSamples = 0;
@@ -57,6 +60,8 @@ export async function extractPcmWindow(
       '-i', probe.filePath,
       '-map', '0:a:0',
       '-vn', '-sn', '-dn',
+      // Preserve leading silence when the audio track begins after the video.
+      '-af', `aresample=${sampleRateHz}:first_pts=0`,
       '-ac', '1',
       '-ar', String(sampleRateHz),
       '-f', 's16le',

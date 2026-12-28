@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { OwnerRole } from '../server/config.js';
+import { canonicalizePath, isInsideOrEqual, type OwnerRole } from '../server/config.js';
 import { openRoleDatabase } from '../server/store/database.js';
+import { DEFAULT_PAIR_LIFETIME_MS, seedInvitation } from '../server/store/pairs.js';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 function findRepoRoot(startDir: string): string {
@@ -51,19 +52,18 @@ function randomSecret(bytes = 32): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-function isInsideOrEqual(child: string, parent: string): boolean {
-  const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
 function assertSafeBootstrapRoot(rawRoot: string): string {
   if (!rawRoot || !rawRoot.trim()) {
     throw new Error('COUNTERSHOT_DATA_ROOT (or --root) is required for bootstrap.');
   }
-  const resolved = path.resolve(rawRoot);
+  const resolved = canonicalizePath(rawRoot);
   const realRepo = fs.realpathSync(repoRoot);
   if (isInsideOrEqual(resolved, realRepo) || isInsideOrEqual(realRepo, resolved)) {
     throw new Error(`Refusing bootstrap root inside repository checkout: ${resolved}`);
+  }
+  for (const sub of ['a', 'b', 'c', 'private']) {
+    const child = path.join(resolved, sub);
+    if (canonicalizePath(child) !== child) throw new Error('Bootstrap subdirectories must be separate local directories.');
   }
   return resolved;
 }
@@ -83,6 +83,27 @@ export function bootstrapLocalStores(options: {
   const existsFile = fs.existsSync(bootstrapFile);
 
   if (existsA && existsB && existsFile) {
+    // Upgrade pre-pairing stores without replacing credentials or resetting used invitations.
+    const material = JSON.parse(fs.readFileSync(bootstrapFile, 'utf8')) as BootstrapMaterial;
+    if (!material.invitations?.a || !material.invitations.b || material.invitations.a === material.invitations.b) {
+      throw new Error('Missing or invalid private invitation material.');
+    }
+    const stores = [openRoleDatabase({ dbPath: dbPathA, role: 'a' })];
+    try {
+      stores.push(openRoleDatabase({ dbPath: dbPathB, role: 'b' }));
+      const rows = stores.map(({db}) => db.prepare('SELECT pair_alias, expires_at FROM invitations LIMIT 1').get());
+      const existing = rows.find(Boolean);
+      const pairAlias = existing ? String(existing.pair_alias) : `pair-${randomSecret(8)}`;
+      const expiresAtIso = existing ? String(existing.expires_at) : new Date(Date.now() + DEFAULT_PAIR_LIFETIME_MS).toISOString();
+      for (const [i, role] of (['a', 'b'] as const).entries()) {
+        if (!rows[i]) seedInvitation(stores[i]!.db, {
+          rawInvitation: material.invitations[role], intendedRole: role, pairAlias, expiresAtIso,
+        });
+      }
+      if (options.includeMatcher) openRoleDatabase({ dbPath: dbPathC, role: 'c' }).close();
+    } finally {
+      for (const store of stores) store.close();
+    }
     return { created: false, preserved: true, dataRoot, bootstrapFile };
   }
   if (existsA || existsB || existsFile) {
@@ -121,6 +142,9 @@ export function bootstrapLocalStores(options: {
     },
   };
 
+  const defaultPairAlias = `pair-${randomSecret(8)}`;
+  const inviteExpiresIso = new Date(Date.now() + DEFAULT_PAIR_LIFETIME_MS).toISOString();
+
   for (const role of ['a', 'b'] as OwnerRole[]) {
     const handle = openRoleDatabase({ dbPath: role === 'a' ? dbPathA : dbPathB, role });
     try {
@@ -132,6 +156,12 @@ export function bootstrapLocalStores(options: {
            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
         )
         .run(user.id, role, user.username, user.displayLabel, hashed.hash, hashed.salt, hashed.kdfParams, nowIso);
+      seedInvitation(handle.db, {
+        rawInvitation: material.invitations[role],
+        intendedRole: role,
+        pairAlias: defaultPairAlias,
+        expiresAtIso: inviteExpiresIso,
+      });
     } finally {
       handle.close();
     }
@@ -146,6 +176,41 @@ export function bootstrapLocalStores(options: {
   fs.writeFileSync(bootstrapFile, `${JSON.stringify(material, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 
   return { created: true, preserved: false, dataRoot, bootstrapFile };
+}
+
+export function renewInvitations(rawRoot: string): void {
+  const dataRoot = assertSafeBootstrapRoot(rawRoot);
+  const privateFile = path.join(dataRoot, 'private', 'bootstrap.json');
+  const material = JSON.parse(fs.readFileSync(privateFile, 'utf8')) as BootstrapMaterial;
+  const pairAlias = `pair-${randomSecret(8)}`;
+  const now = new Date();
+  const expiresAtIso = new Date(now.getTime() + DEFAULT_PAIR_LIFETIME_MS).toISOString();
+  const stores: ReturnType<typeof openRoleDatabase>[] = [];
+  try {
+    for (const role of ['a', 'b'] as const) {
+      const dbPath = path.join(dataRoot, role, 'store.sqlite');
+      if (!fs.existsSync(dbPath)) throw new Error('Both owner stores are required.');
+      const store = openRoleDatabase({ role, dbPath });
+      stores.push(store);
+      store.db.exec('BEGIN IMMEDIATE');
+      if (store.db.prepare("SELECT 1 FROM pairs WHERE status IN ('pending','active') AND expires_at > ?").get(now.toISOString())) {
+        throw new Error('Disconnect the current pairing before issuing new invitations.');
+      }
+      material.invitations[role] = `inv-${role}-${randomSecret(16)}`;
+      store.db.prepare('UPDATE invitations SET consumed_at = ? WHERE consumed_at IS NULL').run(now.toISOString());
+      seedInvitation(store.db, { rawInvitation: material.invitations[role], intendedRole: role, pairAlias, expiresAtIso });
+    }
+    const temp = `${privateFile}.${randomSecret(8)}.tmp`;
+    try {
+      fs.writeFileSync(temp, `${JSON.stringify(material, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+      for (const store of stores) store.db.exec('COMMIT');
+      fs.renameSync(temp, privateFile);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  } finally {
+    for (const store of stores) store.close();
+  }
 }
 
 export function rotateCredentials(options: {
@@ -211,7 +276,10 @@ if (isDirectCli()) {
   const args = process.argv.slice(2);
   const rootIdx = args.indexOf('--root');
   const dataRoot = (rootIdx >= 0 ? args[rootIdx + 1] : undefined) ?? process.env.COUNTERSHOT_DATA_ROOT ?? '';
-  if (args.includes('--rotate')) {
+  if (args.includes('--renew-invitations')) {
+    renewInvitations(dataRoot);
+    console.log(JSON.stringify({ ok: true, action: 'renew-invitations' }));
+  } else if (args.includes('--rotate')) {
     const res = rotateCredentials({ dataRoot });
     // Never print secret values.
     console.log(JSON.stringify({ ok: true, action: 'rotate', rotatedRoles: res.rotatedRoles, rotatedAt: res.rotatedAt }));

@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ClientApiError, type CountershotClient } from './client';
+
+export interface WishSummary {
+  wishId: string;
+  pairAlias: string;
+  sourceVersionId: string;
+  startMs: number;
+  selectedMs: number;
+  endMs: number;
+  confirmedQuestion: string;
+  keepLooking: boolean;
+  state: 'draft' | 'searching' | 'review' | 'miss' | 'needs_input' | 'incomplete' | 'waiting' | 'ready' | 'closed';
+  statusMessage: string;
+  safeAction: string | null;
+  scopeRevision: number;
+  progressRevision: number;
+  attemptsUsed: number;
+  deadlineAt: string;
+  closedAt: string | null;
+  updatedAt: string;
+}
+
+interface WishStatusProps {
+  client: CountershotClient;
+  latestWish: WishSummary | null;
+  onAnnounce: (msg: string) => void;
+}
+
+export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) {
+  const [items, setItems] = useState<WishSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const serial = useRef(0);
+  const load = useCallback(async (background = false) => {
+    const id = ++serial.current;
+    try {
+      const res = await client.request<{ items: WishSummary[] }>('/api/wishes', { background });
+      if (serial.current !== id) return;
+      setError(null);
+      setItems(res.data.items);
+    } catch {
+      if (serial.current !== id) return;
+      setError('Could not load your requests right now.');
+    }
+  }, [client]);
+
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0);
+    return () => {
+      serial.current += 1;
+      window.clearTimeout(first);
+    };
+  }, [load, latestWish]);
+
+  const pending = items.some(w => w.state === 'searching' || w.state === 'review');
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => void load(true), 2000);
+    return () => window.clearInterval(timer);
+  }, [load, pending]);
+
+  async function handleCancel(wish: WishSummary) {
+    const { wishId } = wish;
+    setError(null);
+    setBusyId(wishId);
+    try {
+      await client.request<void>(`/api/wishes/${encodeURIComponent(wishId)}`, { method: 'DELETE', ifMatch: `"${wish.scopeRevision}:${wish.progressRevision}"` });
+      onAnnounce('Request cancelled.');
+      await load();
+    } catch (err) {
+      if (err instanceof ClientApiError) {
+        setError(`${err.message} ${err.action}`);
+      } else {
+        setError('Could not cancel this request.');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className="cs-panel cs-panel--wide" aria-labelledby="wish-status-heading">
+      <div className="cs-section-head">
+        <h2 id="wish-status-heading" className="cs-subheading">
+          Your requests
+        </h2>
+        <button
+          type="button"
+          className="cs-button cs-button--secondary cs-button--compact"
+          onClick={() => void load()}
+        >
+          Refresh status
+        </button>
+      </div>
+
+      {error ? (
+        <p className="cs-alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {items.length === 0 ? (
+        <p className="cs-muted">No moment requests sent yet.</p>
+      ) : (
+        <ul className="cs-wish-list">
+          {items.map((w) => (
+            <li key={w.wishId} className="cs-wish-item">
+              <div className="cs-wish-head">
+                <span className="cs-wish-state">{w.statusMessage}</span>
+                <span className="cs-muted cs-tabular">
+                  {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
+                </span>
+              </div>
+              {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
+              {w.safeAction ? <p className="cs-muted">{w.safeAction}</p> : null}
+              {w.state !== 'closed' ? (
+                <button
+                  type="button"
+                  className="cs-button cs-button--secondary cs-button--compact"
+                  onClick={() => void handleCancel(w)}
+                  disabled={busyId === w.wishId}
+                >
+                  Cancel request
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

@@ -59,7 +59,12 @@ test('owner sign-in, keyboard navigation, logout, cross-origin isolation and ope
     const authCrossOp = await pageB.request.get(`${cluster.bUrl}/api/operations/${seededOp}`);
     expect(authCrossOp.status()).toBe(404);
 
-    // Owner A signs out; private session UI clears cleanly and focus returns.
+    // A lost sign-out request must allow a retry with the existing session.
+    await pageA.route('**/api/session', route => route.abort(), { times: 1 });
+    await pageA.getByRole('button', { name: /sign out/i }).click();
+    await expect(pageA.getByText(/could not confirm sign-out/i)).toBeVisible();
+
+    // Successful sign-out clears the private session UI and restores focus.
     await pageA.getByRole('button', { name: /sign out/i }).click();
     await expect(pageA.getByRole('heading', { name: /sign in/i })).toBeVisible();
     await expect(pageA.getByLabel(/username/i)).toBeFocused();

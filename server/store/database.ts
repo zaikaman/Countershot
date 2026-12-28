@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 export type StoreRole = 'a' | 'b' | 'c' | 'sample';
 
 export interface RoleDatabaseHandle {
@@ -31,6 +31,18 @@ function loadDefaultSchemaSql(): string {
   return fs.readFileSync(sourceFallback, 'utf8');
 }
 
+export function atomic<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function openRoleDatabase(options: OpenDatabaseOptions): RoleDatabaseHandle {
   const resolved = path.resolve(options.dbPath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -39,26 +51,16 @@ export function openRoleDatabase(options: OpenDatabaseOptions): RoleDatabaseHand
   const busyTimeout = Math.max(100, options.busyTimeoutMs ?? 5_000);
   db.exec(`PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = ${busyTimeout};`);
 
-  const transaction = <T>(fn: () => T): T => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // Ignore rollback errors if connection already reset.
-      }
-      throw err;
-    }
-  };
+  const transaction = <T>(fn: () => T) => atomic(db, fn);
 
   try {
     const schemaSql = options.schemaSql ?? loadDefaultSchemaSql();
     transaction(() => {
       db.exec(schemaSql);
+      const columns = db.prepare('PRAGMA table_info(event_receipts)').all();
+      if (columns.length && !columns.some(column => column.name === 'content_digest')) {
+        db.exec('ALTER TABLE event_receipts ADD COLUMN content_digest TEXT');
+      }
       const existingRole = db.prepare("SELECT value FROM meta WHERE key = 'role'").get() as { value: string } | undefined;
       if (!existingRole) {
         db.prepare("INSERT INTO meta (key, value) VALUES ('role', ?)").run(options.role);

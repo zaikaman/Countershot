@@ -1,0 +1,215 @@
+import crypto from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
+import { closeScope, reconcileScope, type ScopePeer } from '../agent/close.js';
+import { atomic } from '../store/database.js';
+import { commitWithOutboxEvent } from '../store/events.js';
+import {
+  DEFAULT_PAIR_LIFETIME_MS,
+  DISCLOSURE_VERSION,
+  getCurrentPair,
+  getPairByAlias,
+  recordLocalPairConsent,
+  verifyAndConsumeInvitation,
+  type PairRecord,
+} from '../store/pairs.js';
+import { isNonEmptyString } from '../../shared/contracts.js';
+import { ApiError, assertExactKeys } from './errors.js';
+import { requireIdempotency, requireIfMatch } from './middleware.js';
+
+export type ConsentPeerNotifier = ScopePeer;
+
+export interface ConsentRouteOptions {
+  role: 'a' | 'b';
+  db: DatabaseSync;
+  clock: () => number;
+  requireSession: RequestHandler;
+  requireCsrf: RequestHandler;
+  peer?: ConsentPeerNotifier | undefined;
+  inputFolderAlias?: string | undefined;
+  outputFolderAlias?: string | undefined;
+}
+
+function serializePair(pair: PairRecord | null, role: 'a' | 'b') {
+  if (!pair) {
+    return { status: 'unpaired' as const };
+  }
+  return {
+    pairAlias: pair.pairAlias,
+    scopeRevision: pair.scopeRevision,
+    status: pair.status,
+    purpose: pair.purpose,
+    disclosureVersion: pair.disclosureVersion,
+    collectionAlias: role === 'a' ? pair.aCollectionAlias : pair.bCollectionAlias,
+    selfConsentedAt: role === 'a' ? pair.aConsentedAt : pair.bConsentedAt,
+    partnerConsentedAt: role === 'a' ? pair.bConsentedAt : pair.aConsentedAt,
+    featureProcessingConsent: pair.featureProcessingConsent,
+    expiresAt: pair.expiresAt,
+    withdrawnAt: pair.withdrawnAt,
+    updatedAt: pair.updatedAt,
+  };
+}
+
+export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): void {
+  api.get('/consent', options.requireSession, (_req: Request, res: Response) => {
+    const base = {
+      role: options.role,
+      disclosureVersion: DISCLOSURE_VERSION,
+      purpose: 'moment_match',
+      providerAccessNotice:
+        options.role === 'b'
+          ? 'Jo’s chosen collection is compared with Alex’s requests. A connected Box account may grant account-wide read and write access, even when this app uses only the named folders. Operators with server access may see private data.'
+          : 'Jo receives your question and the length and timing of your selection. The matcher receives sound patterns without recordings or captions. Operators with server access may see private data.',
+      featureProcessingNotice:
+        'Sound patterns can reveal sensitive information. Pairing lasts up to seven days. Disconnecting stops searches and queues pattern deletion. Originals stay private. Sharing video requires Jo’s separate approval.',
+      maxLifetimeDays: Math.round(DEFAULT_PAIR_LIFETIME_MS / 86_400_000),
+    };
+    if (options.role === 'b') {
+      res.status(200).json({
+        ...base,
+        inputFolderAlias: options.inputFolderAlias ?? 'countershot-input',
+        outputFolderAlias: options.outputFolderAlias ?? 'countershot-output-private',
+      });
+      return;
+    }
+    res.status(200).json(base);
+  });
+
+  api.get('/pairs/current', options.requireSession, async (_req: Request, res: Response) => {
+    await reconcileScope(options.db, options.clock, options.peer);
+    const pair = getCurrentPair(options.db, options.clock());
+    if (pair) {
+      res.setHeader('ETag', `"${pair.scopeRevision}"`);
+    }
+    res.status(200).json(serializePair(pair, options.role));
+  });
+
+  api.post(
+    '/pairs',
+    options.requireSession,
+    options.requireCsrf,
+    requireIdempotency({
+      db: options.db, actorOf: req => req.countershotSession?.ownerId ?? '',
+      replay: (body, res) => {
+        const pair = getPairByAlias(options.db, String(body.pairAlias));
+        if (!pair) throw new ApiError('not_found', 'Pairing not found.', 'Refresh pairing details.');
+        res.setHeader('ETag', `"${pair.scopeRevision}"`);
+        res.json(serializePair(pair, options.role));
+      },
+    }),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = assertExactKeys(req.body, [
+          'invitation',
+          'collectionAlias',
+          'searchDisclosureVersion',
+          'featureProcessingConsent',
+        ]);
+        if (!isNonEmptyString(body.invitation, 128) || !isNonEmptyString(body.collectionAlias, 64)) {
+          throw new ApiError(
+            'bad_request',
+            'Invitation and collection name are required.',
+            'Enter your invitation code and choose a collection.',
+          );
+        }
+        if (body.searchDisclosureVersion !== DISCLOSURE_VERSION) {
+          throw new ApiError(
+            'conflict',
+            'Consent disclosure version is out of date.',
+            'Reload the page to review the current disclosure before agreeing.',
+          );
+        }
+        if (body.featureProcessingConsent !== true) {
+          throw new ApiError(
+            'bad_request',
+            'Sound pattern comparison consent is required to connect.',
+            'Review and check the permission box before agreeing.',
+          );
+        }
+
+        const nowMs = options.clock();
+        const invitation = body.invitation.trim();
+        const collectionAlias = body.collectionAlias.trim();
+        const pair = atomic(options.db, () => {
+          const check = verifyAndConsumeInvitation(options.db, nowMs, invitation, options.role);
+          if (!check.ok) {
+            throw new ApiError(
+              check.code,
+              check.message,
+              check.code === 'conflict'
+                ? 'Request a fresh invitation if you need to pair again.'
+                : 'Check that you entered the right invitation for your account.',
+            );
+          }
+
+          const pair = recordLocalPairConsent(options.db, nowMs, {
+            role: options.role,
+            pairAlias: check.pairAlias,
+            collectionAlias,
+            disclosureVersion: DISCLOSURE_VERSION,
+            expiresAtIso: check.expiresAt,
+          });
+
+          commitWithOutboxEvent(
+            options.db,
+            options.clock,
+            () => {},
+            {
+              eventId: `evt-pair-${crypto.randomUUID()}`,
+              operationId: `op-pair-${crypto.randomUUID()}`,
+              sender: options.role,
+              audience: options.role === 'a' ? 'b' : 'a',
+              pairAlias: pair.pairAlias,
+              pairRevision: pair.scopeRevision,
+              resourceRevision: pair.scopeRevision,
+              kind: 'pair.accepted',
+              expiry: pair.expiresAt,
+              payload: {
+                disclosureVersion: DISCLOSURE_VERSION,
+                expiresAt: pair.expiresAt,
+              },
+            },
+          );
+
+          return pair;
+        });
+        await reconcileScope(options.db, options.clock, options.peer);
+
+        res.setHeader('ETag', `"${pair.scopeRevision}"`);
+        res.status(201).json(serializePair(pair, options.role));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  api.delete(
+    '/pairs/:pair',
+    options.requireSession,
+    options.requireCsrf,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const pairAlias = String(req.params.pair ?? '').trim();
+        const existing = getPairByAlias(options.db, pairAlias);
+        if (!existing) {
+          throw new ApiError('not_found', 'Pairing not found.', 'Refresh your pairing status.');
+        }
+        requireIfMatch(req, String(existing.scopeRevision));
+
+        const partner: 'a' | 'b' = options.role === 'a' ? 'b' : 'a';
+        closeScope(options.db, options.clock, {
+          sender: options.role,
+          audience: partner,
+          pairAlias: existing.pairAlias,
+          pairRevision: existing.scopeRevision,
+          cause: 'withdrawn',
+        });
+
+        await reconcileScope(options.db, options.clock, options.peer);
+        res.status(204).end();
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+}

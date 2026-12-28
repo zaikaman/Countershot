@@ -24,7 +24,7 @@ export function strictJsonBody(options?: { maxBytes?: number }): RequestHandler 
     const contentLengthHeader = req.headers['content-length'];
     const declaredLen = contentLengthHeader !== undefined ? Number(contentLengthHeader) : 0;
 
-    if (!contentType.startsWith('application/json')) {
+    if (contentType.split(';')[0]?.trim() !== 'application/json') {
       next(new ApiError('bad_request', 'Content-Type must be application/json.', 'Send a JSON request body.'));
       return;
     }
@@ -86,6 +86,7 @@ export function requireIfMatch(req: Request, currentRevision: string): void {
 export function requireIdempotency(options: {
   db: DatabaseSync;
   actorOf: (req: Request) => string;
+  replay?: (body: Record<string, unknown>, res: Response) => void;
   routeOf?: (req: Request) => string;
 }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -126,6 +127,10 @@ export function requireIdempotency(options: {
       }
       if (existing.completed_at !== null && existing.status_code !== null) {
         res.status(existing.status_code);
+        if (options.replay && existing.response_json !== null) {
+          options.replay(JSON.parse(existing.response_json) as Record<string, unknown>, res);
+          return;
+        }
         if (existing.response_json !== null) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(existing.response_json);
@@ -166,7 +171,8 @@ export function requireIdempotency(options: {
       return origJson(payload);
     };
 
-    res.on('close', () => {
+    // A lost response must not free a still-running write for a second execution.
+    res.on('finish', () => {
       if (!recorded) {
         options.db
           .prepare('DELETE FROM idempotency_keys WHERE actor = ? AND route = ? AND idem_key = ? AND completed_at IS NULL')

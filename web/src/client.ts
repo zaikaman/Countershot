@@ -22,6 +22,7 @@ export interface RequestOptions {
   idempotencyKey?: string;
   ifMatch?: string;
   cancelKey?: string;
+  background?: boolean;
   signal?: AbortSignal;
 }
 
@@ -40,6 +41,7 @@ function generateIdempotencyKey(): string {
 }
 
 export class CountershotClient {
+  private lifetime = new AbortController();
   private csrfToken: string | null = null;
   private readonly etags = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
@@ -49,11 +51,18 @@ export class CountershotClient {
     this.onSessionLost = handler;
   }
 
+  sessionExpired(): void {
+    this.clearPrivateState();
+    this.onSessionLost?.();
+  }
+
   setCsrfToken(token: string | null): void {
     this.csrfToken = token;
   }
 
   clearPrivateState(): void {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
     this.csrfToken = null;
     this.etags.clear();
     for (const ctrl of this.controllers.values()) {
@@ -69,6 +78,7 @@ export class CountershotClient {
   async request<T>(path: string, options: RequestOptions = {}): Promise<ClientResponse<T>> {
     const method = options.method ?? 'GET';
     const headers: Record<string, string> = {};
+    if (options.background) headers['X-Countershot-Poll'] = '1';
 
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -102,7 +112,7 @@ export class CountershotClient {
         credentials: 'same-origin',
         cache: 'no-store',
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-        ...(signal ? { signal } : {}),
+        signal: signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal,
       });
 
       const responseEtag = response.headers.get('ETag');
@@ -171,9 +181,10 @@ export class CountershotClient {
   async logout(): Promise<void> {
     try {
       await this.request<void>('/api/session', { method: 'DELETE' });
-    } finally {
-      this.clearPrivateState();
+    } catch (err) {
+      if (!(err instanceof ClientApiError && err.status === 401)) throw err;
     }
+    this.clearPrivateState();
   }
 
   async pollOperation(

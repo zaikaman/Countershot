@@ -1,19 +1,19 @@
-import { StrictMode, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SessionInfo } from '@shared/contracts';
+import type { CaptionCue } from './Captions';
 import { ClientApiError, CountershotClient } from './client';
+import { Library, type RecordingItem } from './Library';
+import { Pairing, type PairState } from './Pairing';
+import { RequestMoment } from './RequestMoment';
+import { ReviewInbox } from './ReviewInbox';
+import { WishStatus, type WishSummary } from './WishStatus';
 import './styles.css';
 
 type AppMode = 'owner' | 'sample';
 
 function resolveMode(): AppMode {
   return import.meta.env.MODE === 'sample' ? 'sample' : 'owner';
-}
-
-function formatLocalTime(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return iso;
-  return dt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function SampleShell() {
@@ -37,7 +37,7 @@ function SampleShell() {
   );
 }
 
-function OwnerSessionShell() {
+function OwnerWorkspace() {
   const client = useMemo(() => new CountershotClient(), []);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,15 +46,49 @@ function OwnerSessionShell() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [pair, setPair] = useState<PairState>({ status: 'unpaired' });
+  const [tracks, setTracks] = useState<Record<string, CaptionCue[]>>({});
+  const handleCues = useCallback((version: string, cues: CaptionCue[]) => {
+    setTracks(prev => ({ ...prev, [version]: cues }));
+  }, []);
+  const [recordings, setRecordings] = useState<RecordingItem[]>([]);
+  const [selectedRecId, setSelectedRecId] = useState<string | null>(null);
+  const [latestWish, setLatestWish] = useState<WishSummary | null>(null);
   const usernameRef = useRef<HTMLInputElement | null>(null);
   const signOutRef = useRef<HTMLButtonElement | null>(null);
   const shouldFocusUsername = useRef(false);
+
+  const announce = useCallback((msg: string) => {
+    setAnnouncement(msg);
+  }, []);
+
+  const handlePairUpdate = useCallback((next: PairState) => {
+    setPair(next);
+  }, []);
+
+  const handleRecordingsChange = useCallback((next: RecordingItem[]) => {
+    setRecordings(next);
+  }, []);
+
+  const handleSelectRec = useCallback((rec: RecordingItem) => {
+    setSelectedRecId(rec.recordingId);
+  }, []);
+
+  const selectedRecording = useMemo(
+    () => recordings.find((r) => r.recordingId === selectedRecId) ?? recordings[0] ?? null,
+    [recordings, selectedRecId],
+  );
 
   useEffect(() => {
     let active = true;
     client.setSessionLostHandler(() => {
       if (!active) return;
       setSession(null);
+      setPair({ status: 'unpaired' });
+      setRecordings([]);
+      setTracks({});
+      setSelectedRecId(null);
+      setLatestWish(null);
       setError('Your session expired. Sign in again to continue.');
       setAnnouncement('Session expired. Returned to sign in.');
       shouldFocusUsername.current = true;
@@ -115,20 +149,38 @@ function OwnerSessionShell() {
     setSubmitting(true);
     try {
       await client.logout();
-    } finally {
       setSession(null);
+      setPair({ status: 'unpaired' });
+      setRecordings([]);
+      setTracks({});
+      setSelectedRecId(null);
+      setLatestWish(null);
       setPassword('');
       setUsername('');
-      setSubmitting(false);
       shouldFocusUsername.current = true;
       setAnnouncement('Signed out.');
+    } catch {
+      setError('Could not confirm sign-out. Check your connection and sign out again.');
+    } finally {
+      setSubmitting(false);
     }
   }
+
+  const pairing = session && (
+    <Pairing key="pairing" client={client} role={session.role} onPairUpdate={handlePairUpdate} onAnnounce={announce} />
+  );
 
   return (
     <div className="cs-page">
       <header className="cs-header">
-        <p className="cs-wordmark">Countershot</p>
+        <div>
+          <p className="cs-wordmark">Countershot</p>
+          {session ? (
+            <p className="cs-muted cs-header-sub">
+              {session.displayLabel} · {session.role === 'a' ? 'Requester' : 'Contributor'}
+            </p>
+          ) : null}
+        </div>
         {session ? (
           <button
             ref={signOutRef}
@@ -142,7 +194,7 @@ function OwnerSessionShell() {
         ) : null}
       </header>
 
-      <main className="cs-main">
+      <main className={session ? 'cs-workspace' : 'cs-main'}>
         <div className="cs-sr-only" role="status" aria-live="polite">
           {announcement}
         </div>
@@ -153,28 +205,42 @@ function OwnerSessionShell() {
             <p className="cs-copy">Verifying your private owner session.</p>
           </section>
         ) : session ? (
-          <section className="cs-panel cs-panel--wide" aria-labelledby="owner-heading">
-            <h1 id="owner-heading" className="cs-heading">
-              Signed in as {session.displayLabel}
-            </h1>
-            <p className="cs-status">
-              {session.role === 'a' ? 'Requester workspace (A)' : 'Contributor workspace (B)'}
-            </p>
-            <p className="cs-copy">
-              Your private session is active and protected on this origin. Pairing, library import, moment selection and
-              review workflows land in the next phase.
-            </p>
-            <dl className="cs-meta">
-              <div>
-                <dt className="cs-meta-label">Idle expiry</dt>
-                <dd className="cs-meta-value">{formatLocalTime(session.idleExpiresAt)}</dd>
-              </div>
-              <div>
-                <dt className="cs-meta-label">Session expiry</dt>
-                <dd className="cs-meta-value">{formatLocalTime(session.absoluteExpiresAt)}</dd>
-              </div>
-            </dl>
-          </section>
+          <>
+            <h1 className="cs-sr-only">{session.role === 'a' ? 'Requester workspace' : 'Contributor workspace'}</h1>
+            {error ? <p className="cs-alert" role="alert">{error}</p> : null}
+            {pair.status !== 'active' ? pairing : null}
+            {session.role === 'a' && selectedRecording ? (
+              <RequestMoment
+                key={selectedRecording.versionId}
+                client={client}
+                pairAlias={pair.pairAlias ?? ''}
+                cues={tracks[selectedRecording.versionId] ?? []}
+                pairActive={pair.status === 'active' && pair.collectionAlias === selectedRecording.collectionAlias}
+                recording={selectedRecording}
+                onWishCreated={(w) => setLatestWish(w)}
+                onAnnounce={announce}
+              />
+            ) : null}
+
+            {session.role === 'a' ? (
+              <WishStatus key={pair.status} client={client} latestWish={latestWish} onAnnounce={announce} />
+            ) : (
+              <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
+            )}
+
+            <Library
+              client={client}
+              role={session.role}
+              collectionAlias={pair.collectionAlias ?? (session.role === 'a' ? 'alex-local' : 'jo-local')}
+              selectedId={selectedRecording?.recordingId ?? null}
+              onSelect={handleSelectRec}
+              onCuesChange={handleCues}
+              onRecordingsChange={handleRecordingsChange}
+              onAnnounce={announce}
+            />
+
+            {pair.status === 'active' ? pairing : null}
+          </>
         ) : (
           <section className="cs-panel" aria-labelledby="signin-heading">
             <h1 id="signin-heading" className="cs-heading">
@@ -220,11 +286,7 @@ function OwnerSessionShell() {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-              <button
-                type="submit"
-                className="cs-button cs-button--primary"
-                disabled={submitting}
-              >
+              <button type="submit" className="cs-button cs-button--primary" disabled={submitting}>
                 {submitting ? 'Signing in…' : 'Sign in'}
               </button>
             </form>
@@ -241,5 +303,5 @@ if (!container) {
 }
 
 createRoot(container).render(
-  <StrictMode>{resolveMode() === 'sample' ? <SampleShell /> : <OwnerSessionShell />}</StrictMode>,
+  <StrictMode>{resolveMode() === 'sample' ? <SampleShell /> : <OwnerWorkspace />}</StrictMode>,
 );

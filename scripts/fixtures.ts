@@ -1,3 +1,4 @@
+import { canonicalizePath, isInsideOrEqual } from '../server/config.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,11 +46,6 @@ export interface PrepareFixturesOptions {
   privateManifestOut?: string | undefined;
 }
 
-function isInsideOrEqual(child: string, parent: string): boolean {
-  const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
 function sha256File(filePath: string): string {
   const hash = crypto.createHash('sha256');
   const data = fs.readFileSync(filePath);
@@ -61,7 +57,7 @@ function assertSafeDataRoot(rawRoot: string): string {
   if (!rawRoot || !rawRoot.trim()) {
     throw new Error('COUNTERSHOT_DATA_ROOT (or --root) is required.');
   }
-  const resolved = path.resolve(rawRoot);
+  const resolved = canonicalizePath(rawRoot);
   const realRepo = fs.realpathSync(repoRoot);
   if (isInsideOrEqual(resolved, realRepo) || isInsideOrEqual(realRepo, resolved)) {
     throw new Error(`Refusing data root nested inside or overlapping repository checkout: ${resolved}`);
@@ -94,6 +90,13 @@ export function prepareFixtures(options: PrepareFixturesOptions): {
   const clearedManifestPath =
     options.clearedManifestOut ?? path.join(repoRoot, 'fixtures', 'cleared', 'manifest.json');
 
+  const privateManifestPath = canonicalizePath(options.privateManifestOut ?? path.join(dataRoot, 'private', 'evaluation-template.json'));
+  if (isInsideOrEqual(privateManifestPath, fs.realpathSync(repoRoot)) || fs.existsSync(privateManifestPath)) {
+    throw new Error('Private manifest must use a new path outside the repository.');
+  }
+  if (options.clearedInputDir && !fs.existsSync(path.join(options.clearedInputDir, 'sources.json'))) {
+    throw new Error('The selected cleared input directory must contain sources.json.');
+  }
   const items: ClearedFixtureEntry[] = [];
   if (options.clearedInputDir && fs.existsSync(options.clearedInputDir)) {
     const manifestIn = path.join(options.clearedInputDir, 'sources.json');
@@ -101,17 +104,26 @@ export function prepareFixtures(options: PrepareFixturesOptions): {
       const raw = JSON.parse(fs.readFileSync(manifestIn, 'utf8')) as {
         items?: Array<Record<string, unknown>>;
       };
-      for (const entry of raw.items ?? []) {
+      if (!Array.isArray(raw.items) || !raw.items.length) throw new Error('No cleared sources found.');
+      const sourceRoot = fs.realpathSync(options.clearedInputDir);
+      for (const entry of raw.items) {
+        if (typeof entry.alias !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(entry.alias) ||
+            items.some(item => item.alias === entry.alias)) {
+          throw new Error('Each cleared recording must have a unique, public-safe alias.');
+        }
+        if (entry.orientation !== 'portrait' && entry.orientation !== 'landscape') {
+          throw new Error('Specify portrait or landscape for every cleared source.');
+        }
         if (entry.permissionClass !== 'publication') {
           throw new Error(`Fixture ${String(entry.alias)} lacks publication permissionClass.`);
         }
         const fileName = String(entry.file ?? '');
         const fullFile = path.join(options.clearedInputDir, fileName);
-        if (!fileName || !fs.existsSync(fullFile)) {
+        if (!fileName || !fs.existsSync(fullFile) || !isInsideOrEqual(fs.realpathSync(fullFile), sourceRoot)) {
           throw new Error(`Missing cleared fixture file: ${fileName}`);
         }
         const actualHash = sha256File(fullFile);
-        if (typeof entry.sha256 === 'string' && entry.sha256 !== actualHash) {
+        if (entry.sha256 !== actualHash) {
           throw new Error(`Checksum mismatch for fixture ${String(entry.alias)}.`);
         }
         const durationMs = Number(entry.durationMs);
@@ -120,7 +132,10 @@ export function prepareFixtures(options: PrepareFixturesOptions): {
         }
         const orientation = entry.orientation === 'portrait' ? 'portrait' : 'landscape';
         const captionFile = typeof entry.captionFile === 'string' ? entry.captionFile : undefined;
-        if (captionFile && !fs.existsSync(path.join(options.clearedInputDir, captionFile))) {
+        if (captionFile && (!/^[a-zA-Z0-9_.-]+$/.test(captionFile) ||
+            !fs.existsSync(path.join(sourceRoot, captionFile)) ||
+            !isInsideOrEqual(fs.realpathSync(path.join(sourceRoot, captionFile)), sourceRoot) ||
+            !fs.statSync(path.join(sourceRoot, captionFile)).isFile())) {
           throw new Error(`Missing caption file for fixture ${String(entry.alias)}: ${captionFile}`);
         }
         items.push({
@@ -158,16 +173,13 @@ export function prepareFixtures(options: PrepareFixturesOptions): {
       items,
     };
 
-    fs.mkdirSync(path.dirname(clearedManifestPath), { recursive: true });
-    fs.writeFileSync(clearedManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-
-    const privateManifestPath =
-      options.privateManifestOut ?? path.join(dataRoot, 'private', 'evaluation-template.json');
-    fs.writeFileSync(
-      privateManifestPath,
+    fs.writeFileSync(privateManifestPath,
       `${JSON.stringify({ schemaVersion: 1, warning: 'Keep truth labels outside Git.', pairs: [] }, null, 2)}\n`,
-      'utf8',
-    );
+      { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    fs.mkdirSync(path.dirname(clearedManifestPath), { recursive: true });
+    if (options.clearedInputDir || !fs.existsSync(clearedManifestPath)) {
+      fs.writeFileSync(clearedManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    }
   } catch (err) {
     for (const dir of createdDirs.reverse()) {
       fs.rmSync(dir, { recursive: true, force: true });

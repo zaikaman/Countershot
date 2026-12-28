@@ -2,9 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { expireScopes, reconcileScope } from '../agent/close.js';
+import type { SearchPeerClient } from '../agent/search.js';
+import type { WishPeerClient } from '../agent/wishes.js';
+import { mountCaptionRoutes } from './captions.js';
+import { mountConsentRoutes, type ConsentPeerNotifier } from './consent.js';
 import { ApiError } from './errors.js';
 import { errorHandler, noStoreHeaders, strictJsonBody } from './middleware.js';
+import { mountRecordingReadRoutes, mountRecordingUploadRoute } from './recordings.js';
+import { mountReviewRoutesOnB } from './reviews.js';
 import { createSessionHandlers } from './session.js';
+import { mountWishRoutesOnA } from './wishes.js';
 import type { HealthResponse, OperationStatus } from '../../shared/contracts.js';
 
 export interface OwnerAppOptions {
@@ -12,11 +20,20 @@ export interface OwnerAppOptions {
   db: DatabaseSync;
   allowedOrigin: string;
   buildId: string;
+  mediaDir?: string | undefined;
   webDistDir?: string | undefined;
   clock?: (() => number) | undefined;
+  consentPeer?: ConsentPeerNotifier | undefined;
+  searchPeer?: SearchPeerClient | undefined;
+  wishPeer?: WishPeerClient | undefined;
+  inputFolderAlias?: string | undefined;
+  outputFolderAlias?: string | undefined;
 }
 
 export function createOwnerApp(options: OwnerAppOptions): Express {
+  const clock = options.clock ?? (() => Date.now());
+  const mediaDir = options.mediaDir ?? path.join(path.dirname(options.db.location() ?? process.cwd()), 'media');
+
   const app = express();
   app.disable('x-powered-by');
   app.use(noStoreHeaders);
@@ -31,19 +48,83 @@ export function createOwnerApp(options: OwnerAppOptions): Express {
     res.status(200).json(body);
   });
 
-  const api = express.Router();
-  api.use(strictJsonBody({ maxBytes: 131_072 }));
-
   const session = createSessionHandlers({
     db: options.db,
     role: options.role,
     allowedOrigin: options.allowedOrigin,
-    ...(options.clock ? { clock: options.clock } : {}),
+    clock,
   });
+
+  // Mount streaming raw MP4 upload BEFORE strictJsonBody so bytes never buffer in memory.
+  if (options.mediaDir) {
+    mountRecordingUploadRoute(app, {
+      role: options.role,
+      db: options.db,
+      mediaDir: options.mediaDir,
+      peer: options.consentPeer,
+      clock,
+      requireSession: session.requireSession,
+      requireCsrf: session.requireCsrf,
+    });
+  }
+
+  const api = express.Router();
+  api.use(async (_req, _res, next) => {
+    if (expireScopes(options.db, clock)) await reconcileScope(options.db, clock, options.consentPeer);
+    next();
+  });
+  api.use(strictJsonBody({ maxBytes: 131_072 }));
 
   api.post('/session', session.loginHandler);
   api.get('/session', session.requireSession, session.getSessionHandler);
   api.delete('/session', session.requireSession, session.requireCsrf, session.logoutHandler);
+
+  mountConsentRoutes(api, {
+    role: options.role,
+    db: options.db,
+    clock,
+    requireSession: session.requireSession,
+    requireCsrf: session.requireCsrf,
+    peer: options.consentPeer,
+    inputFolderAlias: options.inputFolderAlias,
+    outputFolderAlias: options.outputFolderAlias,
+  });
+
+  mountRecordingReadRoutes(api, {
+    role: options.role,
+    db: options.db,
+    mediaDir: options.mediaDir ?? mediaDir,
+    clock,
+    requireSession: session.requireSession,
+    requireCsrf: session.requireCsrf,
+  });
+
+  mountCaptionRoutes(api, {
+    role: options.role,
+    db: options.db,
+    clock,
+    requireSession: session.requireSession,
+    requireCsrf: session.requireCsrf,
+  });
+
+  if (options.role === 'a' && options.wishPeer) {
+    mountWishRoutesOnA(api, {
+      db: options.db,
+      clock,
+      requireSession: session.requireSession,
+      requireCsrf: session.requireCsrf,
+      peer: options.wishPeer,
+      consentPeer: options.consentPeer,
+    });
+  }
+
+  if (options.role === 'b') {
+    mountReviewRoutesOnB(api, {
+      clock, peer: options.searchPeer,
+      db: options.db,
+      requireSession: session.requireSession,
+    });
+  }
 
   api.get('/operations/:id', session.requireSession, (req: Request, res: Response) => {
     const sess = req.countershotSession!;

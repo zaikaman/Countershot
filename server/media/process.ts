@@ -163,7 +163,15 @@ function killChildProcess(pid: number | undefined, killFn: () => boolean): void 
     return;
   }
   try {
-    killFn();
+    // On Windows PATH may resolve to a Chocolatey shim. Killing just that
+    // process leaves FFmpeg running and holding the output pipes open.
+    if (process.platform === 'win32') {
+      execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 2500 }, (err) => {
+        if (err) killFn();
+      });
+    } else {
+      killFn();
+    }
   } catch {
     // Ignore already-exited race.
   }
@@ -190,10 +198,11 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
     }
   }
 
-  const release = await acquireSlot(limits.maxMediaProcesses, options.signal);
+  let release: (() => void) | undefined;
   const startedAt = Date.now();
 
   try {
+    release = await acquireSlot(limits.maxMediaProcesses, options.signal);
     return await new Promise<MediaCommandResult>((resolve, reject) => {
       if (options.signal?.aborted) {
         reject(new MediaError('cancelled', 'Media operation was cancelled.', 'Retry when ready.'));
@@ -214,12 +223,12 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
       let memoryChecking = false;
       let cancelMemProbe: (() => void) | undefined;
 
+      let failure: MediaError | undefined;
       const failAndKill = (err: MediaError) => {
-        if (settled) return;
-        settled = true;
+        if (settled || failure) return;
+        failure = err;
         cleanupTimers();
         killChildProcess(child.pid, () => child.kill('SIGKILL'));
-        reject(err);
       };
 
       const onAbort = () => {
@@ -272,7 +281,7 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
       options.signal?.addEventListener('abort', onAbort, { once: true });
 
       child.stdout.on('data', (chunk: Buffer) => {
-        if (settled) return;
+        if (settled || failure) return;
         stdoutBytes += chunk.length;
         if (stdoutBytes > maxStdoutBytes) {
           failAndKill(
@@ -300,7 +309,7 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
       });
 
       child.stderr.on('data', (chunk: Buffer) => {
-        if (settled) return;
+        if (settled || failure) return;
         stderrBytes += chunk.length;
         if (stderrBytes > maxStderrBytes) {
           failAndKill(
@@ -329,6 +338,10 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
         if (settled) return;
         settled = true;
         cleanupTimers();
+        if (failure) {
+          reject(failure);
+          return;
+        }
         const stderr = Buffer.concat(stderrChunks).toString('utf8');
         if (code !== 0) {
           reject(
@@ -348,7 +361,7 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
       });
     });
   } finally {
-    release();
+    release?.();
     if (createdWorkDir) {
       fs.rmSync(createdWorkDir, { recursive: true, force: true });
     }

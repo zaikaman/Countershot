@@ -103,18 +103,21 @@ const SAMPLE_FORBIDDEN_KEYS = [
   'COUNTERSHOT_BOX_OUTPUT_ALIAS',
 ];
 
-function isInsideOrEqual(child: string, parent: string): boolean {
+export function isInsideOrEqual(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
 }
 
-function canonicalizePath(target: string): string {
+export function canonicalizePath(target: string): string {
   const resolved = path.resolve(target);
-  try {
-    return fs.realpathSync(resolved);
-  } catch {
-    return resolved;
+  // Resolve existing parents too, even when the final directory has yet to be created.
+  let parent = resolved;
+  while (!fs.existsSync(parent)) {
+    const next = path.dirname(parent);
+    if (next === parent) return resolved;
+    parent = next;
   }
+  return path.resolve(fs.realpathSync(parent), path.relative(parent, resolved));
 }
 
 export function assertDisjointRoleRoots(roots: Record<string, string>): void {

@@ -1,9 +1,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expireScopes, reconcileScope } from '../../server/agent/close.js';
 import { bootstrapLocalStores, type BootstrapMaterial } from '../../scripts/bootstrap.js';
+import { mountMatcherCompareRoutes, mountMatcherQueryRoutes } from '../../server/http/comparison.js';
 import { createOwnerApp } from '../../server/http/owners.js';
-import { createPeerListenerApp } from '../../server/http/peers.js';
+import { createPeerClientForA, createPeerClientForB } from '../../server/http/peer-client.js';
+import { createPeerListenerApp, mountExchangeRoutes, mountStatusRoutes } from '../../server/http/peers.js';
 import { openRoleDatabase, type RoleDatabaseHandle } from '../../server/store/database.js';
 
 export interface TestCluster {
@@ -17,6 +20,7 @@ export interface TestCluster {
     cCompare: string;
   };
   users: BootstrapMaterial['users'];
+  invitations: BootstrapMaterial['invitations'];
   peerSecrets: BootstrapMaterial['serviceSecrets'];
   stores: { a: RoleDatabaseHandle; b: RoleDatabaseHandle; c: RoleDatabaseHandle };
   seedOperation(input: { role: 'a' | 'b'; operationId: string; state: 'pending' | 'running' | 'completed' }): string;
@@ -25,11 +29,9 @@ export interface TestCluster {
 
 function listen(server: http.Server, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
-    server.listen(port, '127.0.0.1', (err?: Error) => {
-      if (err) {
-        reject(err);
-        return;
-      }
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
       const addr = server.address();
       if (!addr || typeof addr === 'string') {
         reject(new Error('Expected TCP listener address.'));
@@ -61,50 +63,14 @@ export async function startTestCluster(options: {
   const storeC = openRoleDatabase({ dbPath: path.join(options.dataRoot, 'c', 'store.sqlite'), role: 'c' });
 
   const webDistDir = options.webDistDir ?? path.resolve('dist', 'web');
+  const clock = options.clock ?? (() => Date.now());
+  const secrets = material.serviceSecrets;
 
+  let purgeFromA: (alias: string) => Promise<void>;
   const servers: http.Server[] = [];
 
   try {
-    // Allocate listener servers first so allowedOrigin matches the exact bound port.
-    const srvA = http.createServer();
-    const portA = await listen(srvA, options.aPort ?? 0);
-    const aUrl = `http://127.0.0.1:${portA}`;
-    srvA.on('request', createOwnerApp({ role: 'a', db: storeA.db, allowedOrigin: aUrl, buildId: 'test-cluster', webDistDir, clock: options.clock }));
-    servers.push(srvA);
-
-    const srvB = http.createServer();
-    const portB = await listen(srvB, options.bPort ?? 0);
-    const bUrl = `http://127.0.0.1:${portB}`;
-    srvB.on('request', createOwnerApp({ role: 'b', db: storeB.db, allowedOrigin: bUrl, buildId: 'test-cluster', webDistDir, clock: options.clock }));
-    servers.push(srvB);
-
-    const secrets = material.serviceSecrets;
-    const srvAStatus = http.createServer(
-      createPeerListenerApp({
-        role: 'a',
-        listener: 'status',
-        db: storeA.db,
-        buildId: 'test-cluster',
-        acceptedSecrets: { b: secrets.bToA },
-        knownOtherSecrets: [secrets.aToB, secrets.aToC, secrets.bToC],
-      }),
-    );
-    const portAStatus = await listen(srvAStatus, 0);
-    servers.push(srvAStatus);
-
-    const srvBExchange = http.createServer(
-      createPeerListenerApp({
-        role: 'b',
-        listener: 'exchange',
-        db: storeB.db,
-        buildId: 'test-cluster',
-        acceptedSecrets: { a: secrets.aToB },
-        knownOtherSecrets: [secrets.bToA, secrets.aToC, secrets.bToC],
-      }),
-    );
-    const portBExchange = await listen(srvBExchange, 0);
-    servers.push(srvBExchange);
-
+    // Start C query and compare listeners first so A/B peer clients know their exact ports.
     const srvCQuery = http.createServer(
       createPeerListenerApp({
         role: 'c',
@@ -113,6 +79,9 @@ export async function startTestCluster(options: {
         buildId: 'test-cluster',
         acceptedSecrets: { a: secrets.aToC },
         knownOtherSecrets: [secrets.aToB, secrets.bToA, secrets.bToC],
+        mountHandlers: (app, auth) => {
+          mountMatcherQueryRoutes(app, auth, storeC.db, clock);
+        },
       }),
     );
     const portCQuery = await listen(srvCQuery, 0);
@@ -126,28 +95,130 @@ export async function startTestCluster(options: {
         buildId: 'test-cluster',
         acceptedSecrets: { b: secrets.bToC },
         knownOtherSecrets: [secrets.aToB, secrets.aToC, secrets.bToA],
+        mountHandlers: (app, auth) => {
+          mountMatcherCompareRoutes(app, auth, storeC.db, clock);
+        },
       }),
     );
     const portCCompare = await listen(srvCCompare, 0);
     servers.push(srvCCompare);
+
+    const srvAStatus = http.createServer(
+      createPeerListenerApp({
+        role: 'a',
+        listener: 'status',
+        db: storeA.db,
+        buildId: 'test-cluster',
+        acceptedSecrets: { b: secrets.bToA },
+        knownOtherSecrets: [secrets.aToB, secrets.aToC, secrets.bToC],
+        mountHandlers: (app, auth) => {
+          mountStatusRoutes(app, auth, { db: storeA.db, clock, deleteQueryOnC: alias => purgeFromA(alias) });
+        },
+      }),
+    );
+    const portAStatus = await listen(srvAStatus, 0);
+    servers.push(srvAStatus);
+
+    const aStatusUrl = `http://127.0.0.1:${portAStatus}`;
+    const cQueryUrl = `http://127.0.0.1:${portCQuery}`;
+    const cCompareUrl = `http://127.0.0.1:${portCCompare}`;
+
+    const peerB = createPeerClientForB({
+      aStatusUrl,
+      cCompareUrl,
+      bToASecret: secrets.bToA,
+      bToCSecret: secrets.bToC,
+    });
+
+    const srvBExchange = http.createServer(
+      createPeerListenerApp({
+        role: 'b',
+        listener: 'exchange',
+        db: storeB.db,
+        buildId: 'test-cluster',
+        acceptedSecrets: { a: secrets.aToB },
+        knownOtherSecrets: [secrets.bToA, secrets.aToC, secrets.bToC],
+        mountHandlers: (app, auth) => {
+          mountExchangeRoutes(app, auth, { db: storeB.db, clock, deleteQueryOnC: peerB.consentPeer?.deleteQueryOnC, searchPeer: peerB.searchPeer });
+        },
+      }),
+    );
+    const portBExchange = await listen(srvBExchange, 0);
+    servers.push(srvBExchange);
+
+    const bExchangeUrl = `http://127.0.0.1:${portBExchange}`;
+    const peerA = createPeerClientForA({
+      bExchangeUrl,
+      cQueryUrl,
+      aToBSecret: secrets.aToB,
+      aToCSecret: secrets.aToC,
+    });
+
+    purgeFromA = peerA.wishPeer.deleteQueryOnC;
+    expireScopes(storeA.db, clock);
+    expireScopes(storeB.db, clock);
+    await reconcileScope(storeA.db, clock, peerA.consentPeer);
+    await reconcileScope(storeB.db, clock, peerB.consentPeer);
+
+    // Allocate owner listener servers so allowedOrigin matches the exact bound port.
+    const srvA = http.createServer();
+    const portA = await listen(srvA, options.aPort ?? 0);
+    const aUrl = `http://127.0.0.1:${portA}`;
+    srvA.on(
+      'request',
+      createOwnerApp({
+        role: 'a',
+        db: storeA.db,
+        allowedOrigin: aUrl,
+        buildId: 'test-cluster',
+        mediaDir: path.join(options.dataRoot, 'a', 'media'),
+        webDistDir,
+        clock,
+        consentPeer: peerA.consentPeer,
+        wishPeer: peerA.wishPeer,
+      }),
+    );
+    servers.push(srvA);
+
+    const srvB = http.createServer();
+    const portB = await listen(srvB, options.bPort ?? 0);
+    const bUrl = `http://127.0.0.1:${portB}`;
+    srvB.on(
+      'request',
+      createOwnerApp({
+        role: 'b',
+        db: storeB.db,
+        allowedOrigin: bUrl,
+        buildId: 'test-cluster',
+        mediaDir: path.join(options.dataRoot, 'b', 'media'),
+        webDistDir,
+        clock,
+        consentPeer: peerB.consentPeer,
+        searchPeer: peerB.searchPeer,
+        inputFolderAlias: 'countershot-input',
+        outputFolderAlias: 'countershot-output-private',
+      }),
+    );
+    servers.push(srvB);
 
     return {
       dataRoot: options.dataRoot,
       aUrl,
       bUrl,
       peerUrls: {
-        aStatus: `http://127.0.0.1:${portAStatus}`,
-        bExchange: `http://127.0.0.1:${portBExchange}`,
-        cQuery: `http://127.0.0.1:${portCQuery}`,
-        cCompare: `http://127.0.0.1:${portCCompare}`,
+        aStatus: aStatusUrl,
+        bExchange: bExchangeUrl,
+        cQuery: cQueryUrl,
+        cCompare: cCompareUrl,
       },
       users: material.users,
+      invitations: material.invitations,
       peerSecrets: secrets,
       stores: { a: storeA, b: storeB, c: storeC },
       seedOperation: ({ role, operationId, state }) => {
         const db = role === 'a' ? storeA.db : storeB.db;
         const owner = db.prepare('SELECT id FROM owners WHERE role = ?').get(role) as { id: string };
-        const nowIso = new Date(options.clock?.() ?? Date.now()).toISOString();
+        const nowIso = new Date(clock()).toISOString();
         db.prepare(
           `INSERT INTO operations (operation_id, owner_id, session_hash, resource_id, revision, state, retry_after_ms, created_at, updated_at)
            VALUES (?, ?, NULL, ?, 1, ?, 250, ?, ?)`,

@@ -62,6 +62,8 @@ At T025 also test `infra/preflight.ps1` with `-DryRun` and, if authorized, `-Liv
 
 ### 3. Bootstrap, calibrate and verify
 
+After withdrawal or expiry, run `npm run bootstrap -- --renew-invitations` with the same private data root. This replaces the two invitation codes in the private bootstrap file. Both owners must agree again. Existing credentials and originals stay in place.
+
 T038 introduces the one-time interactive bootstrap. Create the two test identities, invitation material and service credentials under the prepared private root without echoing credentials. Use distinct browser profiles. On later starts skip both bootstrap and fixture preparation. For T049 run `npm run test:foundation` including middleware harnesses, session browser tests and dry-run provisioning. This gate has no scheduler or real recording endpoint dependency.
 
 ```powershell

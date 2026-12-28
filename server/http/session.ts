@@ -54,7 +54,11 @@ function parseCookies(header: string | undefined): Record<string, string> {
     if (eq <= 0) continue;
     const key = part.slice(0, eq).trim();
     const val = part.slice(eq + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    try {
+      if (key) out[key] = decodeURIComponent(val);
+    } catch {
+      // Ignore malformed cookies rather than failing the entire session lookup.
+    }
   }
   return out;
 }
@@ -147,8 +151,9 @@ export function createSessionHandlers(options: SessionServiceOptions) {
       return null;
     }
 
-    const nextIdleIso = new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
-    options.db
+    const background = req.method === 'GET' && req.headers['x-countershot-poll'] === '1';
+    const nextIdleIso = background ? row.idle_expires_at : new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
+    if (!background) options.db
       .prepare('UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE token_hash = ?')
       .run(new Date(nowMs).toISOString(), nextIdleIso, tokenHash);
 

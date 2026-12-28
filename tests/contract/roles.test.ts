@@ -19,6 +19,20 @@ describe('roles, sessions, CSRF, origin and peer listener isolation (T028)', () 
     fs.rmSync(tmpBase, { recursive: true, force: true });
   });
 
+  it('does not extend an idle session through background polling', async () => {
+    const res = await fetch(`${cluster.aUrl}/api/session`, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: cluster.aUrl },
+      body: JSON.stringify({ username: cluster.users.a.username, password: cluster.users.a.password }),
+    });
+    const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const db = cluster.stores.a.db;
+    const expiry = new Date(Date.now() + 5000).toISOString();
+    db.prepare('UPDATE sessions SET idle_expires_at = ?').run(expiry);
+    const status = await fetch(`${cluster.aUrl}/api/pairs/current`, { headers: { cookie, 'x-countershot-poll': '1' } });
+    assert.equal(status.status, 200);
+    assert.equal(db.prepare('SELECT idle_expires_at FROM sessions').get()?.idle_expires_at, expiry);
+  });
+
   it('supports login, session rotation, CSRF/origin protection, logout and owner isolation', async () => {
     // Unauthenticated session read returns 401.
     const unauth = await fetch(`${cluster.aUrl}/api/session`);
@@ -89,9 +103,13 @@ describe('roles, sessions, CSRF, origin and peer listener isolation (T028)', () 
     }
     assert.equal(lastStatus, 429);
 
-    // Later unmounted archive routes and dotfiles must deny access, never static fallback.
-    const archive = await fetch(`${cluster.aUrl}/api/wishes`);
-    assert.equal(archive.status, 404);
+    // Implemented protected routes fail closed with 401 when unauthenticated; wrong-role/unmounted routes and dotfiles return 404 JSON, never static fallback.
+    const wishesUnauth = await fetch(`${cluster.aUrl}/api/wishes`);
+    assert.equal(wishesUnauth.status, 401);
+    const wrongRole = await fetch(`${cluster.aUrl}/api/reviews`);
+    assert.equal(wrongRole.status, 404);
+    const unmounted = await fetch(`${cluster.aUrl}/api/unimplemented-route`);
+    assert.equal(unmounted.status, 404);
     const dotfile = await fetch(`${cluster.aUrl}/.env`);
     assert.equal(dotfile.status, 404);
 

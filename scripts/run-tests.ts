@@ -40,6 +40,7 @@ const SUITE_FILTERS: Record<string, { dirs: string[]; names?: string[] }> = {
       'comparison.test.js',
       'policy.test.js',
       'features.test.js',
+      'worker.test.js',
       'search.test.js',
     ],
   },
@@ -84,7 +85,7 @@ function copyAssets(): void {
   let copied = 0;
   for (const item of ASSET_COPIES) {
     if (!fs.existsSync(item.src)) {
-      continue;
+      fail(`Missing required runtime asset: ${path.basename(item.src)}`);
     }
     fs.mkdirSync(path.dirname(item.dest), { recursive: true });
     fs.copyFileSync(item.src, item.dest);

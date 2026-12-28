@@ -30,12 +30,36 @@ Entries record Phase 1 (`T001`, `T014`) and subsequent local tooling checks.
 | 2026-12-27 | `T014` | `main` (`38849e7` + Phase 1) | Windows 11, Node `v24.11.1`, Chrome/Edge `159.0.0.0` | `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, Vite secret-env scan, Playwright codec & shell load, fail-closed runner checks | Clean build, 0 lint/type errors, 0 secret leaks, H.264/AAC supported, empty suites exit `1` | All passed; owner & sample shells loaded with `errorCount: 0`; Chrome & Edge report `mp4Both: "probably"` and `requestVideoFrameCallback: true`; `npm test`, `fixtures:prepare`, `verify`, `test:infra` all exited `1` clearly | Pass |
 | 2026-12-27 | `T018` | `main` (`38849e7` + Phase 2) | Windows 11, Node `v24.11.1` | `npm run fixtures:prepare -- --root <temp>` + overwrite & repo-nested refusal probes | Creates `a,b,c,sample,private` + public-safe manifest; refuses overwrite & nested repo path | Created all 5 dirs + template; overwrite exit `1`; nested repo path exit `1` | Pass |
 | 2026-12-27 | `T049` | `main` (`38849e7` + Phase 2) | Windows 11, Node `v24.11.1`, FFmpeg `8.0`, Pester `3.4.0`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:foundation`, `npm run test:infra`, `npm run test:browser`, `.\infra\preflight.ps1 -DryRun`, `.\infra\sprites.ps1 -DryRun` | All delivered local suites green, 0 lint/type errors, dry-run reports `connectorEvidence: false` and `flyCliVersionOk: false` | `test:foundation` 26/26 pass (9 suites), `test:infra` 8/8 pass, `test:browser` 2/2 pass (laptop + phone Chrome), `typecheck` 0 errors, `lint` 0 errors/warnings; `preflight.ps1 -DryRun` & `sprites.ps1 -DryRun` pass (note: `node --test` exit waited ~60s on Windows handle drain in `probe.test.js`; test runtime itself was 2.0s) | Pass (local only; `T025` real proof & live preflight pending) |
+| 2026-12-27 | `T063` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, FFmpeg `8.0` | `npm run calibrate -- --manifest tuning.json` (6 disjoint AMI `CC BY 4.0` sessions `ES2005a`–`ES2010a`, 6 pos + 6 hard neg) | Frozen thresholds with `0` false accepts, `< 100 ms` error, both start orders | `spec-v3` + `cal-a4-s1500-r2` selected: **5/6** tuning positives matched, **0/6** false accepts, **10 ms** worst error; held-out 4-session check (`ES2002a`–`ES2004a`, `IS1000a`): 2/3 matched (`0 ms` & `5 ms` error), 1/3 safe abstain (`5 ms` off), **0/3** false accepts. Details in [docs/evaluation.md](evaluation.md) | Pass |
+| 2026-12-27 | `T082` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, FFmpeg `8.0`, Pester `3.4.0`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:us1`, `npm run test:browser`, `npm run test:infra`, `roles.test.js` | All US1 + browser + infra suites pass, 0 lint/type errors, zero B media/candidate leaks to A, zero `S`/`durationA`/media/transcripts to C | `BUILD=0` (server + assets + web + web-sample), `TYPECHECK=0`, `LINT=0`, `test:us1` **9/9 pass** (7 suites, `3.0s`), `test:browser` **4/4 pass** (laptop + phone Chrome, `request.spec.ts` + `session.spec.ts`, `12.9s`), `test:infra` **8/8 pass**, `roles.test.js` **2/2 pass** (updated `/api/wishes` unauth `401`, `/api/reviews` on A `404`, unmounted route `404`) | Pass (US1 discovery & refusal; release disabled until Phase 4) |
+| 2026-12-28 | `T062` | `main` (`38849e7` + Phase 3) | Windows 11, Node `v24.11.1`, Chrome `159` | `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test:us1`, `npm run test:browser` | Bounded `AnalysisWorkerPool` wired into extraction (A/B) & comparison (C); parity, backpressure, cancellation, timeout, crash/restart & HTTP responsiveness verified | Verified after `ArrayBuffer` narrowing fix (`BUILD=0`, `TYPECHECK=0`, `LINT=0`, `test:us1` **11/11 pass**, `test:browser` **4/4 pass**; worker tests run in `797 ms`) | Pass |
+
+### Phase 1–3 local recheck on 2026-12-28 UTC
+
+Tested `main` at `aee8f02` plus working tree changes on Windows 11 with Node `v24.11.1`, npm `11.6.2` and FFmpeg `8.0`.
+
+- **Local build** passed in a separate directory with `npm ci --prefer-offline --no-audit --no-fund`, `npm run build`, `npm run typecheck` and `npm run lint`. Both owner and sample bundles built. The workspace build also passed.
+- **Local tests** passed with `npm run test:foundation` (30/30), `npm run test:us1` (13/13) and `npm run test:infra` (8/8 offline Pester checks). The same 43 Node tests also passed by suite with `npm test` (20), `npm run test:contract` (10) and `npm run test:integration` (13).
+- **Browser checks** passed with `npm run test:browser` in Chrome (4/4) and with `COUNTERSHOT_BROWSER_CHANNEL=msedge` in Edge (4/4). Tested laptop and emulated phone layouts, separate profiles, keyboard interaction, Unicode upload labels, captions, selected playback time, private inspection, withdrawal during preview and sign-out retry.
+- **Setup and dry runs** passed with `npm run fixtures:prepare -- --root <temp>/data --manifest-out <temp>/cleared.json` then two runs of `npm run bootstrap -- --root <temp>/data --include-matcher`. The first created the stores and the second preserved them. Both `infra/preflight.ps1 -DryRun` and `infra/sprites.ps1 -DryRun` passed with Fly CLI `0.5.42`. No live connector or deployment checks were performed during this recheck.
+
+### Redacted US1 Wire-Inspection Trace (`T082`)
+
+- **`A → C` (`PUT /queries/:alias`)**: Strict `assertExactKeys` allowlist accepts only `pairAlias`, `pairRevision`, `wishAlias`, `wishRevision`, `saved`, `attempt`, `lengthMs`, `instantMs`, `extractorVersion`, `expiry`, and `landmarks` (`{hash, tMs}` clipped to `[0, lengthMs)`). Verified `400` rejection on forbidden `startMs` (`S`) or out-of-window `tMs`. Response returns `{ acknowledged: true, queryAlias, attempt }` only (no landmarks echoed).
+- **`B → C` (`POST /compare`)**: Accepts only `b` bearer secret (`403` for `a`), bounded candidate batches (`MAX_LANDMARKS: 4096`), transient in-memory scoring only.
+- **`A → B` (`POST /requests`) & reply**: Sends `lengthMs` and request-relative `instantMs` only (zero `S`/`durationA`/A media/A captions). Reply returns coarse `{ state, reasonCode? }` only (zero `candidateId`, `shiftMs`, `durationB`, perspective label or thumbnails).
+- **`A` owner (`GET /api/wishes/:id`)**: Strict safe allowlist omits `candidateId`, `candidates`, `candidateCount`, `thumbnail`, `rejectionReason`, `shiftMs` and `durationB`. `GET /api/reviews` on A returns `404`.
+- **Withdrawal & closure**: `DELETE /api/pairs/:pair` (`If-Match`) and `DELETE /api/wishes/:id` purge local/matcher features (`local_queries` + `matcher_queries`), cancel scoped jobs, expire pending reviews on B and enqueue durable cleanup obligations (`server/store/cleanup.ts`).
 
 ## 2. Synthetic cases
 
 - **Phase 2 foundation (`T015`–`T017`, `T026`–`T030`, `T037`, `T044`, `T045`)**: **26/26 Node foundation tests**, **8/8 Pester offline infra tests**, and **2/2 Playwright Chrome session tests** passed on `2026-12-27 UTC` (Windows 11, Node `v24.11.1`, FFmpeg `8.0`). Covered synthetic negative/zero/positive lags, worked media-contract oracle, FFmpeg-muxed Display Matrix `rotation=90` MP4, corrupt/deceptive/missing-audio/exact-30 MiB/quiet/chunked-PCM checks, cancellation/timeout/stderr/memory process limits, baseline correlation & date baseline, truth stripping, role config validation & secret redaction, 4-store SQLite migrations & atomic outbox/receipt/gap/closure semantics, job 1m→5m backoff & cleanup persistence, session rotation/CSRF/origin/rate-limit/peer-listener isolation, and bootstrap/rotation. Note: synthetic fixtures do **not** satisfy `SC-001` or replace a real phone export check.
 
 ## 3. Independent recordings
+
+**Local recheck on 2026-12-28 UTC** used the same fixed-camera AMI proof set described below. The timing baseline (`npm run proof -- --manifest <private-proof-manifest>`) returned `passed: true`, 3/3 within 100 ms and 3/3 negatives refused. Median and worst errors were both 0 ms at 10 ms resolution.
+
+A separate local HTTP run used a fresh three-role test cluster per case. B then A signed in and consented. A uploaded the source, B uploaded all candidate clips, A submitted the selected interval and B fetched the review queue. Only the local evaluation harness used the answer key. The frozen Phase 3 matcher proposed the correct recording in 2/3 positive cases with absolute errors of 5 ms and 0 ms. It returned `needs_input` for the ambiguous positive and all three negatives. No negative produced a review. This six-case check does not measure the larger held-out evaluation in `T176`.
 
 - **`T025` / `SC-001` real acoustic proof (`2026-12-27 UTC`, `PROOF_EXIT=0`, `passed: true`)**:
   - **Source**: **AMI Meeting Corpus** (`CC BY 4.0`, `https://groups.inf.ed.ac.uk/ami/corpus/`) — **fixed conference-room** dual cameras (`Corner.avi` vs `Closeup1.avi`) and **separate physical far-field microphone arrays** (`Array1-01.wav` vs `Array2-01.wav`), muxed to 30 s H.264/AAC MP4s under `%LOCALAPPDATA%\Countershot\inputs\proof-clips\` (outside Git). Attribution ledger stored privately outside Git.
@@ -49,11 +73,16 @@ Entries record Phase 1 (`T001`, `T014`) and subsequent local tooling checks.
     - `ami-neg-wrong-meeting`: `ambiguous` (refused; nearest-date wrongly picked `es2003a-b`)
     - `ami-neg-same-meeting-no-overlap` (same meeting/room/voices, 4.5 min apart): `abstained` (correlation `0.42 < 0.45`)
     - `ami-neg-unrelated-site` (`IS1000a` Idiap vs Edinburgh): `abstained` (correlation `0.26 < 0.45`)
-- **Still pending (`T005` / `BLK-002`)**: disjoint tuning set (`T063`: 6+6), held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
+- **Still pending (`T005` / `BLK-002`)**: held-out set (`T171`/`T176`: 20+20), cleared public sample set (`T156`), and at least one handheld portrait phone pair (`T118`/`T181`).
 
 ## 4. Controlled faults
 
-_No fault-injection runs yet._
+**Simulated locally on 2026-12-28 UTC** using the foundation, US1 and browser suites.
+
+- Dropping the first query and search acknowledgments produced one pending review after retry. A forced review insert failure returned `incomplete` and left no candidate row.
+- A missing original for a cached rival returned `incomplete`. Two simultaneous replacements of the same version returned one `201` and one `409`. The winning retry succeeded and a stale retry was rejected.
+- Expired requests hid review details. Withdrawal closed the request, removed the open preview and cleared the scoped features on A, B and C. Reconnecting required renewed invitations and both owners' consent.
+- A dropped sign-out request displayed a retry message. The next sign-out cleared the workspace and returned keyboard focus to the username field.
 
 ## 5. Live infrastructure
 
@@ -82,5 +111,5 @@ _No phone/laptop usability or muted-viewer comprehension trials executed yet (`T
 | ID | Opened (UTC) | Scope | Description | Retry / resolution condition | Status |
 | --- | --- | --- | --- | --- | --- |
 | BLK-001 | 2026-12-27 | `T004`, `T025`, `T147` | Installed `flyctl` was `v0.4.40`, below `0.5.34` minimum | Upgraded to `flyctl v0.5.42` (`2026-12-27 UTC`) and verified Sprites 2 commands | **Closed** |
-| BLK-002 | 2026-12-27 | `T005`, `T063`, `T156`, `T171`, `T118` | `T025` proof passed using 4 disjoint AMI `CC BY 4.0` sessions. Disjoint tuning (`6+6`), held-out (`20+20`), cleared sample sets, and handheld portrait phone check remain open | Prepare disjoint AMI sessions for tuning/held-out/sample plus a quick portrait phone check for `T118`/`T181` | Open (partial) |
+| BLK-002 | 2026-12-27 | `T005`, `T063`, `T156`, `T171`, `T118` | `T025` proof passed using 4 disjoint AMI `CC BY 4.0` sessions. Disjoint tuning (`6+6`) completed in `T063`. The held-out set (`20+20`), cleared sample set and handheld portrait phone check remain open | Prepare disjoint AMI sessions for held-out/sample plus a quick portrait phone check for `T118`/`T181` | Open (partial) |
 | BLK-003 | 2026-12-27 | `T004`, `T025`, `T147`, `T167` | Both Fly Sprites connectors (Box & Pinecone) are live-verified on B only with A/C `403` denials. Remaining: rotate the Pinecone key pasted in chat, remove disposable `t025-probe-disposable.mp4` from Box when convenient, install Node `24.x` + `ffmpeg` at `T147`, and confirm `countershot-sample` Fly App quota/budget (`T167`) | Rotate key, verify spend limits, install runtime at `T147` | Open (minor follow-ups) |

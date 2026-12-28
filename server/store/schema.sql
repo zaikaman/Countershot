@@ -1,4 +1,4 @@
--- Countershot foundation schema (version 1)
+-- Countershot schema (version 3)
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS event_receipts (
   resource_revision INTEGER NOT NULL,
   kind TEXT NOT NULL,
   applied_status TEXT NOT NULL,
+  content_digest TEXT,
   applied_at TEXT NOT NULL,
   PRIMARY KEY (sender, event_id)
 );
@@ -163,3 +164,203 @@ CREATE TABLE IF NOT EXISTS operations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_operations_owner ON operations(owner_id, session_hash);
+
+-- US1 records (T058-T060)
+
+CREATE TABLE IF NOT EXISTS invitations (
+  invitation_hash TEXT PRIMARY KEY,
+  intended_role TEXT NOT NULL CHECK (intended_role IN ('a', 'b')),
+  pair_alias TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS pairs (
+  pair_alias TEXT PRIMARY KEY,
+  scope_revision INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'withdrawn', 'expired')),
+  purpose TEXT NOT NULL DEFAULT 'moment_match',
+  disclosure_version TEXT NOT NULL,
+  a_collection_alias TEXT,
+  b_collection_alias TEXT,
+  a_consented_at TEXT,
+  b_consented_at TEXT,
+  a_accepted_rev INTEGER,
+  b_accepted_rev INTEGER,
+  feature_processing_consent INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  withdrawn_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collections (
+  collection_alias TEXT PRIMARY KEY,
+  owner_role TEXT NOT NULL CHECK (owner_role IN ('a', 'b')),
+  pair_alias TEXT,
+  disclosure_version TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'withdrawn')),
+  opted_in_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recording_versions (
+  version_id TEXT PRIMARY KEY,
+  recording_id TEXT NOT NULL,
+  collection_alias TEXT NOT NULL,
+  owner_role TEXT NOT NULL CHECK (owner_role IN ('a', 'b')),
+  perspective_label TEXT NOT NULL,
+  original_name_redacted TEXT NOT NULL,
+  byte_size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  display_width INTEGER NOT NULL,
+  display_height INTEGER NOT NULL,
+  rotation_deg INTEGER NOT NULL,
+  video_start_ms INTEGER NOT NULL,
+  audio_start_ms INTEGER NOT NULL,
+  private_path TEXT NOT NULL,
+  is_current INTEGER NOT NULL DEFAULT 1,
+  superseded_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recordings_current ON recording_versions(owner_role, collection_alias, is_current);
+CREATE INDEX IF NOT EXISTS idx_recordings_logical ON recording_versions(recording_id, is_current);
+
+CREATE TABLE IF NOT EXISTS caption_tracks (
+  version_id TEXT PRIMARY KEY REFERENCES recording_versions(version_id) ON DELETE CASCADE,
+  cue_revision INTEGER NOT NULL DEFAULT 0,
+  cues_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wishes (
+  wish_id TEXT PRIMARY KEY,
+  pair_alias TEXT NOT NULL,
+  pair_revision INTEGER NOT NULL,
+  source_version_id TEXT NOT NULL,
+  start_ms INTEGER NOT NULL,
+  selected_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL,
+  confirmed_question TEXT NOT NULL,
+  recipient_label TEXT NOT NULL,
+  keep_looking INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL CHECK (state IN ('draft', 'searching', 'review', 'miss', 'needs_input', 'incomplete', 'waiting', 'ready', 'closed')),
+  status_message TEXT NOT NULL,
+  safe_action TEXT,
+  scope_revision INTEGER NOT NULL DEFAULT 1,
+  progress_revision INTEGER NOT NULL DEFAULT 1,
+  attempts_used INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 3,
+  deadline_at TEXT NOT NULL,
+  next_check_at TEXT,
+  query_alias TEXT,
+  closed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wish_instructions (
+  wish_alias TEXT PRIMARY KEY,
+  pair_alias TEXT NOT NULL,
+  pair_revision INTEGER NOT NULL,
+  wish_revision INTEGER NOT NULL,
+  a_version_ref TEXT NOT NULL,
+  length_ms INTEGER NOT NULL,
+  instant_rel_ms INTEGER NOT NULL,
+  confirmed_question TEXT NOT NULL,
+  recipient_label TEXT NOT NULL,
+  saved INTEGER NOT NULL DEFAULT 0,
+  query_alias TEXT NOT NULL,
+  attempt INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK (state IN ('searching', 'review', 'miss', 'needs_input', 'incomplete', 'closed')),
+  deadline_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS candidates (
+  candidate_id TEXT PRIMARY KEY,
+  wish_alias TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  shift_ms INTEGER NOT NULL,
+  proposed_start_ms INTEGER NOT NULL,
+  proposed_end_ms INTEGER NOT NULL,
+  support_count INTEGER NOT NULL,
+  weighted_score REAL NOT NULL,
+  competing_score REAL NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ranked', 'pending_review', 'dismissed', 'expired')),
+  dismissal_category TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (wish_alias, version_id)
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  review_id TEXT PRIMARY KEY,
+  wish_alias TEXT NOT NULL,
+  candidate_id TEXT NOT NULL REFERENCES candidates(candidate_id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL,
+  recipient_label TEXT NOT NULL,
+  question TEXT NOT NULL,
+  perspective_label TEXT NOT NULL,
+  proposed_start_ms INTEGER NOT NULL,
+  proposed_end_ms INTEGER NOT NULL,
+  instant_on_b_ms INTEGER NOT NULL,
+  shift_ms INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'approved', 'dismissed', 'declined', 'expired', 'invalidated')),
+  deadline_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- At most one pending private review per wish across all retries.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_one_pending_per_wish
+  ON reviews(wish_alias) WHERE state = 'pending';
+
+CREATE TABLE IF NOT EXISTS local_queries (
+  query_alias TEXT PRIMARY KEY,
+  wish_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  extractor_version TEXT NOT NULL,
+  length_ms INTEGER NOT NULL,
+  instant_rel_ms INTEGER NOT NULL,
+  landmarks_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS local_feature_index (
+  version_id TEXT PRIMARY KEY,
+  collection_alias TEXT NOT NULL,
+  extractor_version TEXT NOT NULL,
+  landmarks_json TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS matcher_queries (
+  query_alias TEXT PRIMARY KEY,
+  pair_alias TEXT NOT NULL,
+  pair_revision INTEGER NOT NULL,
+  wish_alias TEXT NOT NULL,
+  wish_revision INTEGER NOT NULL,
+  saved INTEGER NOT NULL DEFAULT 0,
+  attempt INTEGER NOT NULL,
+  length_ms INTEGER NOT NULL,
+  instant_rel_ms INTEGER NOT NULL,
+  extractor_version TEXT NOT NULL,
+  landmarks_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Only a content digest and coordinates survive a comparison. Deleting the query removes its receipts.
+CREATE TABLE IF NOT EXISTS matcher_pages (
+  query_alias TEXT NOT NULL REFERENCES matcher_queries(query_alias) ON DELETE CASCADE,
+  batch_index INTEGER NOT NULL,
+  batch_total INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY (query_alias, batch_index)
+);

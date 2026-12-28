@@ -43,7 +43,11 @@ export function stripTruthForSearch(raw: Record<string, unknown>): Record<string
   const blinded: Record<string, unknown> = {};
   for (const key of Object.keys(raw)) {
     if (PERMITTED_BLINDED_KEYS.has(key)) {
-      blinded[key] = raw[key];
+      const value = raw[key];
+      blinded[key] = key === 'candidates' && Array.isArray(value)
+        ? value.map(({ alias, path, recordedAt }: BlindedProofTrial['candidates'][number]) =>
+            ({ alias, path, ...(recordedAt !== undefined ? { recordedAt } : {}) }))
+        : value;
     }
   }
   return blinded;
@@ -152,12 +156,11 @@ export async function runProofEvaluation(manifestPath: string): Promise<ProofSum
         nearestDateChoice: null,
         missingDates: [],
         dualViewCheck: 'not_applicable',
-        pass: rawTrial.kind === 'negative',
+        pass: false,
         reason,
       });
       if (rawTrial.kind === 'negative') {
         negativeCount += 1;
-        negativeRefused += 1;
       } else {
         positiveCount += 1;
       }

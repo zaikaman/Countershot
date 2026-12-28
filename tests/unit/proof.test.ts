@@ -111,6 +111,7 @@ describe('scripts/baselines and scripts/proof (T017)', () => {
       windowStartMs: 1000,
       windowEndMs: 9000,
       selectedMs: 4200,
+      candidates: [{ alias: 'opaque', path: '/tmp/b.mp4', expectedMatch: true, notes: 'private' }],
       expectedLagMs: 5400,
       expectedMatch: true,
       publicationStatus: 'cleared_private',
@@ -123,6 +124,7 @@ describe('scripts/baselines and scripts/proof (T017)', () => {
     assert.equal('publicationStatus' in blinded, false);
     assert.equal('participantNames' in blinded, false);
     assert.equal('notes' in blinded, false);
+    assert.deepEqual(blinded.candidates, [{ alias: 'opaque', path: '/tmp/b.mp4' }]);
     assert.equal(blinded.alias, 'pair-01');
   });
 });

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { bootstrapLocalStores, rotateCredentials } from '../../scripts/bootstrap.js';
+import { prepareFixtures } from '../../scripts/fixtures.js';
 import { openRoleDatabase } from '../../server/store/database.js';
 
 describe('scripts/bootstrap (T037)', () => {
@@ -63,6 +64,38 @@ describe('scripts/bootstrap (T037)', () => {
       .get('hash-old-session') as { revoked_at: string | null };
     assert.ok(sess.revoked_at !== null);
     dbAAfter.close();
+  });
+
+  it('seeds invitations when upgrading stores created before pairing existed', () => {
+    const dataRoot = path.join(tmpBase, 'upgrade');
+    bootstrapLocalStores({ dataRoot });
+    for (const role of ['a','b'] as const) {
+      const store = openRoleDatabase({ dbPath: path.join(dataRoot, role, 'store.sqlite'), role });
+      store.db.exec('DELETE FROM invitations');
+      store.close();
+    }
+    const file = path.join(dataRoot, 'private', 'bootstrap.json');
+    const before = fs.readFileSync(file, 'utf8');
+    bootstrapLocalStores({ dataRoot });
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    const aliases = ['a','b'].map(role => {
+      const store = openRoleDatabase({ dbPath: path.join(dataRoot, role, 'store.sqlite'), role: role as 'a' | 'b' });
+      const alias = store.db.prepare('SELECT pair_alias FROM invitations WHERE intended_role = ?').get(role)?.pair_alias;
+      store.close();
+      return alias;
+    });
+    assert.ok(aliases[0]);
+    assert.equal(aliases[0], aliases[1]);
+  });
+
+  it('refuses missing cleared inputs and private output inside the checkout without replacing any manifest', () => {
+    const dataRoot = path.join(tmpBase, 'fixture-root');
+    const clearedManifestOut = path.join(tmpBase, 'manifest.json');
+    fs.writeFileSync(clearedManifestOut, 'preserve');
+    assert.throws(() => prepareFixtures({ dataRoot, clearedManifestOut, clearedInputDir: path.join(tmpBase, 'missing') }));
+    assert.throws(() => prepareFixtures({ dataRoot, clearedManifestOut, privateManifestOut: path.join(process.cwd(), 'tmp', 'private-test.json') }));
+    assert.equal(fs.readFileSync(clearedManifestOut, 'utf8'), 'preserve');
+    assert.equal(fs.existsSync(dataRoot), false);
   });
 
   it('rejects shared roots and partially initialized roots', () => {

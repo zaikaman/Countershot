@@ -36,6 +36,7 @@ receipts
 # Private data, databases, manifests and unapproved media
 *.sqlite
 *.sqlite3
+*.sqlite3-*
 *.sqlite-wal
 *.sqlite-shm
 *.sqlite-journal
@@ -58,6 +59,15 @@ fixtures/private
 fixtures/raw
 fixtures/tuning
 fixtures/held-out
+
+**/*.mp4
+**/*.mov
+**/*.m4a
+**/*.wav
+**/*.pcm
+**/*.webm
+!fixtures/cleared/*.mp4
+!fixtures/cleared/*.webm
 
 # Exclude private server entry points and proof/eval tooling from sample image context
 server/integrations

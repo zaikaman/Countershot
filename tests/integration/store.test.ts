@@ -143,6 +143,9 @@ describe('server/store foundation database, events and history (T027)', () => {
       throw new Error('must not reapply duplicate');
     });
     assert.equal(dup1.status, 'duplicate');
+    for (const change of [{ pairAlias: 'another' }, { payload: { lengthMs: 42 } }, { sequence: 9 }]) {
+      assert.equal(applyInboundEvent(dbB.db, now, { ...env1, ...change }, () => {}).status, 'conflict');
+    }
     assert.equal(getReceiptForCaller(dbB.db, 'a', 'b', 'evt-1')?.appliedRevision, 1);
     assert.equal(getReceiptForCaller(dbB.db, 'c', 'b', 'evt-1'), null);
 
