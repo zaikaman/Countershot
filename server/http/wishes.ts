@@ -27,7 +27,9 @@ export interface WishRouteOptions {
  * Strict safe allowlist for requester A. Never includes candidateId, candidates,
  * candidateCount, thumbnail, rejectionReason, shiftMs, or durationB.
  */
-function serializeWishForA(db: DatabaseSync, w: WishRecord) {
+function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) {
+  const release = w.state === 'ready' ? approvedView(db, w.wishId, now) : null;
+  const unavailable = w.state === 'ready' && !release;
   return {
     wishId: w.wishId,
     pairAlias: w.pairAlias,
@@ -37,9 +39,9 @@ function serializeWishForA(db: DatabaseSync, w: WishRecord) {
     endMs: w.endMs,
     confirmedQuestion: w.confirmedQuestion,
     keepLooking: w.keepLooking,
-    state: w.state,
-    ...(w.state === 'ready' ? { release: approvedView(db, w.wishId) } : {}),
-    statusMessage: w.statusMessage,
+    state: unavailable ? 'closed' : w.state,
+    ...(release ? { release } : {}),
+    statusMessage: unavailable ? "This view isn't available." : w.statusMessage,
     safeAction: w.safeAction,
     scopeRevision: w.scopeRevision,
     progressRevision: w.progressRevision,
@@ -54,7 +56,7 @@ function serializeWishForA(db: DatabaseSync, w: WishRecord) {
 export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void {
   mountPlayback(api, options);
   api.get('/wishes', options.requireSession, (_req: Request, res: Response) => {
-    const items = listWishesOnA(options.db).map((w) => serializeWishForA(options.db, w));
+    const items = listWishesOnA(options.db).map((w) => serializeWishForA(options.db, w, options.clock()));
     res.status(200).json({ items });
   });
 
@@ -65,7 +67,7 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
       throw new ApiError('not_found', 'Request not found.', 'Return to your requests list.');
     }
     res.setHeader('ETag', `"${wish.scopeRevision}:${wish.progressRevision}"`);
-    res.status(200).json(serializeWishForA(options.db, wish));
+    res.status(200).json(serializeWishForA(options.db, wish, options.clock()));
   });
 
   api.post(
@@ -79,7 +81,7 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
         const wish = getWishOnA(options.db, String(body.wishId));
         if (!wish) throw new ApiError('not_found', 'Request not found.', 'Refresh your requests.');
         res.setHeader('ETag', `"${wish.scopeRevision}:${wish.progressRevision}"`);
-        res.json(serializeWishForA(options.db, wish));
+        res.json(serializeWishForA(options.db, wish, options.clock()));
       },
     }),
     async (req: Request, res: Response, next: NextFunction) => {
@@ -151,7 +153,7 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
         }
 
         res.setHeader('ETag', `"${wish.scopeRevision}:${wish.progressRevision}"`);
-        res.status(201).json(serializeWishForA(options.db, wish));
+        res.status(201).json(serializeWishForA(options.db, wish, options.clock()));
       } catch (err) {
         next(err);
       }
@@ -199,7 +201,7 @@ function mountPlayback(api: Router, { db, clock, requireSession, requireCsrf, pe
     const wish = String(req.params.id),
       session = req.countershotSession!.tokenHash;
     const w = getWishOnA(db, wish),
-      view = approvedView(db, wish);
+      view = approvedView(db, wish, clock());
     if (!w || !view || w.state !== 'ready' || !peer.release) return deny();
     const v = getRecordingVersion(db, w.sourceVersionId);
     const scope: ReleaseScope = {
@@ -231,7 +233,7 @@ function mountPlayback(api: Router, { db, clock, requireSession, requireCsrf, pe
         current.progressRevision !== w.progressRevision ||
         current.sourceVersionId !== v.versionId ||
         current.scopeRevision !== w.scopeRevision ||
-        JSON.stringify(approvedView(db, wish)) !== JSON.stringify(view) ||
+        JSON.stringify(approvedView(db, wish, clock())) !== JSON.stringify(view) ||
         !(Math.min(Date.parse(pair.expiresAt), Date.parse(current.deadlineAt), Date.parse(view.expiry)) > now)
       )
         return deny();

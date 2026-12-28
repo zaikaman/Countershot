@@ -1,3 +1,5 @@
+import type { RecordingItem } from './Library';
+import type { CaptionCue } from './Captions';
 import { SharedPlayer } from './SharedViews';
 import type { ApprovedView } from '@shared/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,18 +27,23 @@ export interface WishSummary {
 }
 
 interface WishStatusProps {
+  recordings: RecordingItem[];
+  tracks: Record<string, CaptionCue[]>;
+  original: React.RefObject<HTMLVideoElement | null>;
   client: CountershotClient;
   latestWish: WishSummary | null;
   onAnnounce: (msg: string) => void;
 }
 
-export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) {
+export function WishStatus({ client, latestWish, onAnnounce, recordings, tracks, original }: WishStatusProps) {
   const [items, setItems] = useState<WishSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const loading = useRef<number | null>(null);
   const serial = useRef(0);
+  const refresh = useRef<HTMLButtonElement>(null);
+  const previous = useRef<Map<string, string>>(new Map());
   const load = useCallback(
     async (background = false) => {
       if (background && loading.current !== null) return;
@@ -46,6 +53,11 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
         const res = await client.request<{ items: WishSummary[] }>('/api/wishes', { background });
         if (serial.current !== id) return;
         setError(null);
+        const changed = res.data.items.find(
+          (w) => previous.current.has(w.wishId) && previous.current.get(w.wishId) !== w.statusMessage,
+        );
+        previous.current = new Map(res.data.items.map((w) => [w.wishId, w.statusMessage]));
+        if (changed) onAnnounce(changed.statusMessage);
         setItems(res.data.items);
       } catch {
         if (serial.current !== id) return;
@@ -55,7 +67,7 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
         if (loading.current === id) loading.current = null;
       }
     },
-    [client],
+    [client, onAnnounce],
   );
 
   useEffect(() => {
@@ -68,10 +80,10 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
 
   const pending = items.some((w) => w.state === 'searching' || w.state === 'review' || w.state === 'ready');
   useEffect(() => {
-    if (!pending) return;
+    if (!pending && !error) return;
     const timer = window.setInterval(() => void load(true), 2000);
     return () => window.clearInterval(timer);
-  }, [load, pending]);
+  }, [load, pending, error]);
 
   async function handleCancel(wish: WishSummary) {
     const { wishId } = wish;
@@ -101,7 +113,12 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
         <h2 id="wish-status-heading" className="cs-subheading">
           Your requests
         </h2>
-        <button type="button" className="cs-button cs-button--secondary cs-button--compact" onClick={() => void load()}>
+        <button
+          ref={refresh}
+          type="button"
+          className="cs-button cs-button--secondary cs-button--compact"
+          onClick={() => void load()}
+        >
           Refresh status
         </button>
       </div>
@@ -127,7 +144,24 @@ export function WishStatus({ client, latestWish, onAnnounce }: WishStatusProps) 
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
               {w.safeAction ? <p className="cs-muted">{w.safeAction}</p> : null}
               {w.state === 'ready' && w.release ? (
-                <SharedPlayer key={w.release.grantAlias} client={client} wish={w} view={w.release} />
+                <SharedPlayer
+                  key={[
+                    w.release.grantAlias,
+                    w.release.grantRevision,
+                    w.scopeRevision,
+                    w.progressRevision,
+                    w.sourceVersionId,
+                    w.release.startA,
+                    w.release.endA,
+                  ].join(':')}
+                  fallback={refresh}
+                  client={client}
+                  wish={w}
+                  view={w.release}
+                  original={original}
+                  recording={recordings.find((item) => item.versionId === w.sourceVersionId)}
+                  cues={tracks[w.sourceVersionId] ?? []}
+                />
               ) : null}
               {w.state !== 'closed' ? (
                 <button

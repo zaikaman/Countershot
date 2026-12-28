@@ -55,6 +55,7 @@ function OwnerWorkspace() {
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [selectedRecId, setSelectedRecId] = useState<string | null>(null);
   const [latestWish, setLatestWish] = useState<WishSummary | null>(null);
+  const original = useRef<HTMLVideoElement>(null);
   const usernameRef = useRef<HTMLInputElement | null>(null);
   const signOutRef = useRef<HTMLButtonElement | null>(null);
   const shouldFocusUsername = useRef(false);
@@ -213,6 +214,7 @@ function OwnerWorkspace() {
             {session.role === 'a' && selectedRecording ? (
               <RequestMoment
                 key={selectedRecording.versionId}
+                videoRef={original}
                 client={client}
                 pairAlias={pair.pairAlias ?? ''}
                 cues={tracks[selectedRecording.versionId] ?? []}
@@ -224,7 +226,8 @@ function OwnerWorkspace() {
             ) : null}
 
             {session.role === 'a' ? (
-              <WishStatus key={pair.status} client={client} latestWish={latestWish} onAnnounce={announce} />
+              <WishStatus key={pair.status} client={client} latestWish={latestWish} onAnnounce={announce}
+                recordings={recordings} tracks={tracks} original={original} />
             ) : (
               <ReviewInbox key={pair.status} active={pair.status === 'active'} client={client} onAnnounce={announce} />
             )}

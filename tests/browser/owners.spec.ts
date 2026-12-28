@@ -1,0 +1,360 @@
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startTestCluster } from '../support/cluster.js';
+import { fixture, markers } from '../support/release.js';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const press = async (page: Page, name: string) => {
+  const target = button(page, name);
+  await expect(target).toBeEnabled({ timeout: 12000 });
+  await target.press('Enter');
+};
+
+test('T109 two owners, an approved portrait cut, synchronized controls and buffered denial', async ({
+  browser,
+}, info) => {
+  test.setTimeout(90000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'both-sides-'));
+  const cluster = await startTestCluster({ dataRoot: root });
+  const { viewport, isMobile, hasTouch } = info.project.use;
+  const context = () =>
+    browser.newContext({
+      viewport: viewport!,
+      isMobile: !!isMobile,
+      hasTouch: !!hasTouch,
+      reducedMotion: 'reduce',
+    });
+  const ca = await context(),
+    cb = await context();
+  const a = await ca.newPage(),
+    b = await cb.newPage();
+  const actions: string[] = [];
+  let gets = 0;
+  a.on('request', (r) => {
+    if (r.url().endsWith('/playback')) actions.push(r.postDataJSON().action);
+    if (r.url().includes('/wishes/') && r.url().endsWith('/media')) gets++;
+  });
+  try {
+    const source = markers(root),
+      portrait = path.join(root, 'portrait.mp4');
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-display_rotation:v:0',
+      '90',
+      '-i',
+      source,
+      '-map',
+      '0:v',
+      '-map',
+      '0:a:0',
+      '-c',
+      'copy',
+      portrait,
+    ]);
+    for (const [page, role, file, label] of [
+      [a, 'a', source, 'Front'],
+      [b, 'b', portrait, 'Side'],
+    ] as const) {
+      await page.goto(role === 'a' ? cluster.aUrl : cluster.bUrl);
+      await page.getByLabel('Username').fill(cluster.users[role].username);
+      await page.getByLabel('Password').fill(cluster.users[role].password);
+      await press(page, 'Sign in');
+      await page.getByLabel(/invitation/i).fill(cluster.invitations[role]);
+      await page.getByLabel(/allow sound pattern comparison/i).press('Space');
+      await page.getByRole('button', { name: /agree and connect/i }).press('Enter');
+      await expect(
+        page.locator('main p').getByText(role === 'a' ? /waiting for your partner/i : /connected/i),
+      ).toBeVisible();
+      await page.getByLabel('Perspective label').fill(label);
+      await page.locator('input[type=file]').setInputFiles(file);
+      await press(page, 'Add recording');
+      await expect(page.locator('.cs-recording-list')).toContainText(label);
+    }
+    await a.locator('.cs-summary').filter({ hasText: 'Private captions' }).press('Enter');
+    await a.locator('[id^=cap-start]').fill('3.5');
+    await a.locator('[id^=cap-end]').fill('7.5');
+    await a.getByLabel('Caption text').fill('[Cue from the front]');
+    await press(a, 'Add caption');
+    await expect(a.getByText('Captions saved privately.')).toBeVisible();
+    for (const [id, time] of [
+      ['start', '3'],
+      ['end', '11'],
+      ['instant', '7'],
+    ])
+      await a.locator('#cs-req-' + id).fill(time!);
+    await press(a, 'Find another view');
+    await expect(a.locator('.cs-wish-list')).toContainText('Waiting for a reply');
+    await press(b, 'Refresh reviews');
+    await press(b, 'Inspect privately');
+    await b.getByLabel('Cut start (s)').fill('4');
+    await b.getByLabel('Cut end (s)').fill('10');
+    await press(b, 'Preview cut');
+    await press(b, 'Play preview with sound');
+    await expect(b.getByLabel(/I reviewed the picture/)).toBeEnabled({ timeout: 15000 });
+    await b.getByLabel(/I reviewed the picture/).press('Space');
+    await expect(b.getByLabel(/I can see/)).toBeEnabled();
+    await b.getByLabel(/I can see/).press('Space');
+    await press(b, 'Share 6 seconds with Alex');
+    await expect(button(b, 'Revoke access')).toBeVisible();
+    await press(a, 'Refresh status');
+    const open = button(a, 'Show both sides');
+    await expect(open).toBeVisible();
+    const stage = a.getByRole('dialog', { name: 'Both sides' });
+    const seek = stage.getByRole('slider', { name: 'Shared time' });
+    const videos = stage.locator('video');
+    const sample = () =>
+      videos.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const v = node as HTMLVideoElement;
+          return {
+            ms: Math.round(v.currentTime * 1000),
+            muted: v.muted,
+            paused: v.paused,
+            fit: getComputedStyle(v).objectFit,
+            portrait: v.videoHeight > v.videoWidth,
+          };
+        }),
+      );
+    const check = async (label: string) => {
+      const [first, second] = await sample();
+      console.log(info.project.name, label, first?.ms, second?.ms);
+      expect(first!.ms).toBeGreaterThanOrEqual(4000);
+      expect(first!.ms).toBeLessThan(10000);
+      expect(second!.ms).toBeLessThan(6000);
+      expect(Math.abs(first!.ms - 4000 - second!.ms)).toBeLessThanOrEqual(80);
+      expect(second!.muted).toBe(true);
+      expect(second!.portrait).toBe(true);
+      expect([first!.fit, second!.fit]).toEqual(['contain', 'contain']);
+    };
+    await open.press('Enter');
+    await expect(seek).toHaveValue('3000');
+    await check('retained');
+    await stage.screenshot({ path: info.outputPath('paired.png') });
+    await expect(seek).toHaveAccessibleName('Shared time');
+    await expect(seek).toHaveAttribute('aria-valuetext', '3.0 seconds of 6.0 seconds');
+    await press(a, 'Mute');
+    expect((await sample()).every((v) => v.muted)).toBe(true);
+    await press(a, 'Jo');
+    await expect(stage.getByText('[Cue from the front]')).toBeVisible();
+    await press(a, 'Captions');
+    await expect(stage.getByText('[Cue from the front]')).toHaveCount(0);
+    await press(a, 'Captions');
+    await press(a, 'How we found this');
+    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Jo confirmed');
+    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Chosen moment · 3 s');
+    const evidence = a.getByRole('dialog', { name: 'How we found this' });
+    await expect(evidence.locator('.cs-marker-diamond')).toHaveCount(2);
+    if (hasTouch) await a.setViewportSize({ width: 320, height: 640 });
+    expect(await evidence.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const close = evidence.getByRole('button', { name: 'Close' });
+    await expect(close).toBeFocused();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await evidence.screenshot({ path: info.outputPath('evidence.png'), scale: 'css' });
+    await a.keyboard.press('Escape');
+    await expect(button(a, 'How we found this')).toBeFocused();
+    await press(a, 'Both');
+    for (const size of [
+      { width: 320, height: 640 },
+      { width: 844, height: 390 },
+      { width: 640, height: 400 },
+      viewport!,
+    ]) {
+      await a.setViewportSize(size);
+      expect(await stage.evaluate((s) => s.scrollWidth <= s.clientWidth)).toBe(true);
+      await expect(seek).toHaveValue('3000');
+    }
+    await a.emulateMedia({ forcedColors: 'active' });
+    await expect(seek).toBeVisible();
+    await a.emulateMedia({ forcedColors: 'none' });
+    await press(a, 'Unmute');
+    await stage.getByRole('slider', { name: 'Volume' }).press('ArrowLeft');
+    await press(a, 'Play');
+    await expect.poll(async () => (await sample())[0]?.ms).toBeGreaterThan(7600);
+    await check('playing');
+    expect((await sample())[0]?.muted).toBe(false);
+    await expect(stage.getByText('[Cue from the front]')).toHaveCount(0);
+    await press(a, 'Pause');
+    await seek.press('Home');
+    await expect(seek).toHaveValue('0');
+    await expect(stage.getByText('[Cue from the front]')).toBeVisible();
+    await expect.poll(async () => (await sample())[1]?.ms).toBe(0);
+    await seek.press('ArrowRight');
+    await expect(seek).toHaveValue('100');
+    await expect.poll(async () => (await sample())[0]?.ms).toBe(4100);
+    await check('seek');
+    expect((await sample()).every((v) => v.paused)).toBe(true);
+    await press(a, 'Play');
+    await press(a, 'Alex');
+    await expect.poll(async () => (await sample())[1]?.ms).toBeGreaterThan(550);
+    await press(a, 'Both');
+    await check('switch');
+    await button(a, 'Pause').focus();
+    await expect(stage.getByText('End of shared clip')).toBeVisible({ timeout: 9000 });
+    await check('end');
+    await expect(button(a, 'Replay')).toBeFocused();
+    await expect.poll(async () => (await sample()).map((v) => v.ms)).toEqual([9999, 5999]);
+    await press(a, 'Replay');
+    await expect.poll(async () => (await sample())[1]?.paused).toBe(false);
+    await press(a, 'Pause');
+    await a.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect(stage.locator('video[aria-label="Shared view from Jo"][src]')).toHaveCount(0);
+    await a.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect.poll(() => actions).toContain('reentry');
+    await expect(button(a, 'Play')).toBeEnabled();
+    await press(a, 'Play');
+    await expect.poll(async () => (await sample())[1]?.paused).toBe(false);
+    const offline = Date.now();
+    await ca.setOffline(true);
+    await expect(stage.locator('video[aria-label="Shared view from Jo"][src]')).toHaveCount(0, { timeout: 2000 });
+    console.log(info.project.name, 'offline stop ms', Date.now() - offline);
+    await expect(button(a, 'Replay')).toHaveCount(0);
+    if (await open.isVisible()) {
+      await open.press('Enter');
+      await expect(a.getByText("This view isn't available.", { exact: true })).toBeVisible();
+      await expect(stage).toHaveCount(0);
+    }
+    await ca.setOffline(false);
+    await press(a, 'Refresh status');
+    await open.press('Enter');
+    await expect(button(a, 'Play')).toBeEnabled();
+    const lost = a.waitForRequest((r) => r.url().endsWith('/playback') && r.postDataJSON().action === 'renew');
+    await a.route(
+      '**/playback',
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 2600));
+        await route.abort().catch(() => {});
+      },
+      { times: 1 },
+    );
+    await lost;
+    const wait = Date.now();
+    await expect(stage.locator('video[aria-label="Shared view from Jo"][src]')).toHaveCount(0, { timeout: 2000 });
+    console.log(info.project.name, 'missing renewal stop ms', Date.now() - wait);
+    await open.press('Enter');
+    await expect(button(a, 'Play')).toBeEnabled();
+    await press(a, 'Play');
+    await expect.poll(async () => (await sample())[1]?.ms).toBeGreaterThan(350);
+    await expect
+      .poll(() => videos.nth(1).evaluate((v: HTMLVideoElement) => v.buffered.length && v.buffered.end(0)))
+      .toBeGreaterThan(5.95);
+    await press(a, 'Pause');
+    await expect(button(a, 'Play')).toBeVisible();
+    const buffered = gets,
+      prior = actions.length;
+    await seek.press('Home');
+    await expect(seek).toHaveValue('0');
+    await expect.poll(async () => (await sample())[1]?.ms).toBe(0);
+    await press(a, 'Replay');
+    await expect.poll(async () => (await sample())[1]?.paused).toBe(false);
+    await press(a, 'Pause');
+    expect(gets).toBe(buffered);
+    expect(actions.slice(prior)).toEqual(expect.arrayContaining(['seek', 'replay']));
+    // Withhold status polling so only the action check can terminate the cut.
+    await a.route('**/api/wishes', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await route.abort().catch(() => {});
+    });
+    const revoke = Date.now();
+    const revoked = b.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/grants/'));
+    await press(b, 'Revoke access');
+    expect((await revoked).status()).toBe(204);
+    if (await button(a, 'Replay').isVisible()) await press(a, 'Replay');
+    await expect(b.getByText('Access revoked. Cut removed.')).toBeVisible();
+    await expect(stage.locator('video[aria-label="Shared view from Jo"][src]')).toHaveCount(0, { timeout: 2000 });
+    console.log(info.project.name, 'revocation stop ms', Date.now() - revoke, actions.join(','));
+    expect(Date.now() - revoke).toBeLessThan(2000);
+    await expect(button(a, 'Replay')).toHaveCount(0);
+    await expect(a.locator('.cs-film-stage video').first()).toBeVisible();
+    expect(actions).toEqual(expect.arrayContaining(['start', 'resume', 'seek', 'replay', 'renew', 'reentry']));
+  } finally {
+    await ca.close();
+    await cb.close();
+    await cluster.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test('T109 reopen an approved pair outside the cut, switch during playback and return to Alex', async ({
+  page,
+}, info) => {
+  let dispose: (() => Promise<void>) | undefined;
+  try {
+    const f = await fixture({
+      after: (fn) => {
+        dispose = fn;
+      },
+    });
+    await f.approve(await f.prepare());
+    const user = f.cluster.users.a;
+    const activate = async (name: string) => {
+      const control = button(page, name);
+      if (info.project.use.hasTouch) await control.tap();
+      else await control.press('Enter');
+    };
+    await page.goto(f.cluster.aUrl);
+    await page.getByLabel('Username').fill(user.username);
+    await page.getByLabel('Password').fill(user.password);
+    await activate('Sign in');
+    await page.locator('#cs-req-instant').fill('10');
+    await expect
+      .poll(() => page.locator('.cs-film-stage video').evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBe(10);
+    await activate('Show both sides');
+    const stage = page.getByRole('dialog', { name: 'Both sides' });
+    const seek = stage.getByRole('slider', { name: 'Shared time' });
+    await expect(seek).toHaveValue('0');
+    await activate('Mute');
+    await activate('Play');
+    await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(150);
+    await activate('Jo');
+    await expect(button(page, 'Jo')).toHaveAttribute('aria-pressed', 'true');
+    const before = Number(await seek.inputValue());
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(before + 200);
+    await activate('Both');
+    await activate('Pause');
+    await expect(stage.getByText('Paused', { exact: true })).toBeVisible();
+    await seek.press('End');
+    await expect
+      .poll(() =>
+        stage
+          .locator('video')
+          .evaluateAll((nodes) => nodes.map((n) => Math.round((n as HTMLVideoElement).currentTime * 1000))),
+      )
+      .toEqual([9999, 5999]);
+    await activate('Replay');
+    await expect.poll(async () => Number(await seek.inputValue())).toBeLessThan(1500);
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    await activate('Back to my video');
+    await expect(stage).toHaveCount(0);
+    await expect(button(page, 'Show both sides')).toBeFocused();
+    await expect
+      .poll(() =>
+        page
+          .locator('.cs-film-stage video')
+          .evaluate((v: HTMLVideoElement) => v.paused && v.muted && v.currentTime >= 4 && v.currentTime < 10),
+      )
+      .toBe(true);
+    await activate('Show both sides');
+    await expect(button(page, 'Play')).toBeVisible();
+    await f.a('session', 'DELETE');
+    // The fixture has its own session. Ending it must leave this browser's approval intact.
+    await activate('Play');
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect(stage.locator('video[src]')).toHaveCount(1);
+    await expect(button(page, 'How we found this')).toHaveCount(0);
+    const { release } = await (await page.request.get(f.cluster.aUrl + '/api/' + f.wish)).json();
+    expect((await f.b('grants/' + release.grantAlias, 'DELETE', undefined, 1)).status).toBe(204);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(stage).toHaveCount(0, { timeout: 2000 });
+    await expect(page.getByLabel('Shared view from Jo')).toHaveCount(0);
+    await expect(button(page, 'Show both sides')).toHaveCount(0);
+  } finally {
+    await dispose?.();
+  }
+});

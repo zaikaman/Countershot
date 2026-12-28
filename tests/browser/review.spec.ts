@@ -103,7 +103,7 @@ test('T088 two owners trim, confirm, recover a lost reply, watch, revoke, declin
       await expect(button('Revoke access')).toBeVisible();
       await b.unroute('**/api/grants', slowGrants);
       await a.reload();
-      const play = a.getByRole('button', { name: 'Play shared view' });
+      const play = a.getByRole('button', { name: 'Show both sides' });
       // Withhold the first authorization past the lease. No source should be attached.
       const stalled = a.waitForRequest((req) => req.url().endsWith('/playback'));
       await a.route(
@@ -117,23 +117,28 @@ test('T088 two owners trim, confirm, recover a lost reply, watch, revoke, declin
       await play.click();
       await stalled;
       await expect(a.getByText("This view isn't available.", { exact: true })).toBeVisible({ timeout: 3300 });
-      await expect(a.getByLabel('Shared view from Jo')).not.toHaveAttribute('src');
+      await expect(a.getByLabel('Shared view from Jo')).toHaveCount(0);
       await expect(play).toBeEnabled();
       const permission = a.waitForResponse((res) => res.url().endsWith('/playback'));
       const transfer = a
         .waitForResponse((res) => res.url().endsWith('/media') && res.url().includes('/wishes/'), { timeout: 8000 })
         .catch(() => null);
-      await a.getByRole('button', { name: 'Play shared view' }).click();
+      await a.getByRole('button', { name: 'Show both sides' }).click();
       expect((await permission).status()).toBe(200);
       expect((await transfer)?.status()).toBe(206);
       const video = a.getByLabel('Shared view from Jo');
-      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(1.2);
+      await a.getByRole('button', {name:'Play', exact:true}).click();
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(3.2);
       const live = await a.waitForResponse((res) => res.url().endsWith('/playback'), { timeout: 2500 });
       expect(live.status()).toBe(200);
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+      const revokeStart = Date.now();
       await button('Revoke access').click();
+      await expect(video).toHaveCount(0, { timeout: 2000 });
+      console.log(info.project.name, 'active revoke ms', Date.now() - revokeStart);
+      expect(Date.now() - revokeStart).toBeLessThan(2000);
       await expect(b.getByText('Access revoked. Cut removed.')).toBeVisible();
-      await expect(video).toHaveCount(0);
-      await expect(a.getByRole('button', { name: 'Play shared view' })).toHaveCount(0);
+      await expect(a.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
       await expect(a.locator('.cs-wish-list')).toContainText("This view isn't available");
       await request('Second request');
       await button('Decline request').click();

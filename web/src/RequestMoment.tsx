@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, type RefObject, useState, type FormEvent } from 'react';
 import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
 import type { WishSummary } from './WishStatus';
 
 interface RequestMomentProps {
+  videoRef: RefObject<HTMLVideoElement | null>;
   client: CountershotClient;
   pairAlias: string;
   pairActive: boolean;
@@ -21,6 +22,7 @@ function fmtClock(ms: number): string {
 
 export function RequestMoment({
   client,
+  videoRef,
   pairAlias,
   pairActive,
   recording,
@@ -28,7 +30,7 @@ export function RequestMoment({
   onWishCreated,
   onAnnounce,
 }: RequestMomentProps) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+
   const initialMid = Math.floor(recording.durationMs / 2);
   const [currentMs, setCurrentMs] = useState(initialMid);
   const [start, setStart] = useState(String(Math.max(0, initialMid - 4000) / 1000));
@@ -111,6 +113,7 @@ export function RequestMoment({
       <div className="cs-matte">
         <video
           ref={videoRef}
+          data-version={recording.versionId}
           className="cs-video"
           src={`/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`}
           controls

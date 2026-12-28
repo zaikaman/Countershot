@@ -1,6 +1,6 @@
 import { approvedView, sessionReference } from '../store/grants.js';
 import { liveSession } from '../consent/authorize.js';
-import { restorePlacementOnA } from '../../shared/timing.js';
+import { restoreApproval } from '../../shared/placement.js';
 import { updateWishProgressOnA } from '../store/wishes.js';
 import { recordingIsIntact } from '../store/pairs.js';
 import { mountReleases } from './grants.js';
@@ -228,7 +228,8 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             p.expiry !== env.expiry ||
             typeof p.confirmedAt !== 'string' ||
             !Number.isFinite(Date.parse(p.confirmedAt)) ||
-            p.adjustmentMs !== 0 ||
+            typeof p.adjustmentMs !== 'number' || !Number.isSafeInteger(p.adjustmentMs) ||
+            p.adjustmentMs < 0 ||
             typeof p.startRelMs !== 'number' ||
             typeof p.shiftMs !== 'number' ||
             !validRevision(p.durationMs)
@@ -236,13 +237,13 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             throw new ApiError('bad_request', 'Invalid placement.', 'Check the release.');
           let restored;
           try {
-            restored = restorePlacementOnA({
+            restored = restoreApproval({
               requestStartA: w.startMs,
               requestEndA: w.endMs,
               selectedA: w.selectedMs,
               durationA: v.durationMs,
-              placement: { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs },
-            });
+            }, { startRelMs: p.startRelMs, durationMs: p.durationMs, shiftMs: p.shiftMs });
+            if (restored.startA + p.adjustmentMs > w.selectedMs) throw new RangeError('Selected instant lost.');
           } catch {
             throw new ApiError('unprocessable_entity', 'Invalid interval.', 'Check the release.');
           }
@@ -254,8 +255,10 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             confirmedAt: p.confirmedAt,
             adjustmentMs: p.adjustmentMs,
             expiry: p.expiry,
-            startA: restored.startA,
-            sourceLagMs: restored.sourceLagMs,
+            ...restored,
+            sourceVersionId: w.sourceVersionId,
+            scopeRevision: w.scopeRevision,
+            pairRevision: w.pairRevision,
             durationMs: p.durationMs,
           };
           db.prepare('INSERT INTO releases VALUES(?,?,?,?)').run(
@@ -445,7 +448,7 @@ export function mountStatusRoutes(app: Express, auth: RequestHandler, options: S
       } catch {
         throw new ApiError('bad_request', 'Invalid playback request.', 'Start playback again.');
       }
-      const view = approvedView(options.db, alias);
+      const view = approvedView(options.db, alias, nowMs);
       permitted =
         !!view &&
         wish.state === 'ready' &&

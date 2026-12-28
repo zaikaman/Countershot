@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ApprovedView, PlayPermission } from '@shared/contracts';
+import { BothSides } from './BothSides';
+import type { Session } from './usePlayback';
+import type { CaptionCue } from './Captions';
+import type { RecordingItem } from './Library';
+import type { ApprovedView } from '@shared/contracts';
 import type { CountershotClient } from './client';
 import type { WishSummary } from './WishStatus';
 
@@ -13,7 +17,13 @@ interface Share {
   expiry: string;
 }
 
-export function SharedViews({ client, announce }: { client: CountershotClient; announce: (message: string) => void }) {
+export function SharedViews({
+  client,
+  announce,
+}: {
+  client: CountershotClient;
+  announce: (message: string) => void;
+}) {
   const [items, setItems] = useState<Share[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,7 +85,11 @@ export function SharedViews({ client, announce }: { client: CountershotClient; a
                   {item.label} · {item.recipientLabel}
                 </strong>
                 <p className="cs-muted">Playback until {new Date(item.expiry).toLocaleString()}</p>
-                <button className="cs-button cs-button--secondary" disabled={busy} onClick={() => void revoke(item)}>
+                <button
+                  className="cs-button cs-button--secondary"
+                  disabled={busy}
+                  onClick={() => void revoke(item)}
+                >
                   Revoke access
                 </button>
               </>
@@ -100,128 +114,75 @@ export function SharedPlayer({
   client,
   wish,
   view,
+  original,
+  recording,
+  cues,
+  fallback,
 }: {
   client: CountershotClient;
   wish: WishSummary;
   view: ApprovedView;
+  original: React.RefObject<HTMLVideoElement | null>;
+  recording: RecordingItem | undefined;
+  cues: CaptionCue[];
+  fallback: React.RefObject<HTMLButtonElement | null>;
 }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const stop = useRef<(() => void) | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [error, setError] = useState('');
+  const [session, setSession] = useState<Session | null>(null);
+  const [message, setMessage] = useState('');
+  const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const suspend = () => stop.current?.();
-    document.addEventListener('visibilitychange', suspend);
-    window.addEventListener('pagehide', suspend);
-    window.addEventListener('offline', suspend);
+    if (!session) return;
+    const trigger = opener.current,
+      refresh = fallback.current;
     return () => {
-      document.removeEventListener('visibilitychange', suspend);
-      window.removeEventListener('pagehide', suspend);
-      window.removeEventListener('offline', suspend);
-      suspend();
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body) (trigger?.isConnected ? trigger : refresh)?.focus();
+      });
     };
-  }, []);
-  function start() {
-    if (stop.current) return;
-    const v = video.current!,
-      controller = new AbortController();
-    let renewal = 0,
-      expiry = 0,
-      sequence = 0,
-      expiresAt = 0;
-    const playId = crypto.randomUUID(),
-      base = '/api/wishes/' + wish.wishId;
-    const clear = () => {
-      controller.abort();
-      window.clearTimeout(renewal);
-      window.clearTimeout(expiry);
-      stop.current = null;
-      v.pause();
-      v.removeAttribute('src');
-      v.load();
-      setPlaying(false);
-    };
-    const expire = () => {
-      if (controller.signal.aborted) return;
-      clear();
-      setError("This view isn't available.");
-    };
-    stop.current = clear;
-    // The initial request can stall before any permission has been returned.
-    expiry = window.setTimeout(expire, 2000);
-    setPlaying(true);
-    setError('');
-    async function check() {
-      const started = performance.now(),
-        first = sequence === 0;
-      const body = {
-        action: first ? 'start' : 'renew',
-        grantAlias: view.grantAlias,
-        grantRevision: view.grantRevision,
-        playId,
-        sequence: ++sequence,
-      };
-      try {
-        const { data } = await client.request<PlayPermission>(base + '/playback', {
-          method: 'POST',
-          signal: controller.signal,
-          ifMatch: wish.scopeRevision + ':' + wish.progressRevision,
-          body,
-        });
-        if (controller.signal.aborted) return;
-        const remaining = Math.min(2000, data.validForMs) - (performance.now() - started);
-        if (
-          (!first && performance.now() >= expiresAt) ||
-          !(remaining > 0) ||
-          data.playId !== playId ||
-          data.sequence !== sequence ||
-          data.grantRevision !== view.grantRevision
-        )
-          throw Error();
-        expiresAt = performance.now() + remaining;
-        window.clearTimeout(expiry);
-        expiry = window.setTimeout(expire, remaining);
-        renewal = window.setTimeout(() => void check(), Math.min(1000, Math.max(250, remaining - 500)));
-        if (first) {
-          v.src = base + '/media';
-          await v.play();
-        }
-      } catch {
-        expire();
-      }
-    }
-    void check();
+  }, [session, fallback]);
+  function open() {
+    if (!recording) return;
+    const video = original.current;
+    const same = video?.dataset.version === wish.sourceVersionId ? video : null;
+    const play = !!same && !same.paused;
+    video?.pause();
+    setMessage('');
+    setSession({
+      client,
+      view,
+      play,
+      original: same,
+      current: same ? Math.round(same.currentTime * 1000) : -1,
+      source:
+        '/api/recordings/' +
+        encodeURIComponent(recording.recordingId) +
+        '/media?version=' +
+        encodeURIComponent(recording.versionId),
+      base: '/api/wishes/' + encodeURIComponent(wish.wishId),
+      tag: wish.scopeRevision + ':' + wish.progressRevision,
+      returnToOriginal: (elapsed, muted, volume) => {
+        if (!same?.isConnected) return;
+        same.currentTime = Math.min(view.endA - 1, view.startA + elapsed) / 1000;
+        same.muted = muted;
+        same.volume = volume;
+      },
+      close: (reason = '') => {
+        setSession(null);
+        setMessage(reason);
+      },
+    });
   }
   return (
-    <div className="cs-film-stage">
-      <p className="cs-muted">
-        {view.label} · {view.durationMs / 1000} s · Until {new Date(view.expiry).toLocaleString()}
-      </p>
-      <video
-        controlsList="nodownload noremoteplayback"
-        hidden={!playing}
-        className={playing ? 'cs-video' : undefined}
-        ref={video}
-        aria-label="Shared view from Jo"
-        muted
-        playsInline
-        disablePictureInPicture
-        onEnded={() => stop.current?.()}
-        onError={() => {
-          if (stop.current) {
-            stop.current();
-            setError('Could not play the shared view.');
-          }
-        }}
-      />
-      <button className="cs-button cs-button--primary" onClick={() => (playing ? stop.current?.() : start())}>
-        {playing ? 'Stop shared view' : 'Play shared view'}
+    <div className="cs-reveal">
+      <button ref={opener} className="cs-button cs-button--primary" disabled={!recording} onClick={open}>
+        Show both sides
       </button>
-      {error ? (
-        <p role="alert" className="cs-alert">
-          {error}
+      {message ? (
+        <p className="cs-alert" role="alert">
+          {message}
         </p>
       ) : null}
+      {session && <BothSides session={session} cues={cues} selectedMs={wish.selectedMs} />}
     </div>
   );
 }

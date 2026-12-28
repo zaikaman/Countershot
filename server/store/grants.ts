@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ApprovedView, PlaybackAction, ReviewTerms } from '../../shared/contracts.js';
+import { adjustWindow } from '../../shared/placement.js';
+import { validateSelection, validateIntegerMs } from '../../shared/timing.js';
+import { getPairByAlias, getRecordingVersion } from './pairs.js';
+import { getWishOnA } from './wishes.js';
 import { changed, type CutRevision } from './reviews.js';
 
 export interface Grant {
@@ -45,9 +49,92 @@ export function recordGrant(
   );
 }
 
-export function approvedView(db: DatabaseSync, wish: string): ApprovedView | null {
-  const row = db.prepare('SELECT placement FROM releases WHERE wish_id=?').get(wish);
-  return row ? (JSON.parse(String(row.placement)) as ApprovedView) : null;
+// Only A restores the relative wire placement, when accepting the ready event.
+// Recheck the stored approval before disclosure, each action and every relay read.
+export function approvedView(db: DatabaseSync, wish: string, now: number): ApprovedView | null {
+  const row = db.prepare('SELECT alias, placement, expiry FROM releases WHERE wish_id=?').get(wish);
+  const w = getWishOnA(db, wish);
+  if (!row || w?.state !== 'ready') return null;
+  const pair = getPairByAlias(db, w.pairAlias);
+  const v = getRecordingVersion(db, w.sourceVersionId);
+  if (
+    !v?.isCurrent ||
+    v.ownerRole !== 'a' ||
+    pair?.status !== 'active' ||
+    !pair.featureProcessingConsent ||
+    pair.purpose !== 'moment_match' ||
+    pair.scopeRevision !== w.pairRevision ||
+    pair.aAcceptedRev !== w.pairRevision ||
+    pair.bAcceptedRev !== w.pairRevision ||
+    pair.aCollectionAlias !== v.collectionAlias
+  )
+    return null;
+  try {
+    const p = JSON.parse(String(row.placement));
+    const { grantAlias, grantRevision, label, sourceLabel, confirmedAt, expiry, adjustmentMs, sourceLagMs } = p;
+    // Phase 4 approvals stored the original start and duration only.
+    const legacy = !(
+      'endA' in p ||
+      'excerptOriginA' in p ||
+      'sourceVersionId' in p ||
+      'scopeRevision' in p ||
+      'pairRevision' in p
+    );
+    const origin = legacy ? p.startA : p.excerptOriginA;
+    const end = legacy ? origin + p.durationMs : p.endA;
+    if (
+      (!legacy &&
+        (p.sourceVersionId !== v.versionId ||
+          p.scopeRevision !== w.scopeRevision ||
+          p.pairRevision !== w.pairRevision)) ||
+      grantAlias !== row.alias ||
+      expiry !== row.expiry ||
+      !Number.isSafeInteger(grantRevision) ||
+      grantRevision < 1 ||
+      sourceLabel !== v.perspectiveLabel ||
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > 80 ||
+      typeof confirmedAt !== 'string' ||
+      !(
+        Date.parse(confirmedAt) < Date.parse(expiry) &&
+        Date.parse(expiry) > now &&
+        Date.parse(expiry) <= Math.min(Date.parse(pair.expiresAt), Date.parse(w.deadlineAt))
+      ) ||
+      p.startA !== origin ||
+      origin < w.startMs ||
+      end > w.endMs ||
+      end - origin !== p.durationMs
+    )
+      return null;
+    validateSelection(w.startMs, w.selectedMs, w.endMs, v.durationMs);
+    validateIntegerMs(sourceLagMs, 'lag', { allowNegative: true });
+    validateIntegerMs(origin + sourceLagMs);
+    validateIntegerMs(end + sourceLagMs);
+    const bounds = { startA: origin, endA: end, excerptOriginA: origin };
+    const { startA, endA, excerptOriginA } = adjustWindow(
+      bounds,
+      w.selectedMs,
+      origin + validateIntegerMs(adjustmentMs),
+      end,
+    );
+    return {
+      grantAlias,
+      grantRevision,
+      label,
+      sourceLabel,
+      confirmedAt,
+      expiry,
+      adjustmentMs,
+      sourceLagMs,
+      startA,
+      endA,
+      excerptOriginA,
+      durationMs: endA - startA,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function currentPlay(db: DatabaseSync, alias: string, session: string, now: number) {

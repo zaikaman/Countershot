@@ -203,3 +203,15 @@ export function Captions({ client, recordingId, versionId, durationMs, onCuesCha
     </details>
   );
 }
+
+export function SharedCaptions({cues, view, elapsed, enabled}: {
+  cues: CaptionCue[];
+  view: {startA: number; endA: number};
+  elapsed: number;
+  enabled: boolean;
+}) {
+  const active = enabled && cues.find(cue =>
+    elapsed >= Math.max(cue.startMs, view.startA) - view.startA &&
+    elapsed < Math.min(cue.endMs, view.endA) - view.startA);
+  return <p className="cs-shared-caption">{active ? active.text : null}</p>;
+}

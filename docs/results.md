@@ -12,7 +12,7 @@ All outcomes start as **unmeasured**. Record only verified commands, environment
 | SC-004 | ≥ 95/100 sequential warm searches under 3000 ms (10 prepared clips, live Pinecone + rival check) | **Unmeasured** | Pending `T177` |
 | SC-005 | Zero unauthorized media / outside frames; immediate denial; verified cleanup ≤ 15 min | **Staged checks passed, simulated outage missed deadline as expected** | [T105](#t105-review-and-release), live checks pending `T135`, `T170`, `T178` |
 | SC-006 | One scheduled late review after wake; 0 duplicates; 0 closed-wish work | **Unmeasured** | Pending `T146`, `T151`–`T152` |
-| SC-007 | Phone and laptop selection, trim, approval, sync playback, seek, switch, replay, keyboard | **Unmeasured** | Pending `T118`–`T119`, `T181` |
+| SC-007 | Phone and laptop selection, trim, approval, sync playback, seek, switch, replay, keyboard | **Staged pass on laptop and emulated phone** | [T119](#t119-synchronized-playback) and [device checks](device-checks.md). Physical phone pending `T118`, `T181` |
 | SC-008 | ≥ 2 first-time viewers understand muted first 30 s (who filmed, why, consent, not generated) | **Unmeasured** | Pending `T190` |
 | SC-009 | Two isolated opposite visitor runs; all 3 outcomes reproduced from guide | **Unmeasured** | Pending `T168`, `T186`–`T187` |
 | SC-010 | ≥ 18/20 first-pass fused window hits @20 before expansion; sparse/dense/fused + outage separation | **Unmeasured** | Pending `T176`, `T206`, `T215` |
@@ -63,6 +63,39 @@ Tested `main` at `aee8f02` plus working tree changes on Windows 11 with Node `v2
 
 ## 2. Synthetic cases
 
+### T119 synchronized playback
+
+**Staged pass, 2026-12-28 UTC.** Tested `main` at `4c19b08` with the Phase 5 working tree on Windows 11 Pro build 26300, Node 24.11.1, npm 11.6.2 and FFmpeg 8.0. The [device log](device-checks.md) records exact versions, viewport sizes, media orientation and steps. SC-007 actions passed on laptop and emulated touch profiles. Physical handset behavior remains unmeasured.
+
+| Command or check | Expected | Observed |
+| --- | --- | --- |
+| `npm run build`, `npm run typecheck`, `npm run lint` | Both web builds, server and test runner compile cleanly | All exited 0. Repeated typecheck, lint and `npm run build:web` after tightening evidence panel spacing |
+| `npm test`, `npm run test:contract`, `npm run test:integration`, `npm run test:infra` | Existing and new local checks pass | 28/28 unit, 18/18 contract, 28/28 integration and 8/8 offline Pester |
+| `npm run test:foundation`, `npm run test:us1`, `npm run test:us2`, `npm run test:us3` | Earlier phases and synchronized playback pass together | 30/30, 14/14, 20/20 and 10/10. These suites overlap the checks above |
+| `npm run test:browser -- --output=test-results/<channel> --reporter=list` with `COUNTERSHOT_BROWSER_CHANNEL` set to `chrome` and `msedge` | Both profiles complete sign-in, consent, request, review, approval, refusal, playback and revocation | Chrome 12/12 and Edge 12/12, 2.3 min each. After the spacing fix, `npm run test:browser -- owners.spec.ts --reporter=list` passed 4/4 per browser, including full visibility of the focused Close button at 320 px |
+
+**Generated approved fixture.** The selected 7 s was retained after trimming to [4, 10) s. Every run opened paused at 7,000 / 3,000 ms, sought to 4,100 / 100 ms while paused and held the final in-range frame at 9,999 / 5,999 ms. Opening at the exclusive end started at shared 0. The last frame remained inside the blue test interval. Replay started over. Alex · Front and Jo · Side stayed labelled with full images and a single soundtrack. No echo was audible during native Chrome playback. The front cue at [3.5, 7.5) s clipped to [0, 3.5) shared seconds. It appeared at 0 and 3, including muted Jo-only playback, and disappeared after 3.5. Captions could be switched off and on.
+
+The full runs sampled Alex’s source clock and Jo’s zero-based cut in milliseconds. Signed difference equals Alex minus 4,000 minus Jo. All sampled absolute differences were within 80 ms. These are point samples.
+
+| Browser and profile | Playing A / B | Difference | Paused seek difference | After seek and angle switch A / B | Difference |
+| --- | --- | ---: | ---: | --- | ---: |
+| Chrome laptop | 7847 / 3839 | +8 | 0 | 4940 / 961 | −21 |
+| Chrome emulated phone | 7848 / 3840 | +8 | 0 | 4951 / 965 | −14 |
+| Edge laptop | 7845 / 3842 | +3 | 0 | 4957 / 970 | −13 |
+| Edge emulated phone | 7811 / 3805 | +6 | 0 | 4960 / 991 | −31 |
+
+**Staged denial and simulated connection faults.** Measured elapsed milliseconds to removal of Jo’s source, including UI polling. Revocation measurements start just before Jo activates Revoke. The offline timer starts at the browser network change. The missing-renewal timer starts when the unanswered renewal goes out, about one second into the previous authorization. All observed removals were below 2,000 ms.
+
+| Browser and profile | Active revoke | Buffered pause, revoke and replay attempt | Offline | Missing renewal |
+| --- | ---: | ---: | ---: | ---: |
+| Chrome laptop | 1103 | 90 | 10 | 982 |
+| Chrome emulated phone | 1032 | 41 | 8 | 1067 |
+| Edge laptop | 1000 | 100 | 9 | 989 |
+| Edge emulated phone | 1101 | 48 | 13 | 1078 |
+
+With over 5.95 s of the 6 s cut buffered, seek and replay issued permission checks without another media GET. The test delayed status polling and revoked in Jo’s profile. Alex lost the shared source and replay control and retained the original recording. Simulated page suspension cleared the source and restoration required a new check. A revoked view stayed unavailable on return. Fake-clock checks enforced expiry 2,000 ms from request start, ignored stale replies and exercised drift recovery only after three consecutive samples over 80 ms, limited to two corrections in five seconds.
+
 ### T105 review and release
 
 **Staged locally on 2026-12-28 UTC** on `main` at `da03138` plus Phase 4 working changes. Windows 11, PowerShell 7, Node `24.11.1`, npm `11.6.2`, FFmpeg and ffprobe `8.0`. The tests ran local A, B and C listeners with separate owner sessions and generated recordings. Temporary storage was on the system volume. No production data or live connectors were involved.
@@ -77,11 +110,28 @@ Tested `main` at `aee8f02` plus working tree changes on Windows 11 with Node `v2
 
 **Staged media inspection.** The source had variable frame timing, rotation, a delayed audio track, a long keyframe interval, extra sound, captions, tags and a chapter. The eight-second proposal covered [3, 11) seconds. Jo chose [4, 10). The test fed the HTTP body directly to separate ffprobe and FFmpeg processes. The file contained one 120×160 H.264 track and one 48 kHz AAC track, duration 6.000 seconds. All 150 frames were blue. Zero white outside frames appeared. Both 100 ms edge windows stayed below 500 in absolute signed 16-bit amplitude, with no outside tone or spoken marker detected. The decoded stream had 288,768 mono samples including 768 AAC padding samples. No source title, location, filename, rotation tag, extra track, subtitle or chapter appeared. An off-frame selection of [4001, 9999) ms produced a fresh unacknowledged [4040, 9960) ms preview. An empty or uncertain interval yielded no playable preview.
 
-**Staged UI.** T088 signed in both owners, paired, opted in, uploaded, searched and opened Jo's private proposal. Changing the label cleared both confirmations. Sharing required a complete preview with sound, acknowledgment and visual confirmation. After the test discarded a successful approval reply, the share appeared and survived reload. Alex received a 206 response and renewed playback. Revocation removed the player and play action. Decline closed another request. A private dismissal offered a different eligible angle without sending the reason to Alex. A separate interactive browser walkthrough also exercised trimming, playback, reload and revocation. Physical phones, synchronized playback and buffered replay remain for later checks including T109, T119 and T181.
+**Staged UI.** T088 signed in both owners, paired, opted in, uploaded, searched and opened Jo's private proposal. Changing the label cleared both confirmations. Sharing required a complete preview with sound, acknowledgment and visual confirmation. After the test discarded a successful approval reply, the share appeared and survived reload. Alex received a 206 response and renewed playback. Revocation removed the player and play action. Decline closed another request. A private dismissal offered a different eligible angle without sending the reason to Alex. A separate interactive browser walkthrough also exercised trimming, playback, reload and revocation. The subsequent [T119 run](#t119-synchronized-playback) covers synchronized playback and buffered replay. The physical phone check remains open.
 
 - **Phase 2 foundation (`T015`–`T017`, `T026`–`T030`, `T037`, `T044`, `T045`)**: **26/26 Node foundation tests**, **8/8 Pester offline infra tests**, and **2/2 Playwright Chrome session tests** passed on `2026-12-27 UTC` (Windows 11, Node `v24.11.1`, FFmpeg `8.0`). Covered synthetic negative/zero/positive lags, worked media-contract oracle, FFmpeg-muxed Display Matrix `rotation=90` MP4, corrupt/deceptive/missing-audio/exact-30 MiB/quiet/chunked-PCM checks, cancellation/timeout/stderr/memory process limits, baseline correlation & date baseline, truth stripping, role config validation & secret redaction, 4-store SQLite migrations & atomic outbox/receipt/gap/closure semantics, job 1m→5m backoff & cleanup persistence, session rotation/CSRF/origin/rate-limit/peer-listener isolation, and bootstrap/rotation. Note: synthetic fixtures do **not** satisfy `SC-001` or replace a real phone export check.
 
 ## 3. Independent recordings
+
+### T119 independent camera playback
+
+**Staged pass, 2026-12-28 UTC.** Same working tree and workstation as [T119](#t119-synchronized-playback), Chrome at 1366 × 768. Reused the T025 [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) ES2003a pair (CC BY 4.0, two fixed cameras and separate microphones, 30 s, 352 × 288, 25 fps). This is a regression case, outside held-out scoring.
+
+In separate signed-in profiles, opt in and upload the two recordings. Request 11–19 s around 15 s. This returned `needs_input`. A new request at 6–14 s around 10 s reached private review. Trim Jo to 10.2–16.2 s, play the preview, confirm both checks and share. The measured offset was +3,195 ms against a known +3,200 ms. The approved interval on Alex was [7,005, 13,005) ms.
+
+| Action | Alex ms | Jo cut ms | Alex − 7,005 − Jo ms |
+| --- | ---: | ---: | ---: |
+| Open both sides | 10000 | 2995 | 0 |
+| Play | 10590 | 3603 | −18 |
+| Pause and seek Home | 7005 | 0 | 0 |
+| Play with Jo visible | 7892 | 907 | −20 |
+| Return to Both and finish | 13004 | 5999 | 0 |
+| Replay | 7166 | 175 | −14 |
+
+Jo was muted in every sample. Revocation removed the paired player within the two-second test limit.
 
 **Local recheck on 2026-12-28 UTC** used the same fixed-camera AMI proof set described below. The timing baseline (`npm run proof -- --manifest <private-proof-manifest>`) returned `passed: true`, 3/3 within 100 ms and 3/3 negatives refused. Median and worst errors were both 0 ms at 10 ms resolution.
 
@@ -139,7 +189,7 @@ A separate local HTTP run used a fresh three-role test cluster per case. B then 
 
 ## 6. User observations
 
-_No phone/laptop usability or muted-viewer comprehension trials executed yet (`T118`, `T181`, `T187`, `T190`)._
+See [device checks](device-checks.md) for the staged keyboard, Narrator, muted, zoom and simulated touch passes. Physical phone verification and independent usability and muted-viewer comprehension trials remain unmeasured (`T118`, `T181`, `T187`, `T190`).
 
 ## 7. Unresolved failures and blockers
 

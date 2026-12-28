@@ -56,7 +56,7 @@ export interface ReceiptResponse {
 }
 
 export interface PlaybackAuthRequest {
-  action: 'start' | 'resume' | 'replay' | 'seek' | 'renew' | 'reenter';
+  action: 'start' | 'resume' | 'replay' | 'seek' | 'renew' | 'reentry';
   grantAlias: string;
   grantRevision: number;
   playId: string;
@@ -231,6 +231,8 @@ export interface ApprovedView {
   label: string;
   sourceLabel: string;
   startA: number;
+  endA: number;
+  excerptOriginA: number;
   sourceLagMs: number;
   durationMs: number;
   adjustmentMs: number;
