@@ -243,6 +243,13 @@ export async function runScan(
     return true;
   } catch (error) {
     const issue = recovery(error);
+    if (process.env.COUNTERSHOT_DEPLOYED === '1') {
+      // Only a category and source location. Provider messages can contain private URLs.
+      const location = error instanceof Error
+        ? error.stack?.match(/(?:scan|search|retrieve|windows|pinecone|box|peer-client)\.js:\d+:\d+/)?.[0]
+        : undefined;
+      console.error(JSON.stringify({ event: 'scan-incomplete', reason: issue.reason, location }));
+    }
     atomic(db, () => {
       if (!db.prepare("SELECT 1 FROM jobs WHERE id=? AND status='leased' AND lease_owner=?").get(id, worker)) return;
       if (issue.kind === 'pause') pauseJob(db, clock, id, issue.reason);

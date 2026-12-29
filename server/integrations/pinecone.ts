@@ -1,7 +1,7 @@
 import type { RoleConfig } from '../config.js';
 import { EXTRACTOR_VERSION } from '../media/features.js';
 import { PROJECTION, validProjection, type Projection } from '../media/projection.js';
-import { boundedJson, discover, safeGateway, type Discovery, type RequestFn } from './discovery.js';
+import { boundedJson, discover, gatewayRead, safeGateway, type Discovery, type RequestFn } from './discovery.js';
 
 export type IndexMode = Pinecone | 'fixture' | undefined;
 export interface WindowDocument {
@@ -79,13 +79,16 @@ export class Pinecone {
     ensure(schema || opaque(ns));
     const body = payload ? JSON.stringify(payload) : undefined;
     ensure(!body || Buffer.byteLength(body) <= 524288);
-    const r = await this.source.request(this.binding + (schema ? '' : '/namespaces/' + ns + '/documents/' + action), {
+    const url = this.binding + (schema ? '' : '/namespaces/' + ns + '/documents/' + action);
+    const init: RequestInit = {
       method: schema ? 'GET' : 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(10000),
       headers: { 'X-Pinecone-Api-Version': '2026-10', 'Content-Type': 'application/json' },
       ...(body ? { body } : {}),
-    });
+    };
+    const r = action === 'upsert' || action === 'delete'
+      ? await this.source.request(url, { ...init, signal: AbortSignal.timeout(30000) })
+      : await gatewayRead(this.source.request, url, init);
     if (!r.ok || r.redirected) {
       await r.body?.cancel();
       if (r.status === 429) {

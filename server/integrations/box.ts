@@ -6,7 +6,7 @@ import { atomic } from '../store/database.js';
 import { getPairByAlias } from '../store/pairs.js';
 import { type Observation, type Scan } from '../store/scans.js';
 import { retireImport } from '../store/cleanup.js';
-import { boundedJson, discover, safeGateway, type Discovery, type RequestFn } from './discovery.js';
+import { boundedJson, discover, gatewayRead, safeGateway, type Discovery, type RequestFn } from './discovery.js';
 
 export interface BoxSource {
   base: string;
@@ -47,10 +47,10 @@ function reserved(value:unknown){
  return /^countershot-[a-f0-9-]{36}\.mp4$/i.test(value);
 }
 async function read(source: BoxSource, path: string, download = false) {
-  const response = await source.request(source.base + '/2.0/' + path, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(download ? 60000 : 10000),
-  });
+  const url = source.base + '/2.0/' + path;
+  const response = download
+    ? await source.request(url, { redirect: 'error', signal: AbortSignal.timeout(60000) })
+    : await gatewayRead(source.request, url, { redirect: 'error' });
   if (response.status !== 200 || response.redirected) {
     await response.body?.cancel();
     if (response.status === 404 && path.startsWith('files/') && !download) return null;

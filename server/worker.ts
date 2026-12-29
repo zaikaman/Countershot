@@ -53,6 +53,17 @@ export async function runWorker(
       recoverTransfers(db);
       searchPeer.box = box;
       searchPeer.scanLimit = cfg.limits.scanMaxItemsPerRun;
+      // A suspended requester may take longer to wake than one live check.
+      // Retry only the worker's read, with a fresh two-second authorization.
+      const active = searchPeer.checkActiveOnA;
+      searchPeer.checkActiveOnA = async (wish, binding) => {
+        try {
+          return await active(wish, binding);
+        } catch (error) {
+          if (binding || !(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+          return active(wish);
+        }
+      };
       await recoverSaves({ role: 'b', db, clock, peer: searchPeer, consentPeer });
       if (command === 'scan')
         complete = await runScan({ db, clock, peer: searchPeer, consentPeer }, 'scheduled');

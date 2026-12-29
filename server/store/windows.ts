@@ -228,11 +228,13 @@ export async function prepareWindows(
           )
         : new Map();
       guard();
-      // Only successful read-back permits refreshing an uncertain ID for a fresh visibility fence.
-      for (const row of prior.filter((w) => w.writing && found.has(w.id)))
-        db.prepare(
-          "UPDATE search_windows SET writing=NULL,state='sent' WHERE id=? AND writing=? AND state!='retired'",
-        ).run(row.id, row.writing);
+      // Reconcile a lost write before reclaiming the same IDs. A read failure
+      // leaves every reservation intact, including any concurrent retirement.
+      const uncertain = prior.filter((w) => w.writing && !found.has(w.id));
+      if (uncertain.length) {
+        await index.checkInventory(gen.id, uncertain.map((w) => w.id), guard, true);
+        guard();
+      }
       const missing = docs.filter(
         (d, i) => batch[i]!.state !== 'visible' && (!found.has(d._id) || !!batch[i]!.writing),
       );
@@ -244,9 +246,9 @@ export async function prepareWindows(
           for (const d of missing) {
             const r = db
               .prepare(
-                "UPDATE search_windows SET writing=? WHERE id=? AND state IN ('pending','sent') AND writing IS NULL",
+                "UPDATE search_windows SET writing=? WHERE id=? AND state IN ('pending','sent') AND writing IS ?",
               )
-              .run(token, d._id);
+              .run(token, d._id, batch.find((w) => w.id === d._id)!.writing);
             if (!r.changes) throw new DiscoveryFailure();
           }
         });

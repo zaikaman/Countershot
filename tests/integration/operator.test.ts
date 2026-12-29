@@ -6,6 +6,20 @@ import { outputBox } from '../support/output.js';
 import { digest, fingerprint } from '../../scripts/release.js';
 import { checkBox, checkGrants, checkIndex, trace } from '../../scripts/inspect.js';
 import { follow } from '../support/follow.js';
+import { gatewayRead } from '../../server/integrations/discovery.js';
+
+test('T152 retry a cold read with a fresh deadline and preserve explicit denials', async () => {
+  for (const status of [0, 500, 403, 429]) {
+    const signals = new Set<unknown>();
+    const response = await gatewayRead(async (_, init) => {
+      signals.add(init.signal);
+      if (signals.size === 1 && !status) throw new DOMException('wake', 'TimeoutError');
+      return new Response(null, { status: signals.size === 1 ? status : 200 });
+    }, 'http://sprite.internal/', {});
+    assert.equal(signals.size, status === 403 || status === 429 ? 1 : 2);
+    assert.equal(response.status, signals.size === 1 ? status : 200);
+  }
+});
 
 test('T148 a reset requires an independent complete grant inventory', () => {
   const none = {service_grants: [], service_grants_truncated: false};

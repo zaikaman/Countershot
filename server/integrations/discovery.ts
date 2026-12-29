@@ -6,6 +6,21 @@ export type Discovery = () => Promise<{
   connector?: { gateway_base_url: string; usage_snippet: string };
 }>;
 export type RequestFn = (url: string, init: RequestInit) => Promise<Response>;
+// Retry a read only. Never replay a write or an explicit access/rate denial.
+export async function gatewayRead(request: RequestFn, url: string, init: RequestInit) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await request(url, { ...init, signal: AbortSignal.timeout(10000) });
+      if (attempt || ![500, 502, 504].includes(response.status)) return response;
+      await response.body?.cancel();
+    } catch (error) {
+      if (attempt || !(error instanceof Error) ||
+          (error.name !== 'TimeoutError' && !(error instanceof TypeError && error.message === 'fetch failed')))
+        throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
 export function discover(name: string): Discovery {
   return async () => {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}$/.test(name)) throw Error('Invalid connector');
