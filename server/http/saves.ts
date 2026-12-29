@@ -319,8 +319,14 @@ export function mountSaveStatus(app: Express, auth: RequestHandler, ctx: Context
   });
 }
 async function currentB(ctx: Context, s: Save) {
-  await checkDestination(boxOf(ctx), s);
-  return releaseForSave(ctx, s.terms);
+  // Both validations must finish within the same short playback lease.
+  // Recheck the release after the slower of the two independent reads.
+  const [, release] = await Promise.all([
+    checkDestination(boxOf(ctx), s),
+    releaseForSave(ctx, s.terms),
+  ]);
+  release.recheck();
+  return release;
 }
 export function mountSaveExchange(app: Express, auth: RequestHandler, ctx: Context) {
   const { db, clock } = ctx;
