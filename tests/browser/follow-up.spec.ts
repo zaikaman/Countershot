@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { follow } from '../support/follow.js';
 import { fakeIndex } from '../support/pinecone.js';
+import { trace } from '../../scripts/inspect.js';
 
 test('T125 save, sign out, recover in a new zone, check and cancel', async ({ browser }, info) => {
   const cleanup: (() => Promise<void>)[] = [];
@@ -209,6 +210,8 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await btn('Play film with sound').click();
     await btn('Save to my Box').click();
     await expect(b.getByRole('dialog')).toContainText('Saved to your Box');
+    const saved = c.stores.b.db.prepare("SELECT wish FROM saves WHERE state='verified'").get();
+    expect((await trace(c.stores.b.db, String(saved?.wish), output)).combined).toBe(true);
     await b.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     expect(output.writes).toBe(1);
     await a.getByRole('button', { name: 'Show both sides' }).click();

@@ -257,7 +257,7 @@ export function getWishOnA(db: DatabaseSync, wishId: string): WishRecord | null 
 }
 
 export function listWishesOnA(db: DatabaseSync): WishRecord[] {
-  const rows = db.prepare('SELECT * FROM wishes ORDER BY created_at DESC').all() as unknown as RawWishRow[];
+  const rows = db.prepare('SELECT * FROM wishes ORDER BY created_at DESC, rowid DESC').all() as unknown as RawWishRow[];
   return rows.map(mapWish);
 }
 

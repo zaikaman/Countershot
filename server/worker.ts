@@ -73,6 +73,10 @@ export async function runWorker(
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.env.COUNTERSHOT_DEPLOYED === '1') {
+    process.chdir(import.meta.dirname + '/../..');
+    process.env.PATH = '/home/sprite/countershot/bin:' + process.env.PATH;
+  }
   const timeout = setTimeout(() => {
     console.error('Worker deadline reached. Pending work will recover on wake.');
     process.exit(1);

@@ -53,9 +53,9 @@ function Invoke-PreflightCommand {
   if ($CommandArgs.Count -gt 1) {
     $rest = $CommandArgs[1..($CommandArgs.Count - 1)]
   }
-  $out = & $exe @rest 2>&1
+  $out = & $exe @rest 2>$null
   if ($LASTEXITCODE -ne 0) {
-    throw ("Command failed (exit {0}): {1}" -f $LASTEXITCODE, (ConvertTo-RedactedText ($out -join ' ')))
+    throw "Preflight command failed (exit $LASTEXITCODE). Provider output withheld."
   }
   return ($out -join "`n")
 }
@@ -159,21 +159,37 @@ if (-not $PineconeAuthorized) {
   throw 'Live preflight blocked: separate Pinecone authorization (-PineconeAuthorized) is required.'
 }
 
-$receipts = @()
-$receipts += [ordered]@{
-  step = 'sprites-discovery'
-  result = ConvertTo-RedactedText (Invoke-PreflightCommand -CommandArgs @('flyctl', 'sprites', 'list', '-o', $FlyOrg))
+if (!$BoxWriteAuthorized) {throw 'Separate Box write authorization required for disposable upload'}
+if ($BoxEnabledRoles.Count -ne 1 -or $PineconeEnabledRoles.Count -ne 1 -or $ActualAccountClass -cne 'dedicated-cleared') {throw 'Dedicated B connectors required'}
+$homeDir='/home/sprite/countershot'
+$node=@("$homeDir/bin/node",'--env-file=/home/sprite/private/role.env',"$homeDir/dist/scripts/inspect.js")
+function Test-Probe([string]$role,[string]$op,[string[]]$fields) {
+  $result=Invoke-PreflightCommand (@('flyctl','sprites','exec','--no-port-forward','-o',$FlyOrg,'-s',"countershot-$role",'--')+$node+@($op)) | ConvertFrom-Json
+  foreach($key in $fields){
+    if($result.$key -isnot [bool] -or !$result.$key){throw "Missing $op evidence on $role"}
+  }
 }
-$receipts += [ordered]@{
-  step = 'box-connector-find-b'
-  result = ConvertTo-RedactedText (Invoke-PreflightCommand -CommandArgs @('flyctl', 'sprites', 'exec', '-o', $FlyOrg, 'countershot-b', '--', 'sprite-env', 'connectors', 'find', 'box'))
+$services=Invoke-PreflightCommand @('flyctl','sprites','services','list','-o',$FlyOrg,'countershot-b','--json') | ConvertFrom-Json
+if ($services.services -isnot [pscustomobject] -or $services.services.PSObject.Properties['exchange']){throw 'Expected a clean staging target without an exchange listener'}
+$created=$false
+try {
+  Invoke-PreflightCommand (@('flyctl','sprites','services','register','-o',$FlyOrg,'countershot-b','exchange','--port','4202','--restart','never','--')+$node+@('listen')) | Out-Null
+  $created=$true
+  for($attempt=1;$attempt -le 5;$attempt++){
+    try {Test-Probe a allow @('allow');break} catch {if ($attempt -eq 5 -or $Runner){throw};Start-Sleep -Seconds 2}
+  }
+  Test-Probe c deny @('peers')
+} finally {
+  if ($created) {
+    Invoke-PreflightCommand @('flyctl','sprites','services','unregister','-o',$FlyOrg,'countershot-b','exchange','--yes') | Out-Null
+    $after=Invoke-PreflightCommand @('flyctl','sprites','services','list','-o',$FlyOrg,'countershot-b','--json') | ConvertFrom-Json
+    if($after.services -isnot [pscustomobject] -or $after.services.PSObject.Properties['exchange']){throw 'Temporary listener removal unverified'}
+  }
 }
-$receipts += [ordered]@{
-  step = 'pinecone-connector-find-b'
-  result = ConvertTo-RedactedText (Invoke-PreflightCommand -CommandArgs @('flyctl', 'sprites', 'exec', '-o', $FlyOrg, 'countershot-b', '--', 'sprite-env', 'connectors', 'find', 'pinecone'))
-}
-
-$plan.status = 'live_preflight_checked'
-$plan.connectorEvidence = $true
-$plan.receipts = $receipts
-Write-Output (ConvertTo-RedactedText ($plan | ConvertTo-Json -Depth 6))
+Test-Probe a denials @('denials')
+Test-Probe c denials @('denials')
+Test-Probe b probe @('pinned','output','index')
+$plan.status=if($Runner){'simulated'}else{'live_preflight_checked'}
+$plan.connectorEvidence=($null -eq $Runner)
+$plan.receipts=@('allow-exchange','deny-owner','listener-removed','a-c-gateways-403','pinned-input','private-readback','scoped-rankings','verified-retirement')
+$plan | ConvertTo-Json -Depth 6

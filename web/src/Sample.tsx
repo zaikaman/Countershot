@@ -340,10 +340,12 @@ function Requester({ client, library, initial, switchRole }: Workspace & { switc
                     ? 'Request closed'
                     : wish.state === 'incomplete'
                       ? 'Search interrupted'
-                      : 'No matching view'}
+                        : wish.state === 'needs_input'
+                          ? 'Try a different moment'
+                          : 'No matching view'}
                 </h2>
                 {wish.state === 'needs_input' && (
-                  <p className="cs-muted">The sound alone wasn’t clear enough. Try another moment.</p>
+                    <p className="cs-muted">The sound wasn’t clear enough to choose a view.</p>
                 )}
                 {wish.state === 'incomplete' && (
                   <p className="cs-muted">
@@ -472,6 +474,10 @@ function Sample() {
               <Contributor client={workspace.client} />
             )}
             <footer className="cs-muted">
+              <p>
+                This server ranks only these sample recordings by sound. Switching roles lets you try both
+                sides of the decision. No personal accounts are connected.
+              </p>
               <p>
                 {workspace.library.staging} Reset clears choices and cuts. Sessions end after 30 idle minutes.
               </p>

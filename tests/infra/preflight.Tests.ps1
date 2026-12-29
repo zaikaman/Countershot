@@ -41,17 +41,36 @@ Describe 'infra/preflight.ps1 (T025 offline checks)' {
     { & $scriptPath -Live -FlyOrg 'test-org' -BoxReadAuthorized -Runner $newFly } | Should Throw 'Pinecone authorization'
   }
 
-  It 'redacts secrets in live receipts when fake runner succeeds' {
-    $fakeLive = {
+  It 'never treats a discovery listing alone as connector evidence' {
+    $fake={param($cmdArgs) if($cmdArgs[1] -eq 'version'){return '0.5.42'}; return '{"match":"connected"}'}
+    { & $scriptPath -Live -FlyOrg test -BoxReadAuthorized -BoxWriteAuthorized -PineconeAuthorized -Runner $fake } | Should Throw
+  }
+  It 'requires write authorization and removes the temporary listener even on a failed probe' {
+    $calls=New-Object Collections.ArrayList
+    $fake={
       param($cmdArgs)
-      if ($cmdArgs[1] -eq 'version') { return 'flyctl v0.5.34' }
-      return 'ok Bearer abc.def.ghi'
+      [void]$calls.Add(($cmdArgs -join ' '))
+      if($cmdArgs[1] -eq 'version'){return '0.5.42'}
+      if($cmdArgs[3] -eq 'list'){return $serviceList}
+      if($cmdArgs[2] -eq 'exec' -and ($cmdArgs -join ' ') -notmatch ' -s countershot-[abc] -- '){throw 'Missing target'}
+      if($cmdArgs[-1] -eq 'allow'){return '{"allow":true}'}
+      if($cmdArgs[-1] -eq 'deny'){return '{"peers":true}'}
+      if($cmdArgs[-1] -eq 'denials'){return '{"denials":true}'}
+      if($cmdArgs[-1] -eq 'probe'){return $proof}
+      return '{}'
     }
-    $out = & $scriptPath -Live -FlyOrg 'demo-org' -BoxReadAuthorized -BoxWriteAuthorized -PineconeAuthorized -Runner $fakeLive
-    $out | Should Not Match 'abc\.def\.ghi'
-    $out | Should Match '\[REDACTED\]'
-    $parsed = $out | ConvertFrom-Json
-    $parsed.mode | Should Be 'live'
-    $parsed.connectorEvidence | Should Be $true
+    $opts=@{Live=$true;FlyOrg='test';BoxReadAuthorized=$true;PineconeAuthorized=$true;Runner=$fake}
+    { & $scriptPath @opts } | Should Throw
+    $serviceList='{"services":{"exchange":{}}}'
+    { & $scriptPath @opts -BoxWriteAuthorized } | Should Throw
+    ($calls -join ' ') | Should Not Match 'services register'
+    $serviceList='{"services":{"http":{"endpoint":{"port":8080,"protocol":"http"}}}}'
+    $proof='{"pinned":true}'
+    { & $scriptPath @opts -BoxWriteAuthorized } | Should Throw
+    ($calls -join ' ') | Should Match 'services unregister'
+    $proof='{"pinned":true,"output":true,"index":true,"private":"sentinel-value"}'
+    $out=& $scriptPath @opts -BoxWriteAuthorized
+    $out | Should Not Match 'sentinel-value'
+    ($out|ConvertFrom-Json).connectorEvidence | Should Be $false
   }
 }

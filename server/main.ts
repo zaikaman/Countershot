@@ -243,6 +243,10 @@ function isDirectCli(): boolean {
 }
 
 if (isDirectCli()) {
+  if (process.env.COUNTERSHOT_DEPLOYED === '1') {
+    process.chdir(path.resolve(import.meta.dirname, '../..'));
+    process.env.PATH = '/home/sprite/countershot/bin:' + process.env.PATH;
+  }
   const cfg = loadRoleConfig(process.env);
   const webDistDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
   console.log(JSON.stringify({ event: 'starting', config: formatRedactedConfig(cfg) }));

@@ -35,14 +35,27 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     const result = await response;
     console.log(info.project.name, 'sample search ms', Date.now() - start, result.status());
     expect(result.ok()).toBe(true);
+    expect(result.headers()['cache-control']).toContain('no-store');
+    return (await result.json()).state;
   }
   try {
     for (const p of [a, b]) {
       await p.goto(origin + '/sample/try');
       await expect(p.getByText('Simulating Alex')).toBeVisible();
+      await expect(p.getByText(/ranks only these sample recordings by sound/)).toBeVisible();
+      for (const endpoint of ['saves', 'recordings', 'collection/status', 'pairs/current']) {
+        const blocked = await p.request.get(origin + '/sample/api/' + endpoint);
+        expect([403, 404]).toContain(blocked.status());
+      }
       await expect(p.getByText(/laughter/i).first()).toBeVisible();
       expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await expect(p.locator('input[type=file]')).toHaveCount(0);
+      await expect(p.getByRole('button', { name: /save|box|connect|upload|sign in/i })).toHaveCount(0);
+      const cookie = (await p.context().cookies(origin + '/sample/api/session')).find(
+        (c) => c.httpOnly && c.sameSite === 'Strict',
+      );
+      expect(cookie).toBeTruthy();
+      if (origin.startsWith('https:')) expect(cookie!.secure).toBe(true);
       if (p === a) {
         await press(p, 'Choose Another laugh');
         await expect(p.getByRole('heading', { name: 'Who laughed the second time?' })).toBeVisible();
@@ -61,6 +74,7 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
       await expect(p.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
       await press(p, p === a ? 'Review as Jo' : 'Switch to Jo');
       await expect(p.getByText('Simulating Jo')).toBeVisible();
+      await expect(p.getByText(/ranks only these sample recordings by sound/)).toBeVisible();
       await press(p, 'Inspect privately');
       await expect(p.getByText(/laughter/i).first()).toBeVisible();
       if (p === a) {
@@ -88,6 +102,7 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     await press(a, 'Show both sides');
     await press(a, 'Play');
     const src = await a.getByLabel('Shared view from Jo').getAttribute('src');
+    expect(src).toMatch(/^\/sample\/api\//);
     expect((await b.request.get(origin + src)).status()).toBe(404);
     await expect(a.getByText('Playing', { exact: true })).toBeVisible();
     await expect(a.locator('.cs-shared-caption')).toHaveText('A dolphin!');
@@ -107,8 +122,9 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     await b.reload();
     await expect(b.getByText('Request closed')).toBeVisible();
     await a.getByLabel('Choose a moment').selectOption({ index: 2 });
-    await search(a);
-    await expect(a.getByText('No matching view')).toBeVisible();
+    expect(await search(a)).toBe('needs_input');
+    await expect(a.getByText('Try a different moment')).toBeVisible();
+    await expect(a.getByText('No matching view')).toHaveCount(0);
     await a.getByLabel('Choose a moment').selectOption({ index: 1 });
     await search(a);
     await expect(a.getByText('Waiting for Jo')).toBeVisible();
@@ -116,7 +132,11 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     await press(a, 'Inspect privately');
     await press(a, 'Subject absent');
     await expect(a.getByText(/Recording skipped/)).toBeVisible();
+    const afterDismissal = a.waitForResponse(
+      (r) => r.request().method() === 'GET' && /\/sample\/api\/wishes\/[^/]+$/.test(r.url()),
+    );
     await press(a, 'Switch to Alex');
+    expect((await (await afterDismissal).json()).state).toBe('miss');
     await expect(a.getByText('No matching view')).toBeVisible();
     await a.goto('about:blank');
     await a.goBack();
