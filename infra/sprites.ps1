@@ -232,6 +232,9 @@ function Send-RoleFile([string]$target,[string]$source,[string]$dest){
   Invoke-ProvisionCommand @('flyctl','sprites','file','push','-o',$FlyOrg,'-s',$target,$source,$dest) | Out-Null
   $remote=Invoke-OnRole $target @('sha256sum',$dest)
   if (($remote -split '\s+')[0] -ne (Get-FileHash -LiteralPath $source).Hash){throw "Transfer mismatch on $target"}
+  # Fly file push creates root-owned files inside the private staging directory.
+  Invoke-OnRole $target @('sudo','-n','chown','sprite:sprite',$dest) | Out-Null
+  Invoke-OnRole $target @('chmod','600',$dest) | Out-Null
 }
 # Finish all ownership and spending checks before waking a machine.
 foreach($r in 'a','b','c'){
@@ -282,7 +285,6 @@ foreach($r in 'c','b','a'){
   }
   Send-RoleFile $name "$stage/$r.env" "$private/role.env"
   Send-RoleFile $name "$stage/$r.probe.json" "$private/probe.json"
-  Invoke-OnRole $name @('chmod','600',"$private/role.env","$private/probe.json") | Out-Null
   Invoke-OnRole $name @('test','-f',"$base/dist/server/worker.js") | Out-Null
   Invoke-OnRole $name @("$base/bin/node",'--check',"$base/dist/server/main.js") | Out-Null
 }

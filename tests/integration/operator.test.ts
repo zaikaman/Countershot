@@ -44,12 +44,16 @@ test('T025 follows every Box marker and refuses incomplete or duplicate listings
     if (mode === 'broken') return new Response(null, { status: 503 });
     if (mode === 'loop') return Response.json({ entries: [], next_marker: marker });
     if (mode === 'missing') return Response.json({ entries: [] });
+    if (mode === 'offset') return Response.json({ entries: [], limit: 100, offset: 0 });
+    if (mode === 'terminal') return Response.json({ entries: [], limit: 100, order: [] });
     return Response.json(page);
   };
   await checkBox(box, pin, false);
   assert.equal(box.pages, 2);
-  for (mode of ['duplicate', 'broken', 'loop', 'missing']) await assert.rejects(checkBox(box, pin, true));
-  assert.equal(box.downloads, 1);
+  for (mode of ['duplicate', 'broken', 'loop', 'missing', 'offset']) await assert.rejects(checkBox(box, pin, true));
+  mode = 'terminal';
+  await checkBox(box, pin, false);
+  assert.equal(box.downloads, 2);
   assert.equal(box.writes, 0);
 });
 test('T025 provider evidence requires all rankings, scoped results and cleanup on failure', async () => {

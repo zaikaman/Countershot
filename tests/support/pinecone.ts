@@ -9,6 +9,7 @@ export function fakeIndex() {
     mode: 'connected',
     fail: '',
     stale: false,
+    noSequence: false,
     partial: false,
     wrongSchema: false,
     decoy: false,
@@ -51,7 +52,7 @@ export function fakeIndex() {
           await state.beforeWrite();
           for (const d of body.documents.slice(0, state.partial ? 1 : undefined)) docs.set(ns + '/' + d._id, d);
         } else for (const id of body.ids) docs.delete(ns + '/' + id);
-        return new Response(null, { status: 202, headers: { 'x-pinecone-request-lsn': String(++state.lsn) } });
+        return new Response(null, { status: 202, headers: state.noSequence ? {} : { 'x-pinecone-request-lsn': String(++state.lsn) } });
       }
       if (name === 'fetch')
         return Response.json({
@@ -65,7 +66,8 @@ export function fakeIndex() {
         });
       }
       assert.equal(name, 'search');
-      const hits = existing.filter((d) => d.scope === body.filter.scope.$eq && d.feature === body.filter.feature.$eq);
+      const hits = existing.filter((d) => d.scope === body.filter.scope.$eq && d.feature === body.filter.feature.$eq &&
+        (!body.filter.window || body.filter.window.$in.includes(d._id)));
       const ranked = body.score_by.length === 2;
       const matches =
         ranked && state.decoy
@@ -75,7 +77,7 @@ export function fakeIndex() {
             : hits.slice(0, body.top_k).map((d) => ({ _id: d._id }));
       return Response.json(
         { matches },
-        { headers: { 'x-pinecone-max-indexed-lsn': String(state.stale ? 0 : state.lsn) } },
+        { headers: state.noSequence ? {} : { 'x-pinecone-max-indexed-lsn': String(state.stale ? 0 : state.lsn) } },
       );
     },
   });

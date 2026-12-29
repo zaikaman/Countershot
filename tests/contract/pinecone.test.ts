@@ -24,6 +24,18 @@ const docs = [randomUUID(), randomUUID()].map((_id) => ({
   sparse: q.sparse,
 }));
 const ids = docs.map((d) => d._id);
+test('T149 headerless gateway requires scoped batch hits, read-back and retirement inventory', async () => {
+  const { index, state } = fakeIndex();
+  state.noSequence = true;
+  const marker = await index.upsert(ns, docs);
+  await index.visible(ns, docs, marker);
+  assert.deepEqual((state.calls.find((c) => c.name === 'search')?.body.filter as { window: unknown }).window, { $in: ids });
+  await assert.rejects(index.search(ns, q, 20, 'dense', '4'));
+  await assert.rejects(index.checkInventory(ns, ids, undefined, true));
+  await index.remove(ns, [ids[0]!]);
+  await index.checkInventory(ns, [ids[1]!]);
+  assert.equal(state.docs.size, 1);
+});
 test('T199 an exact sound match in another scope cannot displace or leak into a weaker authorized result', async () => {
   const { index, state } = fakeIndex();
   const other = randomUUID();

@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { Destination, Save } from '../store/saves.js';
 import { exactBytes } from '../media/keepsake.js';
 import { SAVE_MAX_MULTIPART_BYTES } from '../media/limits.js';
-import { BoxFailure, json, pinnedBytes, verifyBox, type BoxSource } from './box.js';
+import { BoxFailure, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } from './box.js';
 
 type Output = Pick<Save, 'destination' | 'bytes' | 'digest' | 'id'>;
 const numeric = (s: unknown): s is string => typeof s === 'string' && /^[1-9]\d{0,31}$/.test(s);
@@ -117,9 +117,10 @@ async function find(box: BoxSource, s: Output) {
         throw new BoxFailure('changed');
       found = { item: String(entry.id), version: String(entry.file_version.id) };
     }
-    if (data.next_marker === null && found) return found;
-    if (typeof data.next_marker !== 'string' || !data.next_marker || data.next_marker.length > 2048) break;
-    marker = data.next_marker;
+    const next = nextMarker(data, 100);
+    if (next === null && found) return found;
+    if (typeof next !== 'string' || !next.trim() || next.length > 2048) break;
+    marker = next;
   }
   throw new BoxFailure('transient');
 }

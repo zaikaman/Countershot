@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { configuredBox, json, pinnedBytes, verifyBox, type BoxSource } from '../server/integrations/box.js';
+import { configuredBox, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } from '../server/integrations/box.js';
 import { destination, uploadOnce, verifyOutput } from '../server/integrations/box-upload.js';
 import { discover, safeGateway } from '../server/integrations/discovery.js';
 import { configuredIndex, type Pinecone } from '../server/integrations/pinecone.js';
@@ -55,7 +55,7 @@ export async function checkBox(box: BoxSource, pin: Pin, write: boolean) {
       requireProof(n === undefined);
       n = validate(entry);
     }
-    const next = page.next_marker;
+    const next = nextMarker(page, 100);
     if (next === null) break;
     requireProof(typeof next === 'string' && next.trim() && next.length <= 2048 && !markers.has(next));
     markers.add(next);

@@ -68,6 +68,12 @@ export async function json(source: BoxSource, path: string) {
   const response = await read(source, path);
   return response ? ((await boundedJson(response)) as Record<string, unknown>) : null;
 }
+// Box may omit the final marker. Only accept that shape on a marker page
+// with the requested limit and no offset pagination.
+export function nextMarker(page: Record<string, unknown>, limit: number) {
+  if (page.next_marker === undefined && page.limit === limit && !('offset' in page)) return null;
+  return page.next_marker;
+}
 export async function verifyBox(source: BoxSource) {
   const found = await source.discover().catch(() => {
     throw new BoxFailure('setup');
@@ -138,7 +144,7 @@ export async function listPage(
   const params = new URLSearchParams({ usemarker: 'true', limit: String(limit), fields });
   if (scan.marker) params.set('marker', scan.marker);
   const page = await json(source, 'folders/' + source.folder + '/items?' + params);
-  const next = page?.next_marker;
+  const next = page && nextMarker(page, limit);
   if (
     !Array.isArray(page?.entries) ||
     page.entries.length > limit ||

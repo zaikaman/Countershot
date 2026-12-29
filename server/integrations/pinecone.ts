@@ -29,6 +29,12 @@ function sequence(value: string | null) {
   ensure(value && /^\d{1,24}$/.test(value));
   return value;
 }
+// The Sprites gateway can omit both sequence headers. Zero selects explicit
+// verification of every opaque ID in this batch, never a fabricated watermark.
+function writeSequence(r: Response) {
+  const raw = r.headers.get('x-pinecone-request-lsn');
+  return raw === null ? '0' : sequence(raw);
+}
 function validateIds(ids: string[]) {
   ensure(ids.length > 0 && ids.length <= 16 && ids.every(opaque) && new Set(ids).size === ids.length);
 }
@@ -120,6 +126,7 @@ export class Pinecone {
       assertScope(d, ns);
       return {
         _id: d._id,
+        window: d._id,
         scope: ns,
         feature: PROJECTION,
         dense: d.dense,
@@ -128,7 +135,7 @@ export class Pinecone {
     });
     const r = await this.send(ns, 'upsert', { documents });
     await r.body?.cancel();
-    return sequence(r.headers.get('x-pinecone-request-lsn'));
+    return writeSequence(r);
   }
   async fetch(ns: string, ids: string[]) {
     validateIds(ids);
@@ -143,25 +150,40 @@ export class Pinecone {
     }
     return new Map(entries);
   }
-  async search(ns: string, q: Projection, k: number, mode: 'sparse' | 'dense' | 'fused', lsn: string) {
+  async search(ns: string, q: Projection, k: number, mode: 'sparse' | 'dense' | 'fused', lsn: string, batch?: string[]) {
     ensure(validProjection(q) && [1, 20, 80].includes(k));
+    if (batch) validateIds(batch);
     const sparse = { type: 'sparse_vector', fields: ['sparse'], sparse_values: sparseField(q) };
     const dense = { type: 'dense_vector', fields: ['dense'], values: q.dense };
     const r = await this.send(ns, 'search', {
       score_by: mode === 'fused' ? [sparse, dense] : [mode === 'dense' ? dense : sparse],
       ...(mode === 'fused' ? { fusion: { type: 'rrf', rank_constant: 60 } } : {}),
-      filter: { scope: { $eq: ns }, feature: { $eq: PROJECTION } },
+      filter: { scope: { $eq: ns }, feature: { $eq: PROJECTION }, ...(batch ? { window: { $in: batch } } : {}) },
       include_fields: [],
       top_k: k,
     });
     const data = (await boundedJson(r)) as { matches: { _id: string }[] };
-    ensure(BigInt(sequence(r.headers.get('x-pinecone-max-indexed-lsn'))) >= BigInt(sequence(lsn)));
+    const indexed = r.headers.get('x-pinecone-max-indexed-lsn');
+    if (lsn !== '0' || indexed !== null) ensure(BigInt(sequence(indexed)) >= BigInt(sequence(lsn)));
     ensure(Array.isArray(data.matches) && data.matches.length <= k);
     const ids = data.matches.map((m) => m._id);
     ensure(ids.every(opaque) && new Set(ids).size === ids.length);
+    if (batch) ensure(ids.every((id) => batch.includes(id)));
     return ids;
   }
   async visible(ns: string, docs: WindowDocument[], lsn: string, guard = () => {}) {
+    if (lsn === '0') {
+      const ids = docs.map((d) => d._id);
+      const q = { ...docs[0]!, featureVersion: EXTRACTOR_VERSION, projectionVersion: PROJECTION };
+      for (const delay of [0, 500, 1500, 3000]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        guard();
+        const hits = await this.search(ns, q, 20, 'dense', lsn, ids);
+        guard();
+        if (hits.length === ids.length) break;
+        ensure(delay !== 3000);
+      }
+    }
     const found = await this.fetch(
       ns,
       docs.map((d) => d._id),
@@ -183,7 +205,7 @@ export class Pinecone {
     const q = { ...docs[0]!, featureVersion: EXTRACTOR_VERSION, projectionVersion: PROJECTION };
     ensure((await this.search(ns, q, 1, 'dense', lsn)).length === 1);
   }
-  async checkInventory(ns: string, expected: string[], guard = () => {}) {
+  async checkInventory(ns: string, expected: string[], guard = () => {}, absentOnly = false) {
     const remaining = new Set(expected);
     const tokens = new Set<string>();
     let token: string | undefined;
@@ -194,7 +216,10 @@ export class Pinecone {
       )) as { documents: { _id: string }[]; pagination?: { next?: string } };
       guard();
       ensure(Array.isArray(page.documents) && page.documents.length <= 100);
-      for (const doc of page.documents) ensure(remaining.delete(doc._id));
+      for (const doc of page.documents) {
+        ensure(opaque(doc._id));
+        ensure(absentOnly ? !remaining.has(doc._id) : remaining.delete(doc._id));
+      }
       token = page.pagination?.next;
       if (token != null) {
         ensure(
@@ -202,24 +227,33 @@ export class Pinecone {
             token.length > 0 &&
             token.length <= 2048 &&
             !tokens.has(token) &&
-            tokens.size <= expected.length,
+            tokens.size <= (absentOnly ? 1000 : expected.length),
         );
         tokens.add(token);
       }
     } while (token);
-    ensure(!remaining.size);
+    ensure(absentOnly || !remaining.size);
   }
   async remove(ns: string, ids: string[]) {
     validateIds(ids);
     const r = await this.send(ns, 'delete', { ids });
     await r.body?.cancel();
-    const lsn = sequence(r.headers.get('x-pinecone-request-lsn'));
+    const lsn = writeSequence(r);
     const probe: Projection = {
       dense: [1, ...Array<number>(127).fill(0)],
       sparse: { indices: [1], values: [1] },
       featureVersion: EXTRACTOR_VERSION,
       projectionVersion: PROJECTION,
     };
+    if (lsn === '0') {
+      for (const delay of [500, 1500, 3000]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        const hits = await this.search(ns, probe, 20, 'dense', lsn, ids);
+        if (!hits.length && !(await this.fetch(ns, ids)).size)
+          return this.checkInventory(ns, ids, undefined, true);
+      }
+      throw new DiscoveryFailure();
+    }
     const hits = await this.search(ns, probe, 20, 'dense', lsn);
     ensure(!hits.some((id) => ids.includes(id)) && !(await this.fetch(ns, ids)).size);
   }
