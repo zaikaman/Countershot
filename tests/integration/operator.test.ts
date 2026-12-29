@@ -4,8 +4,18 @@ import { fakeIndex } from '../support/pinecone.js';
 import type { WindowDocument } from '../../server/integrations/pinecone.js';
 import { outputBox } from '../support/output.js';
 import { digest, fingerprint } from '../../scripts/release.js';
-import { checkBox, checkIndex, trace } from '../../scripts/inspect.js';
+import { checkBox, checkGrants, checkIndex, trace } from '../../scripts/inspect.js';
 import { follow } from '../support/follow.js';
+
+test('T148 a reset requires an independent complete grant inventory', () => {
+  const none = {service_grants: [], service_grants_truncated: false};
+  checkGrants('c', none);
+  assert.throws(() => checkGrants('a', none));
+  assert.throws(() => checkGrants('c', {...none, service_grants_truncated: true}));
+  assert.throws(() => checkGrants('c', {...none, service_grants: [
+    {id: 'c-to-b-http', source_ref: 'default/countershot-c', target_ref: 'default/countershot-b/http', service_name: 'http'},
+  ]}));
+});
 
 test('T025, T149 pinned read, private write and fail closed on version or scope change', async () => {
   const box = outputBox();

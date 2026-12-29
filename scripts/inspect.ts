@@ -182,7 +182,21 @@ async function release(cfg: RoleConfig) {
     if (port) await ready('http://127.0.0.1:' + port, role, cfg.buildId, name);
   return { descriptor, status: 'ok', cached: false };
 }
+export function checkGrants(role: string, discovered: { service_grants_truncated: boolean; service_grants: {id: string; target_ref: string; source_ref: string; service_name: string}[] }) {
+  const expected = role === 'a' ? ['b/exchange', 'c/query'] : role === 'b' ? ['a/status', 'c/compare'] : [];
+  const grants = discovered.service_grants;
+  requireProof(discovered.service_grants_truncated === false && Array.isArray(grants) && grants.length === expected.length);
+  for (const path of expected) {
+    const [to, service] = path.split('/');
+    requireProof(grants.some(g => g.id === role + '-to-' + to + '-' + service &&
+      g.source_ref === 'default/countershot-' + role && g.service_name === service &&
+      g.target_ref === 'default/countershot-' + path));
+  }
+}
 async function peers(cfg: RoleConfig) {
+  // A denied internal connection can be reset before HTTP. Check the complete
+  // effective grant inventory independently before accepting a transport denial.
+  checkGrants(cfg.role, JSON.parse(execFileSync('sprite-env', ['discover'], {encoding: 'utf8',timeout: 5000})));
   const { aToB, aToC, bToA, bToC } = cfg.svcSecrets;
   const { aStatus, bExchange, cCompare, cQuery } = cfg.peerUrls;
   const routes =
@@ -223,7 +237,8 @@ async function peers(cfg: RoleConfig) {
         await res.body?.cancel();
         requireProof(res.status === 403);
       } catch (err) {
-        requireProof((err as { cause?: { code: string } }).cause?.code === 'ENOTFOUND');
+        const code = (err as { cause?: { code: string } }).cause?.code;
+        requireProof(code === 'ENOTFOUND' || code === 'ECONNRESET');
       }
     }
   }
