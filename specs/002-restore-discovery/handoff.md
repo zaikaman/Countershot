@@ -1,5 +1,9 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Local visitor follow-up on main at `eed445b`.** After the family reveal, open the wedding wish, add recordings as Jo, then review in Inbox. Watch as Alex returns to the original wish. [Local evidence](evidence.md#visitor-story-follow-up) covers all three viewport sizes, the affected run and corrected checks. No push, deployment or new live trial. Keep the existing release in place. If a new release is authorized, verify the clean candidate and check the hosted visitor path separately.
+
+## Hosted release
+
 **T080–T083 verified on [40eed2d](https://github.com/zaikaman/Countershot/actions/runs/53002271339).** [Try Countershot](https://countershot.fly.dev/) is available on Fly v29 with visitor manifest `e37e0066…`. See [release audit](../../docs/release-audit.md#public-visitor-service) and [latest evidence](evidence.md#family-and-wedding-release). Earlier package, closure and STOP notes are historical.
 
 - Desktop and emulated phone passed the Vazquez reveal. Xuanami’s first look replaced the public AMI challenge. Box and Pinecone supported two real arrivals while the tab was closed, one private review, six-second approval, replay and withdrawal. Signed in to the linked test owner. Reused hosted Deepgram opt-in, WorkOS return, audit delivery and connector denials for unchanged account paths.

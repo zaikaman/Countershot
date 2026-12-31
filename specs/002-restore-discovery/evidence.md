@@ -1,5 +1,15 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Visitor story follow-up
+
+**Local only, 31 December 2026 UTC.** Started from `c06acbd`. No new provider trial, account changes, publication or deployment. The [family and wedding release](#family-and-wedding-release) remains the hosted record.
+
+- Used the rendered controls in Chrome at 1440 × 900 and emulated touch screens at 390 × 844 and 360 × 780. Each fresh signed-out visit started at Try Countershot. Played the countdown, moved the mark from 6.3 to 6.4 s, edited the question, approved planning and searched. Checked the single opening camera, paired playback, captions, replay, timing evidence, keyboard return and dismissal. Browsed Library and confirmed dismissal survived reload. Rechecked the narrow layout with reduced motion after fixing a clipped action.
+- Opened the one prepared wedding wish. As Jo, added Before the countdown, saw several possible timings and no review, added Garden camera and closed all visitor tabs after acceptance. Returned through Try in the same browser contexts. Each visit had one private wedding proposal. Also tried the garden recording first, an empty review queue and an interrupted add followed by successful retry.
+- Trimmed to 4–10 s, played the entire preview with sound enabled, confirmed picture, sound and requested view, and shared six seconds. Verified editing a preview required another preview. Used Watch as Alex, watched both cameras advance with a single unmuted track, replayed, switched to Jo and revoked. Alex retained check history and lost the playback action. Kept local screenshots under ignored `receipts/visitor-story-local/`.
+- Used the existing local Box, Pinecone and planner doubles with the actual media, matcher, queue, cut rendering and permissions. The tab closures exercised arrival checks. Scheduled wake coverage is a separate controlled test. No physical handset or hosted claim.
+- Verification for `eed445b` on main. Typecheck and the four focused entry and arrival cases passed. One `npm run verify:affected -- --files …` run selected all browser specs. All four builds, lint and web typecheck passed. Browser results were 77 passed, three failed, zero skipped. Both scheduled cases expected the old waiting sentence. The desktop arrival assertion looked for the confirmation while the cut was still rendering. Updated the scheduled cases to follow the new actions and the arrival test to wait for the real preview control before checking the disabled confirmation. Lint and the focused Playwright rerun of both cases on laptop and phone passed 4/4. No product edits after the affected run began.
+
 ## T001 — Starting point at 05:44 UTC
 
 Clean `main` at `80a83a331c9e0f65efdd1cd3384b181cbe0ea286` (tree `f6323a11ca92c5318b1cc44575370ac21ddb22d2`). Local tracking ref `origin/main` matched, 0 ahead and 0 behind. No staged, modified or untracked nonignored files. The plan's earlier snapshot at c5c7d03 has 21 subsequent commits here. Preserve them in order.
