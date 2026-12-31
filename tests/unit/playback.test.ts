@@ -1,11 +1,12 @@
 import { groupMoments } from '../../shared/moments.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Playback, type PlayerState } from '../../shared/playback.js';
+import { Playback, type PlaybackStop, type PlayerState } from '../../shared/playback.js';
 import type { PlaybackAction, PlayPermission } from '../../shared/contracts.js';
 
 class Video {
   src = '';
+  playbackRate = 1;
   seeking = false;
   readyState = 4;
   currentTime = 0;
@@ -30,11 +31,12 @@ class Video {
   }
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-function rig() {
+function rig(retryInitialAlignment = false, followAudioClock = false) {
   const a = new Video(),
     b = new Video();
   a.duration = 20;
   const commands: PlaybackAction[] = [];
+  const stops: PlaybackStop[] = [];
   let time = 0;
   let state: PlayerState = { phase: 'checking', elapsed: 0, wantsPlay: false };
   let wait = false;
@@ -43,9 +45,12 @@ function rig() {
     a,
     b,
     url: '/cut',
+    retryInitialAlignment,
+    followAudioClock,
     now: () => time,
     view: { startA: 6200, endA: 12000, excerptOriginA: 6000, grantAlias: 'cut', grantRevision: 2 },
-    update: (next) => {
+    update: (next, stop) => {
+      if (stop) stops.push(stop);
       state = next;
     },
     authorize: async (p) => {
@@ -67,6 +72,7 @@ function rig() {
     b,
     player,
     commands,
+    stops,
     replies,
     state: () => state,
     delay: () => {
@@ -78,6 +84,104 @@ function rig() {
     },
   };
 }
+
+test('cold first renewal discards the cut and retries once with a fresh permission', async () => {
+  for (const outcome of ['late', 'recovered', 'denied', 'closed', 'ready']) {
+    const f = rig(true);
+    f.b.readyState = outcome === 'ready' ? 4 : 0;
+    f.player.open(8200, false);
+    await settle();
+    f.delay();
+    f.advance(1000);
+    if (outcome === 'denied') f.replies[0]!(false);
+    if (outcome === 'closed') f.player.dispose();
+    await settle();
+    f.advance(1000);
+    assert.ok(!f.b.src && f.a.paused && f.b.paused);
+    if (['denied', 'closed', 'ready'].includes(outcome)) {
+      assert.equal(f.commands.length, 2);
+      if (outcome !== 'closed') assert.equal(f.state().phase, 'denied');
+      continue;
+    }
+    assert.deepEqual(f.commands.map(c => c.action), ['start', 'renew', 'start']);
+    assert.notEqual(f.commands[0]!.playId, f.commands[2]!.playId);
+    f.replies[0]!(true);
+    await settle();
+    assert.equal(f.b.src, '');
+    f.replies[1]!(true);
+    await settle();
+    if (outcome === 'recovered') {
+      f.b.readyState = 4;
+      f.player.tick();
+      assert.equal(f.state().phase, 'paused');
+      assert.equal(f.b.currentTime, 2.2);
+    } else {
+      f.advance(1000);
+      f.advance(1000);
+      assert.equal(f.commands.length, 4);
+      assert.equal(f.state().phase, 'denied');
+      assert.equal(f.b.src, '');
+    }
+  }
+});
+
+test('T108 renewing access cannot keep a missing or stalled decoder open forever', async () => {
+  for (const mode of ['initial', 'mid-play', 'pending play', 'missed renewal', 'dispose', 'slow']) {
+    const f = rig(true);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    if (mode === 'pending play') f.b.play = () => pending;
+    else if (mode !== 'mid-play') f.b.readyState = 0;
+    f.player.open(8200, true);
+    await settle();
+    if (mode === 'mid-play') {
+      assert.equal(f.state().phase, 'playing');
+      f.b.readyState = 2;
+      f.player.stall();
+    }
+    for (let n = 1; n <= 11; n++) {
+      if (mode === 'missed renewal' && n === 11) f.delay();
+      f.advance(1000);
+      await settle();
+      assert.equal(f.state().phase, 'aligning');
+    }
+    assert.equal(f.commands.length, 12);
+    if (mode === 'slow') f.b.readyState = 4;
+    f.advance(999);
+    await settle();
+    assert.equal(f.stops.length, 0);
+    if (mode === 'dispose') f.player.dispose();
+    f.advance(1);
+    finish();
+    f.replies[0]?.(true);
+    await settle();
+    if (mode === 'slow') {
+      assert.equal(f.state().phase, 'playing');
+      assert.equal(f.stops.length, 0);
+      continue;
+    }
+    assert.ok(f.a.paused && f.b.paused && !f.b.src);
+    assert.equal(f.commands.length, 12);
+    if (mode === 'dispose') {
+      assert.equal(f.stops.length, 0);
+      continue;
+    }
+    assert.equal(f.state().phase, mode === 'missed renewal' ? 'denied' : 'failed');
+    assert.deepEqual(f.stops, [{
+      cause: mode === 'missed renewal' ? 'deadline' : 'buffering',
+      phase: 'aligning', action: 'renew', sinceRequestMs: 1000,
+    }]);
+    f.b.readyState = 4;
+    f.player.tick();
+    assert.equal(f.b.src, '');
+    f.player.open(8200);
+    f.replies[1]?.(true);
+    await settle();
+    assert.equal(f.commands.at(-1)?.action, 'start');
+    assert.notEqual(f.commands.at(-1)?.playId, f.commands[0]!.playId);
+    assert.equal(f.state().phase, 'paused');
+  }
+});
 
 test('T108 staggered readiness, paused seeks, rapid supersession and stalls', async () => {
   const { a, b, player: p, commands, delay, replies } = rig();
@@ -158,6 +262,116 @@ test('T108 blocked play, currentTime fallback, exclusive end and replay', async 
   p.dispose();
 });
 
+test('T108 muted cameras wait for the first advancing audio tick and respect interrupted starts', async () => {
+  for (const action of ['play', 'pause', 'deny', 'expire', 'end', 'blocked', 'muted', 'slow']) {
+    const { a, b, player, state, advance } = rig(false, true);
+    a.blocked = action === 'blocked';
+    a.muted = action === 'muted';
+    player.open(7000, true);
+    await settle();
+    if (action === 'muted') {
+      assert.equal(b.starts, 1);
+    } else {
+      // The handset reported 190 ms on the silent camera while audio was still at zero.
+      advance(190);
+      assert.equal(b.starts, 0);
+      if (action === 'pause') player.pause();
+      if (action === 'deny') player.deny();
+      if (action === 'expire') advance(2000);
+      if (action === 'slow') advance(170);
+      a.currentTime = action === 'end' ? 11.999 : 7.009;
+      advance(10);
+      await settle();
+      if (action === 'play' || action === 'slow') {
+        assert.equal(state().phase, 'playing');
+        assert.equal(b.starts, 1);
+        assert.equal(b.playbackRate, 1);
+      } else {
+        assert.equal(b.starts, 0);
+        assert.ok(a.paused && b.paused);
+        if (action === 'expire' || action === 'deny') assert.equal(b.src, '');
+      }
+    }
+    player.dispose();
+  }
+});
+
+test('T108 mobile startup skew converges without restarting either decoder or interrupting audio', async () => {
+  for (const gap of [-180, 180]) {
+    const { a, b, player, advance, state, commands } = rig();
+    player.open(7000, true);
+    await settle();
+    a.currentTime = 7.3;
+    b.currentTime = 1.3 - gap / 1000;
+    for (let i = 0; i < 2; i++) player.sample(7300, 1300 - gap);
+    assert.equal(b.playbackRate, 1);
+    player.sample(7300, 1300 - gap);
+    assert.equal(b.playbackRate, gap > 0 ? 1.5 : 0.5);
+    for (let i = 0; i < 12; i++) {
+      a.currentTime += 0.04;
+      b.currentTime += 0.04 * b.playbackRate;
+      advance(40);
+      player.sample(a.currentTime * 1000, b.currentTime * 1000);
+    }
+    assert.ok(Math.abs(a.currentTime - 6 - b.currentTime) <= 0.016);
+    assert.deepEqual([a.playbackRate, b.playbackRate, a.starts, b.starts], [1, 1, 1, 1]);
+    assert.deepEqual([a.muted, b.muted], [false, true]);
+    assert.equal(state().phase, 'playing');
+    assert.deepEqual(commands.map((c) => c.action), ['start']);
+    player.dispose();
+  }
+});
+
+test('T108 a decoder that stalls on rate changes settles without another restart', async () => {
+  for (const gap of [-180, 180]) {
+    const { a, b, player, advance, state } = rig();
+    player.open(7000, true);
+    await settle();
+    b.currentTime = 1 - gap / 1000;
+    for (let i = 0; i < 3; i++) player.sample(7000, 1000 - gap);
+    let rate = 1;
+    let stalled = 0;
+    for (let i = 0; i < 75; i++) {
+      if (b.playbackRate !== rate) {
+        rate = b.playbackRate;
+        stalled = 100;
+      }
+      a.currentTime += 0.02;
+      if (stalled) stalled -= 20;
+      else b.currentTime += 0.02 * rate;
+      advance(20);
+    }
+    assert.ok(Math.abs(a.currentTime - 6 - b.currentTime) < 0.02);
+    assert.equal(b.playbackRate, 1);
+    assert.equal(state().phase, 'playing');
+    player.dispose();
+  }
+});
+
+test('T108 a rate correction cannot outlive pause, seek, denial, expiry or the end of the cut', async () => {
+  for (const action of ['pause', 'seek', 'deny', 'expire', 'end']) {
+    const { a, b, player, advance, state } = rig();
+    player.open(7000, true);
+    await settle();
+    b.currentTime = 1.2;
+    for (let i = 0; i < 3; i++) player.sample(7000, 1200);
+    assert.equal(b.playbackRate, 0.5);
+    if (action === 'pause') player.pause();
+    if (action === 'seek') player.seek(300);
+    if (action === 'deny') player.deny();
+    if (action === 'expire') advance(2000);
+    if (action === 'end') {
+      b.currentTime = 5.99;
+      player.tick();
+      assert.equal(state().phase, 'ended');
+    }
+    assert.equal(b.playbackRate, 1);
+    assert.ok(a.paused && b.paused);
+    if (action === 'expire' || action === 'deny') assert.equal(b.src, '');
+    player.dispose();
+  }
+});
+
 test('T108 drift requires three consecutive samples >80 ms, at most two repairs in five seconds', async () => {
   const { player: p, state, commands, b } = rig();
   p.open(7000, true);
@@ -172,6 +386,63 @@ test('T108 drift requires three consecutive samples >80 ms, at most two repairs 
   }
   assert.equal(state().phase, 'failed');
   assert.ok(b.paused && !b.src);
+});
+
+test('a slow tunnel starts renewal early but never extends the original cutoff', async () => {
+  for (const arrives of [true, false]) {
+    const f = rig();
+    f.delay();
+    f.player.open(7200, true);
+    f.advance(690);
+    f.replies[0]!(true);
+    await settle();
+    f.advance(30);
+    assert.deepEqual(f.commands.map(c => c.action), ['start', 'renew']);
+    // The measured 1,167 ms response would miss a request started at 1 s.
+    f.advance(1167);
+    if (!arrives) f.advance(113);
+    f.replies[1]!(true);
+    await settle();
+    assert.equal(f.state().phase, arrives ? 'playing' : 'denied');
+    if (!arrives) assert.ok(f.a.paused && f.b.paused && !f.b.src);
+  }
+});
+
+test('T108 slow renewal and replay must each succeed without extending an expired lease', async () => {
+  for (const outcome of ['ok', 'renew denied', 'replay denied', 'timeout', 'disposed']) {
+    const f = rig();
+    f.player.open(7200, true);
+    await settle();
+    f.a.currentTime = 11.999;
+    f.player.tick();
+    assert.equal(f.state().phase, 'ended');
+    f.delay();
+    f.advance(1010);
+    f.advance(400);
+    f.player.replay();
+    f.player.replay();
+    assert.equal(f.state().phase, 'checking');
+    assert.equal(f.commands.length, 2);
+    if (outcome === 'disposed') f.player.dispose();
+    f.advance(outcome === 'timeout' ? 600 : 350);
+    f.replies[0]!(outcome !== 'renew denied');
+    await settle();
+    assert.ok(f.a.paused && f.b.paused);
+    if (outcome === 'ok' || outcome === 'replay denied') {
+      assert.equal(f.commands.at(-1)!.action, 'replay');
+      f.advance(750);
+      assert.equal(f.state().phase, 'checking');
+      f.replies[1]!(outcome === 'ok');
+      await settle();
+    } else assert.equal(f.commands.length, 2);
+    if (outcome === 'ok') {
+      assert.equal(f.state().phase, 'playing');
+      assert.equal(f.a.currentTime, 6.2);
+    } else {
+      if (outcome !== 'disposed') assert.equal(f.state().phase, 'denied');
+      assert.ok(!f.b.src && f.a.paused && f.b.paused);
+    }
+  }
 });
 
 test('T108 pending buffered replay denial beats late renewal, offline attempts and disposal', async () => {

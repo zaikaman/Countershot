@@ -3,6 +3,7 @@ import { entryTime, type WindowBounds } from './placement.js';
 
 export interface MediaClock {
   currentTime: number;
+  playbackRate: number;
   duration: number;
   readyState: number;
   seeking: boolean;
@@ -20,8 +21,16 @@ export interface PlayerState {
   elapsed: number;
   wantsPlay: boolean;
 }
+export interface PlaybackStop {
+  cause: 'deadline' | 'permission' | 'invalid' | 'offline' | 'media' | 'buffering' | 'sync';
+  phase: Phase;
+  action: PlaybackAction['action'];
+  sinceRequestMs: number;
+}
 export interface Track {
   b: MediaClock;
+  /** Only the owner can watch two intact originals. Shared cuts must end exactly at endA. */
+  ownOriginalMs?: number;
   view: WindowBounds & { grantAlias: string; grantRevision: number };
   url: string;
   authorize: (command: PlaybackAction, signal: AbortSignal) => Promise<PlayPermission>;
@@ -36,11 +45,16 @@ export function commonWindow(views: readonly WindowBounds[]) {
 export interface Options extends Track {
   a: MediaClock;
   others?: Track[];
-  update: (state: PlayerState) => void;
+  update: (state: PlayerState, stop?: PlaybackStop) => void;
   now: () => number;
+  /** A cold connection may lose its first renewal while both views are still hidden. */
+  retryInitialAlignment?: boolean;
+  /** Browser audio outputs can take longer to start than muted video. */
+  followAudioClock?: boolean;
 }
 
 type Action = PlaybackAction['action'];
+const invalidPermission = new Error('Invalid playback permission');
 
 // No DOM or timers here. The owner supplies a monotonic clock and advances it
 // on media events and a watchdog, even when frame callbacks stop arriving.
@@ -52,6 +66,7 @@ export class Playback {
   private positioned = false;
   private stalled = false;
   private starting = false;
+  private audioStart?: { position: number; until: number; release: () => void } | undefined;
   private attempt = 0;
   private request?: AbortController;
   private readonly tracks;
@@ -59,38 +74,55 @@ export class Playback {
   private sequence = 0;
   private expires = 0;
   private renewal = Infinity;
+  private renewing = false;
+  private afterRenewal: Action | undefined;
   private repairs: number[] = [];
   private lastElapsed = -1;
   private lastPhase?: Phase;
   private lastIntent = false;
+  private canRestart = false;
+  private alignmentDeadline = Infinity;
+  private lastAction: Action = 'start';
+  private requestedAt = 0;
 
   constructor(private readonly options: Options) {
-    this.tracks = [options, ...(options.others ?? [])].map(({ b, url, view, authorize }) => ({
+    this.tracks = [options, ...(options.others ?? [])].map(({ b, url, view, authorize, ownOriginalMs }) => ({
       b,
+      ownOriginalMs,
       url,
       view,
       authorize,
       playId: '',
       misses: 0,
       lastSample: -Infinity,
+      correction: undefined as { until: number; master: number; side: number; rate: number } | undefined,
     }));
     this.bounds = { ...options.view, ...commonWindow(this.tracks.map((t) => t.view)) };
   }
 
-  private publish(phase: Phase) {
+  private publish(phase: Phase, stop?: PlaybackStop) {
+    // Successful renewals are not evidence that either decoder is ready.
+    // Bound one uninterrupted wait, including a pending play() promise.
+    if (phase === 'aligning' && this.phase !== 'aligning')
+      this.alignmentDeadline = this.options.now() + 12000;
     this.phase = phase;
+    if (phase !== 'checking' && phase !== 'aligning') this.canRestart = false;
     const elapsed = this.target - this.bounds.startA;
     if (elapsed === this.lastElapsed && phase === this.lastPhase && this.lastIntent === this.intent) return;
     this.lastIntent = this.intent;
     this.lastElapsed = elapsed;
     this.lastPhase = phase;
-    this.options.update({ phase, elapsed, wantsPlay: this.intent });
+    this.options.update({ phase, elapsed, wantsPlay: this.intent }, stop);
   }
 
   private freeze() {
+    this.audioStart?.release();
+    this.audioStart = undefined;
     this.options.a.pause();
     for (const t of this.tracks) {
       t.b.pause();
+      if (t.correction) t.b.playbackRate = 1;
+      t.correction = undefined;
       t.misses = 0;
     }
     this.starting = false;
@@ -99,6 +131,8 @@ export class Playback {
 
   dispose() {
     this.live = false;
+    this.renewing = false;
+    this.afterRenewal = undefined;
     this.request?.abort();
     this.freeze();
     for (const { b } of this.tracks) {
@@ -107,21 +141,31 @@ export class Playback {
     }
   }
 
-  deny() {
+  private stop(phase: 'denied' | 'failed', cause: PlaybackStop['cause']) {
     if (!this.live) return;
     this.dispose();
-    this.publish('denied');
+    this.publish(phase, {
+      cause, phase: this.phase, action: this.lastAction,
+      sinceRequestMs: Math.max(0, Math.round(this.options.now() - this.requestedAt)),
+    });
+  }
+
+  deny() {
+    this.stop('denied', 'offline');
   }
 
   fail() {
-    if (!this.live) return;
-    this.dispose();
-    this.publish('failed');
+    this.stop('failed', 'media');
   }
 
   open(current: number, play = false, restored = false) {
     if (this.live) return;
     this.live = true;
+    this.lastAction = 'start';
+    this.requestedAt = this.options.now();
+    this.alignmentDeadline = Infinity;
+    this.canRestart = !restored && !!this.options.retryInitialAlignment;
+    this.positioned = this.stalled = false;
     if (this.bounds.durationMs <= 0) return this.fail();
     for (const t of this.tracks) {
       t.b.muted = true;
@@ -136,7 +180,23 @@ export class Playback {
   }
 
   private valid() {
-    if (this.live && this.options.now() >= this.expires) this.deny();
+    if (this.live && this.options.now() >= this.expires) {
+      if (
+        this.canRestart && this.phase === 'aligning' && !this.starting &&
+        this.renewing && this.sequence === 2 && this.tracks.some(({ b }) => b.readyState < 3)
+      ) {
+        // End the expired play and discard every shared source first. Only an
+        // unanswered renewal during initial buffering can take this path.
+        const { target, intent } = this;
+        this.dispose();
+        this.open(target, intent);
+        this.canRestart = false;
+        return false;
+      }
+      this.stop('denied', 'deadline');
+    } else if (this.live && this.phase === 'aligning' && this.options.now() >= this.alignmentDeadline) {
+      this.stop('failed', 'buffering');
+    }
     return this.live;
   }
 
@@ -144,6 +204,20 @@ export class Playback {
     if (!this.valid()) return;
     const { now } = this.options;
     const started = now();
+    // Inside the last second of a lease, cancelling an in-flight renewal
+    // can leave too little time to authorize a new gesture. Freeze now, let
+    // every angle renew, then check the latest gesture on its own sequence.
+    // The original deadline still applies while waiting for the renewal.
+    if (this.renewing && this.expires - started < 1000 && action !== 'renew') {
+      this.afterRenewal = action;
+      this.freeze();
+      this.stalled = this.positioned = false;
+      this.publish('checking');
+      return;
+    }
+    this.renewing = action === 'renew';
+    this.lastAction = action;
+    this.requestedAt = started;
     this.request?.abort();
     const request = (this.request = new AbortController());
     const sequence = ++this.sequence;
@@ -168,25 +242,36 @@ export class Playback {
             reply.sequence !== sequence ||
             reply.grantRevision !== grantRevision ||
             !Number.isSafeInteger(reply.validForMs) ||
-            reply.validForMs > 2000
+            reply.validForMs > 2000 ||
+            reply.validForMs <= 0
           )
-            throw Error('Invalid playback permission');
+            throw invalidPermission;
           return started + reply.validForMs;
         }),
       );
       if (request.signal.aborted || !this.valid()) return;
       this.expires = Math.min(...deadlines);
       if (!this.valid()) return;
-      this.renewal = started + 1000;
-      if (action === 'renew') return;
+      // A slow round trip can consume most of the next request's budget.
+      // Start sooner on that connection without moving the hard cutoff or
+      // overlapping renewals. Fast connections keep their normal cadence.
+      const slow = now() - started >= 450;
+      this.renewal = Math.min(started + (slow ? 700 : 1000), started + (this.expires - started) / 2);
+      if (action === 'renew') {
+        this.renewing = false;
+        const queued = this.afterRenewal;
+        this.afterRenewal = undefined;
+        if (queued) void this.check(queued);
+        return;
+      }
       // A suspended ID may already be retired. Establish a new play before
       // authorizing reentry, and attach no buffered source until both succeed.
       if (restored) return void this.check('reentry');
       if (action === 'start' || action === 'reentry') for (const { b, url } of this.tracks) b.src = url;
       this.publish('aligning');
       this.tick();
-    } catch {
-      if (!request.signal.aborted) this.deny();
+    } catch (error) {
+      if (!request.signal.aborted) this.stop('denied', error === invalidPermission ? 'invalid' : 'permission');
     }
   }
 
@@ -239,17 +324,34 @@ export class Playback {
   private align() {
     const { a } = this.options;
     const view = this.bounds;
+    if (this.audioStart) {
+      const clock = Math.round(a.currentTime * 1000);
+      if (clock >= view.endA - 1) return this.finish();
+      if (clock > this.audioStart.position || this.options.now() >= this.audioStart.until) {
+        this.audioStart.release();
+        this.audioStart = undefined;
+      }
+      return;
+    }
     if (this.starting || a.readyState < 1 || this.tracks.some(({ b }) => b.readyState < 1)) return;
     if (
       !Number.isFinite(a.duration) ||
       Math.round(a.duration * 1000) < view.endA ||
-      this.tracks.some(({ b, view: v }) => Math.round(b.duration * 1000) !== v.endA - v.excerptOriginA)
+      this.tracks.some(({ b, view: v, ownOriginalMs }) =>
+        v.startA < v.excerptOriginA ||
+        (ownOriginalMs !== undefined && ownOriginalMs < v.endA - v.excerptOriginA) ||
+        Math.round(b.duration * 1000) !== (ownOriginalMs ?? v.endA - v.excerptOriginA))
     )
       return this.fail();
     if (!this.positioned) {
       this.positioned = true;
-      a.currentTime = this.target / 1000;
-      for (const { b, view: v } of this.tracks) b.currentTime = (this.target - v.excerptOriginA) / 1000;
+      // A redundant seek on Play can restart the two mobile decoders at
+      // different times even when both already show the requested frame.
+      if (Math.round(a.currentTime * 1000) !== this.target) a.currentTime = this.target / 1000;
+      for (const { b, view: v } of this.tracks) {
+        const local = this.target - v.excerptOriginA;
+        if (Math.round(b.currentTime * 1000) !== local) b.currentTime = local / 1000;
+      }
     }
     if (a.seeking || a.readyState < 3 || this.tracks.some(({ b }) => b.seeking || b.readyState < 3)) return;
     if (this.stalled) {
@@ -261,7 +363,23 @@ export class Playback {
     this.starting = true;
     const attempt = this.attempt;
     for (const { b } of this.tracks) b.muted = true;
-    void Promise.all([a.play(), ...this.tracks.map(({ b }) => b.play())])
+    // A resolved play() does not mean the audio clock is moving yet. Keep the
+    // other views on their aligned frame until the first tick. Bound the wait
+    // for coarse clocks and keep all retries inside the original access lease.
+    const startOthers = () => Promise.all(this.tracks.map(({ b }) => b.play()));
+    const ready = this.options.followAudioClock && !a.muted
+      ? new Promise<void>((release) => {
+          this.audioStart = {
+            position: Math.round(a.currentTime * 1000), until: this.options.now() + 350, release,
+          };
+        })
+      : undefined;
+    const primary = a.play();
+    const others = ready ? ready.then(() => {
+      if (attempt === this.attempt && this.starting && this.valid()) return startOthers();
+      return undefined;
+    }) : startOthers();
+    void Promise.all([primary, others])
       .then(() => {
         if (attempt !== this.attempt || !this.starting || !this.valid()) return;
         this.starting = false;
@@ -302,6 +420,22 @@ export class Playback {
     this.target = master;
     this.publish('playing');
     this.tracks.forEach((track, i) => {
+      const correction = track.correction;
+      if (correction) {
+        const gap = master - timeline[i]!;
+        // Some decoders briefly stop advancing on a rate change. Estimate
+        // that cost from both clocks before restoring normal speed.
+        const { rate, side, until } = correction;
+        const lost = master - correction.master - (timeline[i]! - side) / rate;
+        const settling = Math.min(140, Math.max(0, lost));
+        const remaining = rate > 1 ? gap + settling : -gap - settling;
+        if (remaining <= 10 || now() >= until) {
+          track.b.playbackRate = 1;
+          track.correction = undefined;
+          track.lastSample = now();
+        }
+        return;
+      }
       if (now() - track.lastSample >= 100) this.sample(master, times[i]!, i);
     });
   }
@@ -311,15 +445,37 @@ export class Playback {
     const { now } = this.options;
     const track = this.tracks[index]!;
     track.lastSample = now();
-    if (Math.abs(aMs - track.view.excerptOriginA - bMs) <= 80) {
+    if (track.correction) return;
+    const drift = aMs - track.view.excerptOriginA - bMs;
+    if (Math.abs(drift) <= 80) {
       track.misses = 0;
       return;
     }
     if (++track.misses < 3) return;
     const view = this.bounds;
     this.repairs = this.repairs.filter((at) => now() - at < 5000);
-    if (this.repairs.length >= 2) return this.fail();
+    if (this.repairs.length >= 2) return this.stop('failed', 'sync');
     this.repairs.push(now());
+    track.misses = 0;
+    // A hard restart repeats audio-device startup latency. For a confirmed
+    // small offset, let only the muted angle catch up or fall back in place.
+    // This counts as a repair and never suspends the lease or end checks.
+    const master = Math.round(this.options.a.currentTime * 1000);
+    const side = Math.round(track.b.currentTime * 1000) + track.view.excerptOriginA;
+    const gap = master - side;
+    if (gap * drift > 0 && Math.abs(gap) > 40 && Math.abs(gap) <= 400) {
+      const rate = gap > 0 ? 1.5 : 0.5;
+      try {
+        track.b.playbackRate = rate;
+        if (track.b.playbackRate === rate) {
+          track.correction = { master, side, rate, until: now() + 2 * Math.abs(gap) + 650 };
+          return;
+        }
+        track.b.playbackRate = 1;
+      } catch {
+        // Some native players only support normal speed. Use the checked seek.
+      }
+    }
     this.seek(this.target - view.startA);
   }
 }
