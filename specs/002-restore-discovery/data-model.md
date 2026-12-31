@@ -12,6 +12,17 @@ Evolve existing SQLite records with versioned migrations. The following are logi
 | Review and grant | source owner and version, discovery, precise bounds, membership revision, recipient IDs, permission type, revision | Proposed → trimmed → approved or declined. Approved → revoked or invalidated. Current group membership is snapshotted on confirmation. Delivery of a permanent copy requires a separate decision. |
 | Guest and upload | verified guest, event, expiring one-time link digest, notice preference, upload ID, byte reservation, per-file state | Pending → verified → returned or removed. Upload selected → validating → normalizing → revalidated → ready, canceled or failed. Release scratch space and quota on every terminal outcome. |
 
+## US7 additions
+
+Use additive records and stable existing account keys. Test upgrade and rollback on populated disposable data.
+
+| Record | Keys and state | Invariant |
+|---|---|---|
+| Speech consent and job | Owner, recording version, revision, provider, language, format, status | Recheck on dispatch and publication. Revoked or stale work cannot publish. |
+| Speech evidence and draft | Job, source, timed words, cues, embedding version, provenance | Keep local and hosted sources distinct. Never replace authored cues. Purge withdrawn hosted derivatives, including indexes and cached previews. |
+| Identity binding | Issuer, verified subject, existing local identity, linked time | Unique issuer and subject. Require verified proof to link. Callback state expires and is consumed once. Membership remains app-owned. |
+| Audit delivery | Opaque decision ID, action, revision, time, role, key, attempts and delivery status | Persist with local approval or withdrawal. Reuse one idempotency key across bounded retries of the same minimized event. No media or personal details. |
+
 ## Erasure
 
 Scope removal, disconnection, membership loss and deletion stop dependent work and reads immediately. Invalidate leases and discard stale results. Delete affected previews, cuts, derived evidence, indexes, imported copies and temporary files using the existing erasure queues with bounded retries. Preserve independent uploads, unrelated grants and legitimate delivery receipts. A visitor reset invalidates access before removing its Box versions, Pinecone data and local records. Keep only minimal redacted operational outcomes under the documented retention policy. Never claim to recall a delivered copy.

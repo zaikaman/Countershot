@@ -1,5 +1,15 @@
 # Research and decisions
 
+## Partner references
+
+The [US7 contract](contracts/partners.md) scopes Deepgram and WorkOS to optional hosted account features. Verify actual account entitlements and remaining budget at activation.
+
+- [Fly connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) distinguishes usable, restricted and available providers. Check the actual calling Sprite, including Custom API support. Never infer a grant from a partner logo.
+- Deepgram documents [pre-recorded transcription](https://developers.deepgram.com/docs/pre-recorded-audio), [timed utterances](https://developers.deepgram.com/docs/utterances) and [dominant-language detection](https://developers.deepgram.com/docs/language-detection). Validate the exact supported model and language. Check [data handling](https://developers.deepgram.com/trust-security/your-data) and [pricing](https://deepgram.com/pricing) before transfer. Model improvement is enabled by default. Request metadata can remain after opting out.
+- WorkOS [Magic Auth](https://workos.com/docs/authkit/magic-auth) and [sessions](https://workos.com/docs/authkit/sessions) support a hosted return flow. [Audit events](https://workos.com/docs/reference/audit-logs/event/create) require organization routing and support idempotency. Check [retention](https://workos.com/docs/audit-logs) and [pricing](https://workos.com/pricing). Keep personal event membership independent of the audit organization.
+
+## Original decisions
+
 Evidence reflects the starting working tree on 2026-12-31. Confirm external state again at release.
 
 | Decision | Evidence and rationale | Alternative considered |

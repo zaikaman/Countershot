@@ -2,14 +2,82 @@
 
 **Work on `main` · Feature 002** · [Spec](spec.md) · [Plan](plan.md) · [Research](research.md) · [State](data-model.md) · [Contracts](contracts/discovery.md) · [UI verification](quickstart.md)
 
-**Follow phase order.** Existing IDs stay stable. After T048 run T064–T071, then resume at T049. Keep the working consumer app and restore a genuine no-signup discovery. A person hearing a laugh should be able to ask about it, leave and later see the moment from another camera. The staged meeting must tell its own true story. Show one angle first.
+## Hackathon mode
 
-**Completion rules**
+**Run only the assigned pass.** Agent 5 (T072–T075) → Agent 5.5 (T084–T088) → Agent 6 (T076–T079) → Agent 7 (T080–T083). Follow this order even though the IDs are not consecutive. The target is a stranger opening **Try Countershot**, asking about a missed reaction, seeing real work done while away, reviewing the exact seconds and watching both sides with one soundtrack.
 
-- Every box starts open because this is a new acceptance pass. Inspect existing code first. Preserve working behavior and prove it on the candidate. Implement missing parts and fix regressions. Do not rebuild a working feature to satisfy a verb.
-- Use the IDs below within 002 only. Record evidence and check off each completed task here. Keep blocked tasks open with the precise blocker, next action and available local evidence. Continue independent work. A prior release report, an API success or a screenshot alone cannot close a UI journey.
-- Follow `AGENTS.md`, PowerShell, Taste for UI design, implementation and review, and the [constitution](../../.specify/memory/constitution.md). Use real browser controls as prescribed in [quickstart](quickstart.md). Add tests before behavior changes. Never weaken a threshold or replace a live dependency with a scripted success.
-- All paths are repository-relative. `[P]` marks disjoint work within a phase after its prerequisites. FR and SC refer to the [spec](spec.md). V1–V7 are the [hands-on scripts](quickstart.md). An external release action requires applicable authorization.
+This order supersedes earlier prompts, phase prerequisites and repeated verification instructions in the plan, handoff and quickstart for the hackathon. Use the [plan](plan.md) for architecture and [V1–V8](quickstart.md) for the relevant UI steps. T001–T031 are completed history. T032 and the remaining original checklists below are preserved for full acceptance later. They do not block starting a pass. Check an original task only if its entire scope is independently satisfied. Keep partial work open and cite reusable evidence so it is not repeated.
+
+**Working agreement**
+
+- Work sequentially on `main` with PowerShell, no rg. Use Taste for all UI work. Read [handoff](handoff.md) and the relevant [evidence](evidence.md). Preserve other changes. Record only new evidence and the next action. Stop at the assigned boundary.
+- Add focused automated regressions for changed behavior, including integration or contract tests for changed boundaries. Use `npm run verify:quick` or focused tests during edits. Run `npm run verify:affected -- --files <comma-separated-paths>` once for the actual pass diff. If it expands to full verification, run the relevant suites directly during development. For changed UI use focused Playwright coverage and try the changed path through visible controls on desktop and phone layouts. No duplicate runs for unchanged inputs. Only Agent 7 runs the clean release suite.
+- Preserve consent, privacy, permissions, revocation, attribution, cleanup and budget. No unapproved transfers, spending, outreach, push, deployment or publication. Separate live, local and emulated results. If blocked, keep that box open, record why, and continue independent work. Never hide an outage behind simulated success.
+
+### Agent 5 — Event discovery and mobile essentials
+
+**Acceptance** Two independent profiles discover another camera inside a private event without making a wish. A phone guest can contribute supported recordings and return to review.
+
+- [ ] T072 [US4] In `tests/integration/events.test.ts` and `tests/browser/event-discovery.spec.ts` cover join and later arrival with zero requests, duplicate suppression, owner-only previews, late joiner denial and revocation. Reuse existing cases. (FR-009, FR-010)
+- [ ] T073 [US4] Close gaps in `server/events.ts`, `shared/events.ts`, `server/workspaces.ts` and `web/src/Events.tsx`. Reuse scheduled work. Explain scope, keep automatic discoveries distinct from wishes and preserve explicit approval of exact seconds and current viewers. Verify decline, stale access and loss of playback within two seconds. Test upgrades if storage changes. (FR-009, FR-010, FR-011)
+- [ ] T074 [US5] Fix only blockers in `web/src/GuestAccess.tsx` and `web/src/Library.tsx` for link or QR entry, verified email return, multi-select supported MP4s and clear per-file errors. Keep unsupported formats explicit. Cover a good and rejected file, expired or reused link and selected-only intake in `tests/browser/guest-return.spec.ts` or existing equivalent. (FR-012, FR-013)
+- [ ] T075 [US4] Run focused V4/V5 through visible controls. Observe the owner trim and approve, the recipient play, and the effect of withdrawal. Check a phone guest can return through a controlled inbox. Record build, outcomes, real versus simulated dependencies and open limits in `specs/002-restore-discovery/evidence.md`. Hand off the working guest return and review paths to Agent 5.5. Keep authentication separate from joining. (SC-003, SC-004, SC-006)
+
+### Agent 5.5 — Find spoken moments and verify returning owners
+
+**Acceptance** V8 on the account service. An owner opts in, finds a phrase in a supported non-English recording and reviews timed captions. A returning member signs in passwordlessly, explicitly joins, approves a cut and sees a private history of approval and withdrawal. Try Countershot and the legacy sample stay isolated and signup-free.
+
+**Order** After T075, run T084 → T085 and T086 → T087 → T088, then hand off to T076. Speech and sign-in have independent tests. Use one writer for shared routes. See [integration contract](contracts/partners.md). Complete local work with deterministic doubles if live access is unavailable. Leave unmet live proof open for Agent 7.
+
+- [ ] T084 [US7] Check the [provider notes](research.md) and document available grants, AuthKit callback, audit organization, model/language support, retention, actual costs, switches and rollback in `docs/operations.md`. Add default-off, server-only configuration in `scripts/workspace.ts` and `server/workspaces.ts`. Test disabled startup, required planner behavior and visitor isolation in `tests/contract/workspaces.test.ts`. (FR-017, FR-018, FR-019)
+- [ ] T085 [US7] Cover opt-in, multilingual phrase search, timing, validation, outage and withdrawal in `tests/integration/memory.test.ts`. Add `server/integrations/deepgram.ts` and connect `server/memory.ts`, `server/memory-rank.ts`, `server/media/captions.ts`, `web/src/MemoryFinder.tsx` and `web/src/Captions.tsx`. Send only consented stripped mono audio. Preserve local inference, authored captions and deterministic alignment. Remove withdrawn derivatives and reject stale work. (FR-017, SC-008)
+- [ ] T086 [US7] Test AuthKit return, replay, invite separation and account isolation in `tests/integration/guest-access.test.ts`. Add optional WorkOS Magic Auth in `server/integrations/workos.ts`, `server/workspace-accounts.ts`, `server/guest-access.ts`, `web/src/Account.tsx` and `web/src/GuestAccess.tsx`. Bind verified subjects to existing app sessions. Preserve local and legacy sign-in, notices and recovery. No silent linking by email. (FR-018, SC-008)
+- [ ] T087 [US7] Test redaction, outage, duplicate delivery and viewer denial in `tests/integration/events.test.ts`. Record owner approval and revocation in `server/events.ts` and deliver sanitized WorkOS Audit Logs through `server/reconciliation.ts`. Show owner-only history in `web/src/Events.tsx`. Keep access decisions local, including the two-second playback lease. Verify additive upgrades in `tests/contract/workspace-upgrade.test.ts`. (FR-019, SC-008)
+- [ ] T088 [US7] Add focused desktop and phone cases in `tests/browser/partners.spec.ts`. Exercise V8 through visible controls, including no-provider mode, and verify real authorized transcription, sign-in and audit delivery separately. Update `docs/privacy.md` and `docs/private-search-and-guests.md`. Record mode, proof and precise live blockers in `specs/002-restore-discovery/evidence.md` and `specs/002-restore-discovery/handoff.md`. Never mark a double as hosted proof. (FR-017, FR-018, FR-019, SC-008)
+
+### Agent 6 — New footage and judge-facing polish
+
+**Acceptance** One additional verified pair makes the missing reaction obvious. The five AMI excerpts and existing late-arrival challenge still work. Polish the highest-impact screens after choosing the footage.
+
+- [ ] T076 [US6] Use `docs/footage-research.md` to find the first strong eligible pair outside AMI. Check primary sources, exact use rights, credits, privacy, music, captions and shared audio. Measure under 100 ms error against an independent visual cue and reject a plausible wrong take. Prioritize a visible reaction. Stop searching once one pair passes. (FR-015, SC-007)
+- [ ] T077 [US6] Cover the new pair, isolation and a wrong take in `tests/integration/demo-service.test.ts` and `tests/browser/demo-entry.spec.ts`. Add authorized assets via `fixtures/visitor/manifest.json`, `server/demo/inputs.ts`, `server/demo/library.ts` and visitor packaging in `infra/pack-demo.mjs` and `scripts/verify.ps1`. Preserve AMI pins, roles and withheld arrival. Never hardcode a match. (FR-002, FR-016)
+- [ ] T078 [US1] Use Taste on `web/src/Entry.tsx`, `web/src/Demo.tsx` and `web/src/BothSides.tsx` plus the related wish and review screens. Prioritize one-click entry, one original angle, an editable question, honest search history, clear consent and a synchronized reveal. Check mobile fit, keyboard access, captions, audio, replay and outage recovery. Polish the account-only speech, AuthKit and audit states from Agent 5.5 without adding provider calls or sign-in to either sample. (FR-001, FR-011, FR-013)
+- [ ] T079 [US6] Run V7 and the changed V1/V2 and V8 steps on desktop and phone layouts. Watch with sound and muted. Record the new discovery, wrong take, retained AMI activities and distribution limits in `specs/002-restore-discovery/evidence.md`. If clearance or matching fails, keep the AMI experience functional, leave unmet footage tasks open and hand off the exact blocker. No AMI-only pass for V7. (SC-001, SC-007)
+
+### Agent 7 — Final QA, submission materials and authorized release
+
+**Acceptance** The tested release serves the real no-signup journey. A judge can cause a discovery, inspect the work and control the reveal. Prepare submission materials privately even if live access is blocked.
+
+- [ ] T080 Check `docs/operations.md` and `docs/private-demo-setup.md` first. Review T088 and resolve remaining live integration gates early. Confirm visitor STOP status, actual ledger and budget, cleanup and provider access, expiry, scheduler, capacity and rollback. Keep admission closed until authorized and safe. Request any missing release permissions early and continue local QA. Test the candidate signed out in two isolated sessions. Fix only material blockers and retest changed paths. (FR-003, FR-014)
+- [ ] T081 Review the release diff, media rights, build inputs and `.github/workflows/ci-cd.yml`. Run `npm run verify:release` once on the clean final candidate using `scripts/verify.ps1`. Record revision, input digest, failures and tested scope in `specs/002-restore-discovery/evidence.md`. Rerun only after a failure or changed release inputs. No redundant full suite. (FR-014, SC-006)
+- [ ] T082 Verify competition requirements and prepare `docs/entry-draft.md`, credits, accessible links and the private captioned walkthrough using authorized footage. Show the real discovery and label any time cuts. Update `README.md` with the four services’ actual roles. Distinguish the signed-out experience from authorized account evidence. Claim only verified integrations. Verify signed-out links before use. Public posting and contest submission require separate approval. (FR-014)
+- [ ] T083 With authorization, push and follow CI, confirm deployment and build identity, then check the public homepage on desktop and phone. Verify Try and V7 on the featured pair. Separately use the AMI challenge for real search → wrong and correct arrivals → return to one owner review → approval → synchronized reveal → withdrawal. Reuse valid scheduled-wake evidence for unchanged infrastructure. Reprove any changed live boundary. Run V8 separately on a hosted test account. Reuse valid evidence and record redacted allowed and denied outcomes for Box, Pinecone, Deepgram and WorkOS, identifying actual connector versus direct routes. Record results, remaining limits and teardown owner in `docs/release-audit.md` and `specs/002-restore-discovery/handoff.md`. Keep this open if public access or required partner verification is missing. (SC-001, SC-002, SC-004, SC-006, SC-007, SC-008)
+
+**Stop here during the hackathon.** A release decision is separate from full product acceptance.
+
+## Original feature record and post-hackathon backlog
+
+Keep T001–T031 as evidence. After the event, reconcile each remaining task with the four passes above. Resume only missing checks or work. Preserve the original IDs, dependencies, acceptance scope and evidence.
+
+| Deferred work | Original tasks |
+|---|---|
+| Natural Box renewal and the outstanding two-owner proof | T032 |
+| Extended event permutations, multi-angle export and recovery checks | T033–T041 |
+| Full MOV/HEVC intake, interrupted batch recovery and physical-device coverage | T042–T048 |
+| Wider footage search, additional pairs and full distribution review for later uses | T064–T071 |
+| Whole-product polish, device and accessibility matrix, reliability drills, documentation and broader release checks | T049–T063 |
+
+Only the remaining scope is deferred. Access control, use rights, applicable safety checks and the live judge journey stay in the competition passes. The following original instructions apply when resuming the full backlog.
+
+### Partner expansion after the competition
+
+After T084–T088, reuse the tests and receipts already obtained. These tasks are excluded from every hackathon pass.
+
+- [ ] T089 [US7] Extend `server/memory.ts`, `server/owner-inference.ts`, `scripts/memory-models.py` and `web/src/MemoryFinder.tsx` for anonymous speaker labels, speaker-aware queries, broader language evaluation, long-form caption pagination, embedding upgrades and sustained queue performance. Test cue boundaries, full transcript tails, retry and erasure in `tests/integration/memory.test.ts`. (FR-017)
+- [ ] T090 [US7] Design and rehearse full hosted AuthKit migration, recovery, passkeys and OAuth in `server/workspace-accounts.ts`, `server/guest-access.ts` and `tests/contract/workspace-upgrade.test.ts`. Preserve account and guest identity, invitations, existing grants, revocations, notice delivery, local mode and rollback. (FR-018)
+- [ ] T091 [US7] Expand the audit queue in `server/reconciliation.ts` to wishes, candidate reviews, trims, declines, grant decisions, group sharing, Box import/export, speech consent and deletion, and organization changes. Cover reconciliation, retention, role visibility and prolonged failures in `tests/integration/events.test.ts`. (FR-019)
+- [ ] T092 [US7] After T090, design optional WorkOS organization events, SSO/domain policy and Directory Sync in `server/events.ts` and `web/src/Events.tsx`. Verify webhook signatures, replay protection, idempotent removal, derived-clip erasure and two-second playback cutoff in `tests/integration/events.test.ts`. Preserve personal events without SSO. (FR-018, FR-019)
+- [ ] T093 [US7] After T089–T092, complete the broader provider failure, migration, deprovisioning, accessibility, 15-minute cleanup and cost checks in `tests/browser/partners.spec.ts` and `docs/operations.md`. Update `docs/contracts.md` and `docs/deployment.md` with measured results, retention and rollback. (FR-017, FR-018, FR-019)
 
 ## Phase 1: Setup and baseline
 
@@ -69,12 +137,12 @@
 **Goal** Deliver independent personal matching over authorized libraries and honest multimodal search.
 **Independent test** V3 from an empty account with no invite, then verify a second owner's independence.
 
-- [ ] T026 [P] [US3] Extend `tests/integration/owner-box.test.ts` for nested folders, multiple roots, exclusions, all owned, shared-but-unowned, new versions, token renewal, disconnection and incomplete inventory. (FR-006)
-- [ ] T027 [P] [US3] Extend `tests/integration/solo.test.ts` and `tests/integration/memory.test.ts` for zero-wish discovery, edited copies, silent media, paraphrases, absence, consent withdrawal mid-job and unavailable providers. (FR-007, FR-008)
-- [ ] T028 [US3] Complete selection and revocation in `server/integrations/owner-box-catalog.ts`, `server/owner-box.ts` and `web/src/BoxCollection.tsx`. Explain actual Box grant versus app scope. Invalidate stale work and affected derived data without touching independent copies. (FR-006)
-- [ ] T029 [US3] Verify and repair initial and incremental zero-wish discovery in `server/solo.ts`, `server/owner-edits.ts` and `server/personal-match.ts`. Use reliable capture time and sound, tolerate absent dates, reject duplicates and avoid turning ambiguous or partial checks into misses. (FR-007)
-- [ ] T030 [US3] Exercise real speech, sound and picture inference in `server/memory.ts`, `server/memory-rank.ts` and `server/owner-inference.ts`. Pin evidence to consent and version. Clear withdrawn features, disclose mandatory planning, and preserve existing playback when analysis fails. Cover failure in `tests/integration/required-planner.test.ts`. (FR-008)
-- [ ] T031 [US3] Connect empty setup, automatic discoveries, fresh questions, evidence, instant correction and personal playback in `web/src/Solo.tsx`, `web/src/Evidence.tsx` and `web/src/RequestMoment.tsx`. Add a no-invite browser flow in `tests/browser/owners.spec.ts`. (FR-007)
+- [X] T026 [P] [US3] Extend `tests/integration/owner-box.test.ts` for nested folders, multiple roots, exclusions, all owned, shared-but-unowned, new versions, token renewal, disconnection and incomplete inventory. (FR-006)
+- [X] T027 [P] [US3] Extend `tests/integration/solo.test.ts` and `tests/integration/memory.test.ts` for zero-wish discovery, edited copies, silent media, paraphrases, absence, consent withdrawal mid-job and unavailable providers. (FR-007, FR-008)
+- [X] T028 [US3] Complete selection and revocation in `server/integrations/owner-box-catalog.ts`, `server/owner-box.ts` and `web/src/BoxCollection.tsx`. Explain actual Box grant versus app scope. Invalidate stale work and affected derived data without touching independent copies. (FR-006)
+- [X] T029 [US3] Verify and repair initial and incremental zero-wish discovery in `server/solo.ts`, `server/owner-edits.ts` and `server/personal-match.ts`. Use reliable capture time and sound, tolerate absent dates, reject duplicates and avoid turning ambiguous or partial checks into misses. (FR-007)
+- [X] T030 [US3] Exercise real speech, sound and picture inference in `server/memory.ts`, `server/memory-rank.ts` and `server/owner-inference.ts`. Pin evidence to consent and version. Clear withdrawn features, disclose mandatory planning, and preserve existing playback when analysis fails. Cover failure in `tests/integration/required-planner.test.ts`. (FR-008)
+- [X] T031 [US3] Connect empty setup, automatic discoveries, fresh questions, evidence, instant correction and personal playback in `web/src/Solo.tsx`, `web/src/Evidence.tsx` and `web/src/RequestMoment.tsx`. Add a no-invite browser flow in `tests/browser/owners.spec.ts`. (FR-007)
 - [ ] T032 [US3] Run V3 with two controlled Box owners. Check scheduled renewal at natural expiry separately from forced refresh, reconnect, scope narrowing and disconnection. Record actual cue results and residual limits in `specs/002-restore-discovery/evidence.md`. (SC-003, FR-006)
 
 ## Phase 6: US4 — Discover and share inside an event (P1)
@@ -139,7 +207,7 @@
 - [ ] T062 Test the deployed homepage signed out on desktop and phone. Repeat V1–V5 and V7 with controlled identities and approved media, especially two independent visitor decisions, the sleeping service, role review, revocation and real consumer signup. Record live evidence in `docs/release-audit.md`. A health check cannot close this task. (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006, SC-007)
 - [ ] T063 Reconcile every requirement, proof link, limitation, grant renewal and cleanup owner in `specs/002-restore-discovery/evidence.md` and `docs/implementation-checklist.md`. Verify signed-out submission links and prepare the handoff. Report incomplete items individually. Publication of posts and contest entry require separate authorization. (FR-014, SC-006)
 
-## Dependencies and execution order
+## Post-hackathon dependencies and execution order
 
 1. T001 → T002–T004 → T005–T008. Use existing data and code to unblock local work. Record provider restrictions where they apply.
 2. US1 first. US2 account work and US3 can start after foundations. Integrate visitor arrivals after T011–T013. Coordinate edits to `server/workspaces.ts`, `server/events.ts` and `web/src/Solo.tsx`. Start the long-running checks at T022 and T032 as soon as feasible.
@@ -157,7 +225,8 @@
 | US4 | T033 event jobs and T034 audience playback |
 | US5 | T042 guest identity and T043 phone ingestion |
 | US6 | T064 candidate rights and T065 catalog tests |
+| US7 | T085 speech cases and T086 identity cases after T084 |
 
-## Implementation strategy
+## Full product implementation strategy
 
-Start with the smallest useful release slice, V1 from public entry to personal reveal in a controlled environment. Then complete V2 through V5, V7 for new footage and V6 for product polish. This first slice is a checkpoint. Completion requires all six stories and the final release evidence. When an external action is blocked, name its owner and the exact step required. Resume from the first unchecked actionable task, without repeating completed setup or substituting a percentage for evidence.
+Start with the smallest useful release slice, V1 from public entry to personal reveal in a controlled environment. Then complete V2 through V5, V8 for partner features, V7 for new footage and V6 for product polish. This first slice is a checkpoint. Completion requires all seven stories and the final release evidence. When an external action is blocked, name its owner and the exact step required. Resume from the first unchecked actionable task, without repeating completed setup or substituting a percentage for evidence.

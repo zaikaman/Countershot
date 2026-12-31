@@ -1,7 +1,6 @@
 # Local agent and IDE metadata
 .agents
 .specify
-AGENTS.md
 .DS_Store
 Thumbs.db
 *.tmp

@@ -8,6 +8,12 @@ Close the gap between the working account product and the discovery promised in 
 
 Read [001 architecture](../001-find-another-view/plan.md), [current contracts](../../docs/contracts.md), [competition plan](../../docs/competition-implementation-plan.md), [release audit](../../docs/release-audit.md) and [test performance](../../docs/test-performance.md). This feature supersedes the earlier decision to leave visitor access stopped as an end state. Keep the service closed until safe release. Preserve the established mandatory planning contract for new hosted searches, account isolation and the older public sample. The earlier independent benchmarks and extra outside viewer remain deferred. Verification of actual flows remains mandatory.
 
+## Hackathon sequence
+
+The [active task ranges](tasks.md) govern this competition. Agent 5 handles event and guest essentials. Agent 5.5 adds optional hosted Deepgram and WorkOS in T084–T088. Agent 6 handles new footage and polish. Agent 7 owns release verification. Original phase dependencies below apply to the full backlog. T089–T093 retain the expanded integration scope.
+
+Use the [partner contract](contracts/partners.md) and [V8](quickstart.md) for US7. The account Machine owns sign-in, permissions, transcript provenance and audit delivery state. Verify provider routing before enabling it. Protect the no-signup path. Time-aligned captions assist replay while original acoustic evidence drives matching. Test failure, erasure and authorization alongside each changed boundary.
+
 ## Technical Context
 
 - **Runtime and structure** Strict TypeScript, Node 24, React 19, Vite, Express 5, SQLite, FFmpeg/FFprobe 8, existing Python evidence jobs. Windows development in PowerShell, Fly Linux deployment. Use existing npm lockfile and tests.
@@ -20,7 +26,7 @@ Read [001 architecture](../001-find-another-view/plan.md), [current contracts](.
 
 **Before research — pass.** Extend current domain owners and keep the public sample, account and visitor trust boundaries distinct. Integration tests must cover connector, storage, permission and media changes. Contract tests plus browser tests must cover denial, interruption, stale sessions and recovery. Use only synthetic or cleared test media. Require specific owner, cut and recipient approval. Keep documentation and diffs focused.
 
-**After design — pass for planning.** Scope and version checks, erasure and explicit review are specified in [state rules](data-model.md) and [contracts](contracts/discovery.md). Storage changes need migration and rollback tests. [Verification](quickstart.md) distinguishes automated, hands-on, physical and deployed evidence. No test pass or publication is implied by this assessment. No exceptions.
+**After design — pass for planning.** Scope and version checks, erasure and explicit review are specified in [state rules](data-model.md), [discovery](contracts/discovery.md) and [partner contracts](contracts/partners.md). Storage changes need migration and rollback tests. [Verification](quickstart.md) distinguishes automated, hands-on, physical and deployed evidence. No test pass or publication is implied by this assessment. No exceptions.
 
 ## Project Structure
 
@@ -62,7 +68,7 @@ At planning time `main` was five commits ahead of remote `c5c7d03`. Keep those c
 | Visitor workspace and deployment | `server/demo/service.ts`, `web/src/Demo.tsx`, admission, build and cleanup scripts, related tests |
 | Discovery acceptance and follow-up | `specs/002-restore-discovery/tasks.md` with its design documents and supporting source references. Follow with one working increment per story when implemented |
 
-Review hunks in shared entry points and manifests. Include required tests, release inputs and documentation with the behavior they cover. Test each proposed snapshot without depending on unstaged files. Combine coupled changes if splitting would break a build. No blanket staging, date manipulation, forced push or history rewrite. A single authorized push can publish multiple verified local commits. Check the actual workflow first because `main` can deploy. Local `AGENTS.md` and `.specify/feature.json` are ignored. Keep the numbered spec self-contained and document the active directory in the tracked README at handoff.
+Review hunks in shared entry points and manifests. Include required tests, release inputs and documentation with the behavior they cover. Test each proposed snapshot without depending on unstaged files. Combine coupled changes if splitting would break a build. No blanket staging, date manipulation, forced push or history rewrite. A single authorized push can publish multiple verified local commits. Check the actual workflow first because `main` can deploy. The local `.specify/feature.json` selects the feature in this workspace. Keep the numbered spec self-contained and document the active directory in the tracked README at handoff.
 
 ## Complexity Tracking
 

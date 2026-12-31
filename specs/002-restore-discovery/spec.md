@@ -65,6 +65,16 @@ A child opens a present. Dad laughs behind the camera. Someone asks to see his r
 2. **Given** my selected instant, **when** I search and reveal the verified view, **then** the second camera shows a reaction missing from the first, even with sound muted. I can inspect credits and replay with one soundtrack.
 3. **Given** a wrong take or unavailable source, **when** I search, **then** no fabricated result appears. The existing meeting, wish and review remain usable.
 
+### User Story 7 - Find a spoken moment and return privately (Priority: P1)
+
+**Why this priority** A person can search for something they heard, understand a clip on mute and check who authorized the shared moment.
+
+**Independent test** V8 on a controlled account with two people. The public sample stays accessible without sign-in.
+
+1. **Given** my recording, **when** I allow Deepgram for this version, **then** a supported spoken phrase takes me to the right instant and I can review timed draft captions without losing my own edits.
+2. **Given** an invitation, **when** I sign in with WorkOS, **then** joining and granting access remain separate decisions. A reused return link cannot sign me in again.
+3. **Given** an approved clip, **when** I withdraw it, **then** access stops within the current lease and I see the actual decision history even if audit delivery is delayed.
+
 ### Edge Cases
 
 Test ambiguous repeated laughter, silent footage, wrong take, same file twice, altered or removed sources, interruptions, membership changes during review, missed notices, unavailable analysis, exhausted allowance, stalled playback, stale tabs and a visitor reset during processing.
@@ -91,6 +101,10 @@ Test ambiguous repeated laughter, silent footage, wrong take, same file twice, a
 - **FR-015** Assess the additional recordings in the [footage research](../../docs/footage-research.md) for permitted use, usable sound, correct timing and visible reaction. Add at least one verified pair from another event alongside all five meeting excerpts. Show accurate credits, edits and captions.
 - **FR-016** Feature the strongest eligible new reaction in Try Countershot with an editable question, real search and synchronized reveal. Keep the existing personal discovery, waiting wish, separate review and role boundaries working.
 
+- **FR-017** Offer per-recording opt-in Deepgram speech search and timed caption drafts in supported languages. Preserve local speech and authored captions. Show failures and remove withdrawn derivatives. Transcripts cannot establish alignment or identity.
+- **FR-018** Offer optional WorkOS passwordless access for hosted owners and guests. Preserve existing identities, invitation consent, notices, local mode and signup-free samples.
+- **FR-019** Record approval and withdrawal privately. Send minimized events to WorkOS Audit Logs, distinguish pending and delivered status, and enforce access independently of delivery.
+
 ### Key Entities
 
 An owner controls recordings and search scope. A visitor has a temporary workspace and role. An event groups consenting members. A discovery links aligned instants. A wish records an explicit request and history. A review belongs to the source owner. A grant names the excerpt, audience and permitted use.
@@ -107,6 +121,8 @@ An owner controls recordings and search scope. A visitor has a temporary workspa
 - **SC-006** Complete every critical journey through visible controls on the release candidate, including keyboard and phone layouts. Verify public entry, unattended work and playback on the deployed build. Record every unverified step separately.
 
 - **SC-007** On desktop and phone, one newly added pair reveals a previously unseen reaction with less than 100 ms absolute alignment error against an independently marked cue. A plausible wrong take unlocks zero clips. All five meeting excerpts remain available to their designated roles.
+
+- **SC-008** V8 finds a supported non-English phrase, shows a draft on mute and removes hosted evidence after withdrawal. One verified return grants zero automatic memberships. One approval and one revocation produce two distinct audit events despite retries. Both sample experiences make zero calls to the new services.
 
 ## Assumptions
 

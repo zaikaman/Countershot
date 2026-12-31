@@ -1,10 +1,21 @@
 # Discovery handoff • 31 December 2026 UTC
 
-**US2 complete (T018–T025).** This pass covers T018–T025 on local main from `0839792`, including authorized hosted T022–T025 verification on 31 December 2026 UTC. [Tasks](tasks.md) marks T018–T025 complete. No later implementation tasks (T026+) were executed. No push or deployment by this handoff (release 19 deployed from the user's push of `f5d9fbc`).
+**US3 personal discovery, T026–T032 only.** Local main from `b44156e`, implementation `12c1500`. See [tasks](tasks.md) and [V3 evidence](evidence.md#us3--t026t032--personal-discovery-and-v3). No push, deployment, cloud file change, hosted visitor run or paid model call. T033 and later work remains outside this pass.
+
+## Hackathon routing
+
+Start with the first unfinished pass in [tasks.md](tasks.md). Agent 5 → 5.5 → 6 → 7. Agent 5.5 owns T084–T088 and [V8](quickstart.md) for Deepgram and WorkOS on real accounts. Visitor access stays separate. Keep provider approvals, modes and any remaining live checks explicit.
+
+## Personal discovery
+
+- Start with an empty account. Turn on private discovery, then add two recordings in Library. Discovery checks for matching sound automatically without a wish, partner or planning call. Recording times can prioritize checks and corroborate alignment. Missing clocks are fine. For speech, sounds or pictures, choose **Find a moment with words** in Discoveries, enable the desired sources and select a suggestion to correct its time. Manual angle search needs separate planning approval. Only a completed miss offers **Keep looking**.
+- Box’s OAuth grant covers the account. Countershot restricts imports to owned videos in the selected tree, minus exclusions. A read-only grant permitted listing but returned HTTP 403 for the trial video. Excluding the blocked video restored a complete inventory. Keep read-only as the default. The wider read/write setting requires distinct informed approval. The live test did not authorize it.
+- Both owners tested with private local copies. The controlled transport exercised successful Box downloads, reconnect and retirement of affected results. Natural renewal and disconnection results are recorded separately in [the live checks](evidence.md#t032-live-box-and-local-media). The optional real-model browser run requires the verified local model directory and Python. The mandatory planner was a local double.
+- No test approval carries over to future live accounts or hosted work. Preserve independent copies, opt-in by modality and version checks on late results. The public deployment and earlier US2 operations record remain unchanged.
 
 ## Upcoming footage phase
 
-After T048, run **Phase 8 (US6, T064–T071)** before T049. Existing IDs stay unchanged. Use the [Gemini shortlist](../../docs/footage-research.md) to expand the visitor library and feature a new, verified reaction. Preserve the five AMI recordings and their separate activities. V7 requires a new pair, real matching and hands-on playback. Existing US1 evidence covers the meeting baseline only. Resume polish at T049 after the footage pass.
+After Agent 5.5, Agent 6 runs T076–T079. T064–T071 remain the full post-competition acceptance scope. Use the [Gemini shortlist](../../docs/footage-research.md) to expand the visitor library and feature a new, verified reaction. Preserve the five AMI recordings and their separate activities. V7 requires a new pair, real matching and hands-on playback. Existing US1 evidence covers the meeting baseline only. Polish the competition path in T078, then hand off to Agent 7.
 
 ## Background checks
 
@@ -19,7 +30,7 @@ After T048, run **Phase 8 (US6, T064–T071)** before T049. Existing IDs stay un
 - On Alex’s Home, play the board recording, adjust the question or mark, then search. The waveform is measured from seat-02. Keep the mark independent of the moving playhead. Do not reveal the second view until requested. A time match is evidence of common sound. It does not identify a speaker. The opening uses the regular personal search and player.
 - Preserve the three separate activities. The early laugh is a personal discovery. The later exchange produces a private workshop request in Jo’s Inbox. The drawing wish on room-01 is still waiting. Jo can access contributions through Events. Keep seat-01 outside the arrival inventory until contributed. A wrong or ambiguous arrival must never unlock playback. [Evidence](evidence.md) includes the offsets for tests. The product must compute its own results.
 - Keep visitor cookies, generations, role revisions and account state isolated. Never reuse an unverified cleanup slot. Reset clears one visit. The local harness uses simulated Box and Pinecone with a controlled timing planner. Live admission still requires its own metering, worker, release and cleanup checks.
-- Repeat public V1 at T062. Preserve the distinction between user requests, immediate checks, interrupted scans, retries and scheduled work in both the receipt and the UI.
+- Repeat public V1 at T083. Preserve the distinction between user requests, immediate checks, interrupted scans, retries and scheduled work in both the receipt and the UI.
 
 ## Verification
 
@@ -29,6 +40,6 @@ For the earlier US1 pass, local verification passed 324/324 in the full run, 62/
 
 ## Gates for future live work
 
-The [operations record](../../docs/operations.md#002-t004--read-only-reconciliation-31-december-2026-05460559-utc) and [hosted V2 update](../../docs/operations.md#002-t022t023--independent-checks) capture the 31 December 2026 UTC state. After completing US2/T025 teardown, the visitor ledger holds `41` attempts (`0` unknown, `0` holds), `STOP` is in place, cleanup OAuth is revoked (`HTTP 401` read-back) and removed, outbound policy is restricted to `countershot.invalid`, and all `5` Sprites are `suspended`. Sprite spend-limit estimates (before credits): `a` `$0.16`, `b` `$0.17`, `c` `$0.15`, `demo` `$0.15`, `planner` `$0.02`. Obtain fresh authorization, invoice reconciliation, and a temporary cleanup grant before any further hosted visitor run. The next planned implementation phase is US3 (T026–T032). The [footage record](../../docs/footage-research.md#002-t003--verified-meeting-excerpts-31-december-2026-utc) covers only the five credited AMI excerpts. New hosting, external processing or publication requires a separate decision.
+The [operations record](../../docs/operations.md#002-t004--read-only-reconciliation-31-december-2026-05460559-utc) and [hosted V2 update](../../docs/operations.md#002-t022t023--independent-checks) capture the 31 December 2026 UTC state. After completing US2/T025 teardown, the visitor ledger holds `41` attempts (`0` unknown, `0` holds), `STOP` is in place, cleanup OAuth is revoked (`HTTP 401` read-back) and removed, outbound policy is restricted to `countershot.invalid`, and all `5` Sprites are `suspended`. Sprite spend-limit estimates (before credits): `a` `$0.16`, `b` `$0.17`, `c` `$0.15`, `demo` `$0.15`, `planner` `$0.02`. Obtain fresh authorization, invoice reconciliation, and a temporary cleanup grant before any further hosted visitor run. The hackathon event pass starts at T072. The [footage record](../../docs/footage-research.md#002-t003--verified-meeting-excerpts-31-december-2026-utc) covers only the five credited AMI excerpts. New hosting, external processing or publication requires a separate decision.
 
 [Baseline](baseline.md) and [T008 verification](evidence.md#t008-local-verification) describe the previous public and local builds. [Restore guidance](../../docs/deployment.md#workspace-upgrade-and-offline-restore-002-t008) applies to the whole stopped volume. Extend the populated contract test with each migration. Keep the planner ledger separate. US2 adds wake tables and a visitor scan reference. There is no new dependency.
