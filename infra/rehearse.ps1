@@ -12,6 +12,7 @@ function Invoke-RehearsalDocker {
 try {
   @{
     aOrigin='https://a.invalid'; bOrigin='https://b.invalid'
+    plannerOrigin='https://countershot-planner-test.sprites.app'
     BOX_ACCOUNT='11'; BOX_FOLDER='12'; BOX_OUTPUT_FOLDER='13'
     BOX_GATEWAY='http://sprite.internal/v1/gateway/box/test'
     PINECONE_GATEWAY='http://sprite.internal/v1/gateway/pinecone/test'
@@ -28,6 +29,11 @@ try {
     try {
       Invoke-RehearsalDocker exec $name mkdir -p "/home/sprite/data/$role" /home/sprite/private
       Invoke-RehearsalDocker cp "$stage/$role.env" "${name}:/home/sprite/private/role.env"
+      if ($role -eq 'a') {
+        ('fm2_'+[guid]::NewGuid().ToString('N')) | Set-Content -LiteralPath "$root/planner.token" -Encoding ascii
+        Invoke-RehearsalDocker cp "$root/planner.token" "${name}:/home/sprite/private/planner.token"
+        Invoke-RehearsalDocker exec $name chmod 600 /home/sprite/private/planner.token
+      }
       Invoke-RehearsalDocker cp "$stage/bootstrap/$role/store.sqlite" "${name}:/home/sprite/data/$role/store.sqlite"
       foreach($archive in 'dist/linux/runtime.tar.gz',"$stage/$role.tar.gz"){
         Invoke-RehearsalDocker cp $archive "${name}:/tmp/bundle.tgz"

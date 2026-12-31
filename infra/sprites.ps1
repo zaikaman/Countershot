@@ -13,6 +13,7 @@ param(
   [switch]$BoxReadAuthorized,
   [switch]$BoxWriteAuthorized,
   [switch]$PineconeAuthorized,
+  [switch]$PlannerAuthorized,
   [string]$PrivateRoot,
   [string]$FlyOrg = $env:FLY_ORG,
   [string]$MinFlyVersion = '0.5.34',
@@ -201,12 +202,20 @@ if ($Schedule) {
 }
 if (!$Authorized -or !$PrivateRoot) { throw 'Explicit authorization and private release directory required' }
 if (!$BoxReadAuthorized -or !$BoxWriteAuthorized -or !$PineconeAuthorized) {throw 'Preflight needs both provider permissions including disposable write'}
+if (!$PlannerAuthorized) {throw 'Initial installation requires a scoped planner grant for the requester.'}
 if ($Runner) {throw 'Use the isolated rehearsal for installation tests'}
 $manifest=Get-Content -Raw -LiteralPath "$PSScriptRoot/../dist/release-inputs.json" | ConvertFrom-Json
 if ($manifest.dirty -or $manifest.buildId -cnotmatch '^cs-[a-f0-9]{16}$') {throw 'Build from committed release inputs before live installation'}
 $stage=Join-Path $PrivateRoot $manifest.buildId
 $expected=Get-Content -Raw -LiteralPath "$stage/expected.json" | ConvertFrom-Json
 $operator=Get-Content -Raw -LiteralPath "$PrivateRoot/operator.json" | ConvertFrom-Json
+$plannerOrigin=$operator.plannerOrigin
+$plannerToken=Join-Path $PrivateRoot 'planner.token'
+if ($plannerOrigin -isnot [string] -or $plannerOrigin -cnotmatch '^https://countershot-planner-[a-z0-9]+\.sprites\.app$' -or
+    (Get-Content -LiteralPath "$stage/a.env") -cnotcontains "COUNTERSHOT_PLANNER_URL=$plannerOrigin" -or
+    !(Test-Path -LiteralPath $plannerToken -PathType Leaf) -or
+    (Get-Item -LiteralPath $plannerToken).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+    (Get-Content -Raw -LiteralPath $plannerToken).Trim() -cnotmatch '^fm2_[a-zA-Z0-9_+./=-]{30,}$') { throw 'Prepare the exact planning origin and private proxy grant first' }
 $runtime="$PSScriptRoot/../dist/linux/runtime.tar.gz"
 if ($expected.buildId -cne $manifest.buildId -or (Get-FileHash -LiteralPath $runtime).Hash -ne $manifest.archiveDigest) {throw 'Release changed'}
 foreach ($source in $manifest.inputs.PSObject.Properties) {
@@ -214,6 +223,10 @@ foreach ($source in $manifest.inputs.PSObject.Properties) {
 }
 if ($operator.pin.item -notmatch '^\d{1,32}$' -or $operator.pin.version -notmatch '^\d{1,32}$' -or $operator.pin.sha256 -cnotmatch '^[a-f0-9]{64}$') {throw 'Pin an authorized disposable input first'}
 $inventory=Invoke-ProvisionCommand @('flyctl','sprites','list','-o',$FlyOrg,'--json') | ConvertFrom-Json
+$planner=@($inventory.sprites | Where-Object name -CEQ 'countershot-planner')
+if ($planner.Count -ne 1 -or $planner[0].url.TrimEnd('/') -cne $plannerOrigin -or
+    $planner[0].url_settings.auth -cne 'sprite' -or $planner[0].labels -cnotcontains 'role:planning' -or
+    $planner[0].labels -cnotcontains 'planner:countershot-planner') {throw 'Unexpected planner identity or access policy'}
 $access=Invoke-ProvisionCommand @('flyctl','sprites','grants','list','-o',$FlyOrg,'--json') | ConvertFrom-Json
 $needed=@('a-to-b-exchange','a-to-c-query','b-to-a-status','b-to-c-compare')
 if ($access.grants.Count -ne 4){throw 'Unexpected grants in dedicated organization'}
@@ -270,12 +283,13 @@ foreach($r in 'a','b','c'){
 }
 # A nonempty allow list denies public internet access. No direct provider credential crosses this boundary.
 $policy=Join-Path $stage 'network.json'
-'{"rules":[{"domain":"countershot.invalid","action":"allow"}]}' | Set-Content -LiteralPath $policy -Encoding ascii
 foreach($r in 'c','b','a'){
   $name="countershot-$r"
+  $allowed=if ($r -eq 'a') { ([uri]$plannerOrigin).Host } else { 'countershot.invalid' }
+  @{rules=@(@{domain=$allowed;action='allow'})} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $policy -Encoding ascii
   Invoke-ProvisionCommand @('flyctl','sprites','network-policy','set','-o',$FlyOrg,$name,'--file',$policy,'--yes') | Out-Null
   $rules=(Invoke-ProvisionCommand @('flyctl','sprites','network-policy','show','-o',$FlyOrg,$name,'-j') | ConvertFrom-Json).rules
-  if($rules.Count -ne 1 -or $rules[0].domain -cne 'countershot.invalid' -or $rules[0].action -ne 'allow'){throw 'Egress restriction not confirmed'}
+  if($rules.Count -ne 1 -or $rules[0].domain -cne $allowed -or $rules[0].action -ne 'allow'){throw 'Egress restriction not confirmed'}
   Invoke-OnRole $name @('mkdir','-m','700',$base,$private) | Out-Null
   Invoke-OnRole $name @('mkdir','-p','-m','700',"/home/sprite/data/$r") | Out-Null
   Send-RoleFile $name $runtime "$base/runtime.tar.gz"
@@ -284,6 +298,11 @@ foreach($r in 'c','b','a'){
     Invoke-OnRole $name @('tar','-xzf',"$base/$archive.tar.gz",'-C',$base) | Out-Null
   }
   Send-RoleFile $name "$stage/$r.env" "$private/role.env"
+  if ($r -eq 'a') {
+    Send-RoleFile $name $plannerToken "$private/planner.token"
+    $ready=Invoke-OnRole $name @("$base/bin/node","--env-file=$private/role.env","$base/dist/scripts/inspect.js",'planner') | ConvertFrom-Json
+    if ($ready.planner -ne $true) { throw 'Private planner is not ready' }
+  }
   Send-RoleFile $name "$stage/$r.probe.json" "$private/probe.json"
   Invoke-OnRole $name @('test','-f',"$base/dist/server/worker.js") | Out-Null
   Invoke-OnRole $name @("$base/bin/node",'--check',"$base/dist/server/main.js") | Out-Null
