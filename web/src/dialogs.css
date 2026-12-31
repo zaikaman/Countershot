@@ -37,9 +37,42 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
   border-radius: 1.45rem;
   overflow: hidden;
 }
-.cs-pictures[data-ready=false] { visibility: hidden; }
-.cs-pictures[data-ready=true] { animation: reveal .55s var(--ease); }
-@keyframes reveal { from { clip-path: inset(0 25% round 1.45rem); } to { clip-path: inset(0 0 round 1.45rem); } }
+dialog.cs-theater[data-opening=true] {
+  width: min(34rem, 100% - 1rem);
+}
+.cs-theater[data-opening=true] :is(.cs-pictures, .angle-grid) {
+  visibility: hidden;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.cs-theater[data-opening=true] .cs-player-status {
+  display: grid;
+  justify-items: center;
+  gap: .7rem;
+  padding: clamp(1rem, 5dvh, 2.75rem) .65rem;
+  color: var(--ink);
+  font: 540 clamp(1.36rem, 4vw, 1.9rem)/1.17 var(--title);
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.cs-theater[data-opening=true] .cs-player-status .cs-icon {
+  color: var(--focus);
+  width: 2rem;
+  height: 2rem;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cs-pictures[data-ready=true][data-angle=Both] { animation: reveal .48s var(--ease); }
+  .cs-pictures[data-ready=true][data-angle=Both] figure+figure { animation: enter-camera .42s var(--ease); }
+  @keyframes reveal { from { grid-template-columns:minmax(0,2fr) minmax(0,.25fr) } }
+  @keyframes enter-camera { 0%,32% {opacity:0} 100% {opacity:1} }
+  @media(max-width:640px){
+    .cs-pictures[data-ready=true][data-angle=Both] { animation:none }
+    .cs-pictures[data-ready=true][data-angle=Both] figure+figure {animation: stack-camera .36s var(--ease)}
+    @keyframes stack-camera {from {opacity:0;transform:translateY(-.8rem)}}
+  }
+}
 .cs-pictures figure { min-width: 0; position: relative; display: grid; background: #10100f; }
 .cs-pictures figcaption {
   position: absolute;
@@ -56,6 +89,9 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
 .cs-pictures figure[aria-hidden=true] { display: none; }
 .cs-shared-caption { margin: .7rem 0 .25rem; min-height: 1.5em; font-size: 1.2rem; font-weight: 600; }
 .cs-player-status { color: var(--muted); font-size: .9rem; }
+.cs-theater .cs-player-status { margin-bottom:.65rem; }
+.cs-theater .cs-shared-caption:empty { min-height:.3em; margin-block:.15rem; }
+.cs-theater .shared-track { position:relative; }
 .cs-transport { margin: 0 auto .7rem; }
 .cs-scrub { display: grid; grid-template-columns: 4rem 1fr 4rem; gap: .5rem; align-items: center; }
 .cs-transport input { width: 100%; min-width: 0; height: 44px; margin: 0; }
@@ -69,6 +105,8 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
 .cs-evidence > p, .cs-evidence .cs-portions { margin-block: 1rem; }
 .cs-portions div { position: relative; border-bottom: 3px solid var(--ink); padding-bottom: .65rem; margin-block: 1.25rem; }
 .cs-portions .cs-marker-diamond { top: calc(100% + 1px); height: 1rem; }
+.cs-evidence .cs-portions strong { display: block; overflow-wrap: anywhere; }
+.cs-evidence .cs-portions strong + span { display: block; text-wrap: balance; }
 .cs-keepsake, .cs-save-detail, .cs-film-review { display: grid; gap: .9rem; align-content: start; min-width: 0; }
 .cs-keepsake { justify-items: start; margin-top: 1rem; }
 .cs-save h2 { margin-bottom: 1.25rem; }
@@ -76,6 +114,21 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
 .cs-save-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(16rem,1fr); gap: 1.5rem; }
 .cs-film-review video { width: 100%; aspect-ratio: 16/9; max-height: 38vh; object-fit: contain; background: #10100f; border-radius: 1.35rem; }
 .cs-film-review figcaption { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cs-film-review:is([data-status=loading], [data-status=denied]) :is(video,figcaption) { display: none; }
+.cs-film-wait {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .5rem;
+  padding: 1.25rem;
+  min-height: min(11rem, 30vh);
+  border-radius: 1.35rem;
+  background: #f6f5f2;
+  text-align: center;
+  text-wrap: balance;
+}
+.cs-film-wait span { color: var(--muted); }
+.cs-film-wait strong { font: 620 1.35rem/1.15 var(--title); letter-spacing: -.025em; }
 
 @media (max-width: 740px) {
   .cs-save-layout { grid-template-columns: minmax(0,1fr); gap: 1rem; }
@@ -93,6 +146,67 @@ dialog::backdrop { background: rgb(12 12 10 / .67); backdrop-filter: blur(10px);
   .cs-scrub { font-size: .88rem; grid-template-columns: 3rem 1fr 3rem; }
   .cs-evidence .cs-portions { padding: 1rem; }
 }
-@media (max-height: 500px) and (min-width: 641px) {
-  .cs-pictures video { height: 38dvh; }
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+  dialog.cs-theater {
+    width: 100%;
+    max-height: 100dvh;
+    padding: .35rem .75rem;
+    border-radius: .8rem;
+  }
+  .cs-theater .cs-theater-head { margin-bottom: .35rem; }
+  .cs-theater .cs-angles { width: auto; }
+  .cs-theater .cs-angles .cs-button { flex: auto; }
+  .cs-theater .cs-button { padding-inline: .65rem; font-size: .94rem; }
+  .cs-theater .cs-pictures[data-angle=Both] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cs-theater .cs-pictures video { height: clamp(6.6rem, 100dvh - 14.5rem, 49dvh); }
+  .cs-theater .cs-pictures figcaption { padding: .4rem .7rem 1rem; font-size: .9rem; }
+  .cs-theater .cs-shared-caption { font-size: 1rem; margin: .2rem 0; }
+  .cs-theater .cs-player-status { margin-bottom: .35rem; }
+  .cs-theater .cs-transport-row { margin: 0 0 .25rem; gap: .35rem; }
+  .cs-theater .cs-transport-row .cs-button { flex: 0 0 auto; min-width: 0; }
+  .cs-theater .cs-transport-row input { flex: 1 1 4rem; max-width: 8rem; }
+  .cs-theater .cs-transport .cs-muted { font-size: .88rem; }
+}
+@media (forced-colors: active) {
+  .moment-pin::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+    outline: 1px solid Canvas;
+  }
+  .cs-angles [aria-pressed=true], .angle-selection [aria-pressed=true] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+}
+.shared-track {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.angle-theater .cs-player-status {
+  margin-bottom: 0.55rem;
+}
+.moment-pin {
+  position: absolute;
+  top: -0.75rem;
+  width: 2.5rem;
+  height: 1.9rem;
+  background: transparent;
+  transform: translateX(-50%);
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.moment-pin::after {
+  content: '';
+  width: 0.68rem;
+  height: 0.68rem;
+  border-radius: 0.1rem;
+  background: #be411d;
+  transform: rotate(45deg);
+}
+.moment-pin:hover::after,
+.moment-pin:focus-visible::after {
+  transform: rotate(45deg) scale(1.24);
 }

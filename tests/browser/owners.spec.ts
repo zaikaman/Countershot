@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startTestCluster } from '../support/cluster.js';
-import { fixture, markers } from '../support/release.js';
+import { cachedSyntheticMp4, fixture, markers } from '../support/release.js';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const press = async (page: Page, name: string) => {
@@ -40,21 +40,23 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
   try {
     const source = markers(root),
       portrait = path.join(root, 'portrait.mp4');
-    execFileSync('ffmpeg', [
-      '-v',
-      'error',
-      '-display_rotation:v:0',
-      '90',
-      '-i',
-      source,
-      '-map',
-      '0:v',
-      '-map',
-      '0:a:0',
-      '-c',
-      'copy',
-      portrait,
-    ]);
+    cachedSyntheticMp4({ kind: 'owners-portrait-90' }, portrait, (out) => {
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-display_rotation:v:0',
+        '90',
+        '-i',
+        source,
+        '-map',
+        '0:v',
+        '-map',
+        '0:a:0',
+        '-c',
+        'copy',
+        out,
+      ]);
+    });
     for (const [page, role, file, label] of [
       [a, 'a', source, 'Front'],
       [b, 'b', portrait, 'Side'],
@@ -64,7 +66,10 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
       await page.getByLabel('Password').fill(cluster.users[role].password);
       await press(page, 'Sign in');
       await page.getByLabel(/invitation/i).fill(cluster.invitations[role]);
-      await page.getByLabel(/allow sound pattern comparison/i).press('Space');
+      const permission = page.getByLabel(/allow sound pattern comparison/i);
+      await expect(permission).not.toBeChecked();
+      await permission.press('Space');
+      await expect(permission).toBeChecked();
       await page.getByRole('button', { name: /agree and connect/i }).press('Enter');
       await expect(
         page.locator('main p').getByText(role === 'a' ? /waiting for your partner/i : /connected/i),
@@ -149,6 +154,7 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
     await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Jo confirmed');
     await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Chosen moment · 3 s');
     const evidence = a.getByRole('dialog', { name: 'How we found this' });
+    await expect(evidence.getByText('4–10 s · Mark at 7 s')).toHaveCount(2);
     await expect(evidence.locator('.cs-marker-diamond')).toHaveCount(2);
     if (hasTouch) await a.setViewportSize({ width: 320, height: 640 });
     expect(await evidence.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -216,7 +222,7 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
     await expect(button(a, 'Replay')).toHaveCount(0);
     if (await open.isVisible()) {
       await open.press('Enter');
-      await expect(a.getByText("This view isn't available.", { exact: true })).toBeVisible();
+      await expect(a.getByText(/We couldn’t confirm access/)).toBeVisible();
       await expect(stage).toHaveCount(0);
     }
     await ca.setOffline(false);
@@ -236,6 +242,8 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
     const wait = Date.now();
     await expect(stage.locator('video[aria-label="Shared view from Jo"][src]')).toHaveCount(0, { timeout: 2000 });
     console.log(info.project.name, 'missing renewal stop ms', Date.now() - wait);
+    await expect(a.getByText(/We couldn’t confirm access/)).toBeVisible();
+    await a.screenshot({ path: info.outputPath('interrupted-view.png'), scale: 'css' });
     await open.press('Enter');
     await expect(button(a, 'Play')).toBeEnabled();
     await press(a, 'Play');
@@ -325,6 +333,149 @@ test('T109 opening an older request restores its own recording and respects idle
   }
 });
 
+test('T109 delayed mobile decoder catches up without restarting the shared cut', async ({ page }) => {
+  let dispose: (() => Promise<void>) | undefined;
+  try {
+    const f = await fixture({ after: (fn) => { dispose = fn; } });
+    await f.approve(await f.prepare());
+    const user = f.cluster.users.a;
+    await page.goto(f.cluster.aUrl);
+    await page.getByLabel('Username').fill(user.username);
+    await page.getByLabel('Password').fill(user.password);
+    await press(page, 'Sign in');
+    await page.locator('#cs-req-instant').fill('7');
+    await press(page, 'Show both sides');
+    const dialog = page.getByRole('dialog', { name: 'Both sides' });
+    const videos = dialog.locator('video');
+    await expect(dialog.getByRole('slider', { name: 'Shared time' })).toBeVisible();
+    // Reproduce a decoder which starts late on every play, including retries.
+    await videos.nth(1).evaluate((video: HTMLVideoElement) => {
+      const play = video.play.bind(video);
+      video.play = async () => {
+        video.dataset.starts = String(Number(video.dataset.starts ?? 0) + 1);
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return play();
+      };
+    });
+    await button(page, 'Play').click();
+    await expect.poll(() => videos.evaluateAll((nodes) => {
+      const [a, b] = nodes as HTMLVideoElement[];
+      return !!a && !!b && a.currentTime > 8 && !a.paused && !b.paused && b.muted &&
+        a.playbackRate === 1 && b.playbackRate === 1 && Math.abs(a.currentTime - 4 - b.currentTime) <= 0.08;
+    })).toBe(true);
+    await expect(dialog.getByText('End of shared clip')).toBeVisible({ timeout: 8000 });
+    await expect(videos.nth(1)).toHaveAttribute('data-starts', '1');
+  } finally {
+    await dispose?.();
+  }
+});
+
+test('T109 stalled media expires separately from a late successful renewal', async ({ page }, info) => {
+  test.setTimeout(48000);
+  let dispose: (() => Promise<void>) | undefined;
+  const unblock = Promise.withResolvers<void>();
+  try {
+    const f = await fixture({ after: (fn) => { dispose = fn; } });
+    await f.approve(await f.prepare());
+    const user = f.cluster.users.a;
+    await page.goto(f.cluster.aUrl);
+    await page.getByLabel('Username').fill(user.username);
+    await page.getByLabel('Password').fill(user.password);
+    await press(page, 'Sign in');
+    const stops: Record<string, unknown>[] = [];
+    await page.exposeFunction('observeStop', (record: Record<string, unknown>) => stops.push(record));
+    await page.evaluate(() => {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntriesByName('countershot-playback-stop'))
+          (window as Window & { observeStop: (detail: unknown) => void }).observeStop((entry as PerformanceMark).detail);
+      }).observe({ type: 'mark' });
+    });
+    const stage = page.getByRole('dialog', { name: 'Both sides' });
+    const open = button(page, 'Show both sides');
+    const starts: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().endsWith('/playback') && r.postDataJSON().action === 'start')
+        starts.push(r.postDataJSON().playId);
+    });
+    await page.route('**/wishes/*/media', async (route) => {
+      await unblock.promise;
+      await route.abort().catch(() => {});
+    });
+    await open.click();
+    await expect(stage.getByText('Lining up both views…')).toBeVisible();
+    await expect(stage.getByRole('group', { name: 'Camera angle' })).toHaveCount(0);
+    await expect(button(page, 'Back to my video')).toBeInViewport();
+    await page.screenshot({ path: info.outputPath('waiting-video.png'), scale: 'css', animations: 'disabled' });
+    await expect(page.getByText(/videos took too long/)).toBeVisible({ timeout: 14500 });
+    await expect(stage).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect.poll(() => stops[0]?.cause).toBe('buffering');
+    await page.screenshot({ path: info.outputPath('waiting-retry.png'), scale: 'css' });
+    unblock.resolve();
+    await page.unrouteAll({ behavior: 'wait' });
+    expect(starts).toHaveLength(1);
+    await open.click();
+    await press(page, 'Play');
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    await expect(stage.getByText('End of shared clip')).toBeVisible({ timeout: 8500 });
+    await press(page, 'Replay');
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    // Hold the next real renewal after the browser has decoded its response.
+    // Intercepting via route.fetch() can race cancellation, leaving the test
+    // waiting for a response that Chrome has already discarded.
+    const renewal = await page.evaluateHandle(() => {
+      const release = Promise.withResolvers<void>();
+      const gate = { status: 0, released: false, resume: () => release.resolve() };
+      const send = window.fetch;
+      window.fetch = async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (!url.endsWith('/playback') || typeof init?.body !== 'string' ||
+            JSON.parse(init.body).action !== 'renew') return send(input, init);
+        window.fetch = send;
+        const response = await send(input, init);
+        const read = response.json.bind(response);
+        response.json = async () => {
+          const result = await read();
+          gate.status = response.status;
+          await release.promise;
+          gate.released = true;
+          return result;
+        };
+        return response;
+      };
+      return gate;
+    });
+    await expect.poll(() => renewal.evaluate(gate => gate.status), {
+      timeout: 3000, intervals: [25, 50, 100], message: 'Decode the next real playback renewal',
+    }).toBe(200);
+    await expect(stage).toHaveCount(1);
+    await expect(stage).toHaveCount(0, { timeout: 2000 });
+    await expect.poll(() => stops[1]?.cause).toBe('deadline');
+    await renewal.evaluate(gate => gate.resume());
+    await expect.poll(() => renewal.evaluate(gate => gate.released)).toBe(true);
+    await renewal.dispose();
+    await expect(stage).toHaveCount(0);
+    expect(stops).toHaveLength(2);
+    for (const stop of stops)
+      expect(Object.keys(stop).sort()).toEqual(['action', 'cause', 'phase', 'sinceRequestMs']);
+    expect(await page.evaluate(() => performance.getEntriesByName('countershot-playback-stop'))).toEqual([]);
+    await expect(page.getByText(/We couldn’t confirm access/)).toBeVisible();
+    expect(starts).toHaveLength(2);
+    await open.click();
+    await press(page, 'Play');
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    expect(new Set(starts).size).toBe(3);
+  } finally {
+    unblock.resolve();
+    try {
+      await page.unrouteAll({ behavior: 'wait' });
+      await page.close();
+    } finally {
+      await dispose?.();
+    }
+  }
+});
+
 test('T109 reopen an approved pair outside the cut, switch during playback and return to Alex', async ({
   page,
 }, info) => {
@@ -402,6 +553,12 @@ test('T109 reopen an approved pair outside the cut, switch during playback and r
     await expect(page.getByLabel('Shared view from Jo')).toHaveCount(0);
     await expect(button(page, 'Show both sides')).toHaveCount(0);
   } finally {
-    await dispose?.();
+    // Stop the restored tab's polls and media connections before waiting for
+    // the fixture's HTTP listeners to drain. Keep both playback deadlines.
+    try {
+      await page.close();
+    } finally {
+      await dispose?.();
+    }
   }
 });

@@ -1,0 +1,133 @@
+.memory {
+  margin: 0 0 1.75rem;
+  overflow-wrap: anywhere;
+}
+.memory .cs-hint,
+.memory-bar span,
+.memory-hit small {
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.memory-bar,
+.memory-buttons,
+.memory-query {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.memory-bar:has(+ .memory-query) {
+  justify-content: flex-end;
+}
+.memory-bar > button {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+}
+.memory-settings {
+  border-block: 1px solid var(--line);
+  padding: 1.4rem 0;
+  margin-top: 0.65rem;
+}
+.memory-progress {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+.memory-progress > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.memory-progress progress {
+  width: 100%;
+  height: 0.55rem;
+  accent-color: #244fdf;
+}
+.memory-settings p {
+  max-width: 65ch;
+  margin: 0.75rem 0 1.1rem;
+}
+.memory-settings label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  min-height: 44px;
+  cursor: pointer;
+  padding: 0.5rem 0;
+}
+.memory-settings input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: #244fdf;
+}
+.memory-query {
+  align-items: end;
+}
+.memory-query label {
+  flex: 1 1 20rem;
+  min-width: 0;
+  font-weight: 650;
+}
+.solo-edit video.cs-video {
+  scroll-margin-top: 5rem;
+}
+.memory-query input {
+  margin-top: 0.45rem;
+  font-weight: 400;
+  min-height: 52px;
+}
+.memory-query button {
+  min-height: 52px;
+}
+.memory p {
+  margin-top: 0.75rem;
+}
+.memory-hit {
+  display: grid;
+  align-items: center;
+  gap: 1rem;
+  grid-template-columns: 6rem 1fr auto;
+  border: 0;
+  background: transparent;
+  padding: 1rem 0;
+  text-align: left;
+  min-height: 60px;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: inherit;
+}
+.memory-hit:hover strong,
+.memory-hit:focus-visible strong {
+  text-decoration: underline;
+}
+.memory-hit > video {
+  width: 100%;
+  aspect-ratio: 1.5;
+  object-fit: cover;
+  background: #181819;
+  border-radius: 0.75rem;
+}
+.memory-hit small {
+  display: block;
+  margin-top: 0.2rem;
+}
+@container (max-width:34rem) {
+  .memory-query button {
+    width: 100%;
+  }
+  .memory-hit {
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+    gap: 0.65rem;
+  }
+  .memory-buttons button {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+  }
+}

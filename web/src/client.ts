@@ -87,7 +87,7 @@ export class ApiClient {
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    if (method !== 'GET' && this.csrfToken) {
+    if ((method !== 'GET' || this.bindReads) && this.csrfToken) {
       headers['X-CSRF-Token'] = this.csrfToken;
     }
     if (options.idempotencyKey) {
@@ -157,9 +157,58 @@ export class ApiClient {
       }
     }
   }
+  protected bindReads = false;
 }
 
 export class CountershotClient extends ApiClient {
+  async uploadVideo<T>(
+    file: File,
+    options: { label: string; collection: string; friends: string[]; key: string },
+    signal: AbortSignal,
+    progress: (bytes: number) => void,
+  ) {
+    // Bind the whole queue to the signed-in owner. Never pick up a new
+    // account's CSRF token between files if another tab signs in.
+    const session = this.lifetime.signal;
+    const csrf = this.csrfToken;
+    if (!csrf || this.prefix || signal.aborted) throw Error('Session unavailable');
+    const stop = AbortSignal.any([signal, session]);
+    const req = new XMLHttpRequest();
+    const abort = () => req.abort();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        req.upload.onprogress = (e) => progress(Math.min(e.loaded, file.size));
+        req.open('POST', '/api/recordings');
+        req.responseType = 'json';
+        req.timeout = 180000;
+        req.setRequestHeader('Content-Type', 'video/mp4');
+        req.setRequestHeader('X-CSRF-Token', csrf);
+        req.setRequestHeader('Idempotency-Key', options.key);
+        req.setRequestHeader('X-Label-Encoding', 'percent-utf8');
+        req.setRequestHeader('X-Collection-Alias', encodeURIComponent(options.collection));
+        req.setRequestHeader('X-Perspective-Label', encodeURIComponent(options.label));
+        if (options.friends.length) req.setRequestHeader('X-Request-Friends', options.friends.join(','));
+        req.onerror = req.ontimeout = req.onabort = () => reject(Error('Upload interrupted'));
+        req.onload = () => {
+          if (stop.aborted) return reject(Error('Upload stopped'));
+          if (req.status === 401) this.sessionExpired();
+          if (req.status >= 200 && req.status < 300 && req.response?.versionId)
+            return resolve(req.response as T);
+          reject(
+            new ClientApiError(req.status, {
+              code: 'unprocessable_entity',
+              message: req.response?.message ?? 'Couldn’t confirm the upload.',
+              action: req.response?.action ?? 'Retry to check this video.',
+            }),
+          );
+        };
+        stop.addEventListener('abort', abort, { once: true });
+        req.send(file);
+      });
+    } finally {
+      stop.removeEventListener('abort', abort);
+    }
+  }
   private readonly friends = new Map<string, CountershotClient>();
   override clearPrivateState() {
     this.friends.clear();

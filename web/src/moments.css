@@ -258,36 +258,3 @@ dialog.angle-theater {
     margin: 0;
   }
 }
-
-.shared-track {
-  position: relative;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-.angle-theater .cs-player-status {
-  margin-bottom: 0.55rem;
-}
-.moment-pin {
-  position: absolute;
-  top: -0.75rem;
-  width: 2.5rem;
-  height: 1.9rem;
-  background: transparent;
-  transform: translateX(-50%);
-  border: 0;
-  display: grid;
-  place-items: center;
-}
-.moment-pin::after {
-  content: '';
-  width: 0.68rem;
-  height: 0.68rem;
-  border-radius: 0.1rem;
-  background: #be411d;
-  transform: rotate(45deg);
-}
-.moment-pin:hover::after,
-.moment-pin:focus-visible::after {
-  transform: rotate(45deg) scale(1.24);
-}

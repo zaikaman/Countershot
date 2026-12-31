@@ -7,6 +7,7 @@ export type Friend = {
   pending: number | null;
 };
 export type Profile = {
+  guest?: { email: string; notices: boolean; mail: boolean };
   partner: string | null;
   welcomed: boolean;
   hasRecovery: boolean;
@@ -14,7 +15,7 @@ export type Profile = {
   spaces: Friend[];
   multiple: boolean;
 };
-export const People = createContext<{ a: string; b: string; local: boolean }>({
+export const People = createContext<{ a: string; b: string; local: boolean; searches?: number | undefined }>({
   a: 'Alex',
   b: 'Jo',
   local: false,

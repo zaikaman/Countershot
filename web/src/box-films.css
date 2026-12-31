@@ -1,0 +1,88 @@
+.ev-copies,
+.ev-copy-body {
+  overflow-wrap: anywhere;
+}
+.ev-copy {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 0;
+  border-top: 1px solid #dededb;
+}
+.ev-copy p {
+  margin: 0.3rem 0 0;
+  color: #55534e;
+}
+.ev-copy-dialog {
+  box-sizing: border-box;
+  width: min(31rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overscroll-behavior: contain;
+  background: white;
+  color: inherit;
+  border: 0;
+  border-radius: 1.6rem;
+}
+.ev-copy-dialog::backdrop {
+  background: rgb(15 16 20 / 56%);
+}
+.ev-copy-body {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.6rem);
+  line-height: 1.45;
+}
+.ev-copy-body > * {
+  margin: 0;
+  min-width: 0;
+}
+.ev-copy-body > .ev-actions:first-child {
+  justify-content: space-between;
+}
+.ev-copy-dialog h2 {
+  margin: 0;
+  font-size: 1.65rem;
+}
+.ev-copy-dialog video {
+  width: 100%;
+  max-height: 36dvh;
+  border-radius: 1rem;
+  background: #121212;
+  display: block;
+}
+.ev-copy-body p[role='alert'] {
+  color: #ac2812;
+}
+.ev-copy-body .ev-consent {
+  margin: 0;
+}
+@media (max-width: 430px) {
+  .ev-copy-body > .ev-actions:last-child > * {
+    width: 100%;
+  }
+}
+.ev-receipts {
+  margin: 1rem 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ev-receipts summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 0.75rem;
+}
+.ev-receipts > p {
+  color: #55534e;
+  margin: 0 0 1rem;
+}
+.ev-receipts > p[role='alert'] {
+  color: #ac2812;
+}
+.ev-receipts .cs-button {
+  max-width: 100%;
+  white-space: normal;
+}

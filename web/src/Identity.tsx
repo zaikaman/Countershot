@@ -1,6 +1,10 @@
 import mark from './mark.svg';
 
 const paths = {
+  folder:'M3 5h7l2 3h9v11H3z',
+  events: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  discover: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-5-4-2.6 5.4L8 16l2.6-5.4L16 8Z',
   home: 'M3 10 12 3l9 7v10h-6v-7H9v7H3Z',
   library: 'M4 8h16v13H4zM6 5h12M9 2h6M10 12l4 2-4 2z',
   partner: 'M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20a6.5 6.5 0 0 1 13 0M16 5a3 3 0 0 1 0 6m1 3q5 .5 5 6',

@@ -268,11 +268,13 @@ export function AngleTheater({
   }, []);
   const close = () => {
     controller.current?.dispose();
+    if (session.cut && session.original) session.returnToOriginal(state.elapsed,muted,volume);
     session.close();
   };
   return (
     <dialog
       className="cs-theater angle-theater"
+      data-opening={!revealed}
       ref={dialog}
       aria-label="All angles"
       onCancel={(e) => {
@@ -330,7 +332,7 @@ export function AngleTheater({
           </div>
         ))}
       </div>
-      <div className="angle-selection" role="group" aria-label="Camera angle">
+      <div className="angle-selection" role="group" aria-label="Camera angle" hidden={!revealed}>
         {['All angles', ...labels].map((label, i) => (
           <button
             className="cs-button"
@@ -344,6 +346,7 @@ export function AngleTheater({
       </div>
       <SharedCaptions cues={cues} view={view} elapsed={state.elapsed} enabled={captions && revealed} />
       <div role="status" className="cs-player-status">
+        {!revealed && <Icon name={state.phase === 'checking' ? 'lock' : 'frames'} />}
         {
           {
             checking: 'Checking access…',
@@ -359,6 +362,7 @@ export function AngleTheater({
       </div>
       {revealed && (
         <PlayerControls
+          {...(session.leadGrant?{soundOwner:session.lead??owner}:{})}
           selectedMs={selectedMs}
           state={state}
           controller={controller}
@@ -366,7 +370,7 @@ export function AngleTheater({
           volume={volume}
           muted={muted}
           captions={captions}
-          toggleCaptions={() => setCaptions(!captions)}
+          toggleCaptions={cues.some(cue => cue.endMs > view.startA && cue.startMs < view.endA) ? () => setCaptions(!captions) : undefined}
           toggleMute={() => {
             if (!volume) setVolume(1);
             setMuted(!muted);

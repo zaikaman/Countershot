@@ -41,6 +41,7 @@ export function BothSides({
     <dialog
       ref={dialog}
       className="cs-theater"
+      data-opening={!show}
       aria-label="Both sides"
       onCancel={(e) => {
         e.preventDefault();
@@ -52,7 +53,7 @@ export function BothSides({
         <button className="cs-button cs-button--secondary" onClick={back}>
           <Icon name="back" /> Back to my video
         </button>
-        <div role="group" aria-label="Camera angle" className="cs-angles">
+        <div role="group" aria-label="Camera angle" className="cs-angles" hidden={!show}>
           {['Both', 'Alex', 'Jo'].map((name) => (
             <button
               key={name}
@@ -83,7 +84,7 @@ export function BothSides({
         </figure>
         <figure aria-hidden={angle === 'Alex'}>
           <figcaption>
-            {b} · {view.label}
+            {view.label === b + '’s camera' ? view.label : b + ' · ' + view.label}
           </figcaption>
           <video
             ref={side}
@@ -98,14 +99,15 @@ export function BothSides({
       </div>
       <SharedCaptions cues={cues} view={view} elapsed={state.elapsed} enabled={captions && show} />
       <div role="status" className="cs-player-status">
+        {!show && <Icon name={state.phase === 'checking' ? 'lock' : 'frames'} />}
         {state.phase === 'checking'
           ? 'Checking access…'
           : state.phase === 'aligning'
-            ? 'Aligning views…'
+            ? 'Lining up both views…'
             : state.phase === 'blocked'
               ? 'Press Play to start both views.'
               : state.phase === 'ended'
-                ? 'End of shared clip'
+                ? session.personal ? 'End of the moment' : 'End of shared clip'
                 : state.phase === 'playing'
                   ? 'Playing'
                   : 'Paused'}
@@ -113,13 +115,14 @@ export function BothSides({
       {show && (
         <>
           <PlayerControls
+            selectedMs={selectedMs}
             state={state}
             controller={controller}
             view={view}
             muted={muted}
             volume={volume}
             captions={captions}
-            toggleCaptions={() => setCaptions(!captions)}
+            toggleCaptions={cues.some(cue => cue.endMs > view.startA && cue.startMs < view.endA) ? () => setCaptions(!captions) : undefined}
             toggleMute={() => {
               if (!volume) setVolume(1);
               setMuted(!muted);
@@ -131,6 +134,8 @@ export function BothSides({
           />
           <Evidence
             view={view}
+            personal={session.personal?.match}
+              plan={session.personal?.plan}
             chosenMs={selectedMs - view.startA}
             pause={() => controller.current?.pause()}
           />

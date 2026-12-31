@@ -4,7 +4,10 @@ import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import type { RecordingItem } from './Library';
 import type { WishSummary } from './WishStatus';
+import { wishLabel } from './wish-label';
 import { Icon } from './Identity';
+import { PlanningConsent } from './AgentPlan';
+import { rememberMark } from './discovery-position';
 
 export interface PlaybackPosition {
   timeMs: number;
@@ -13,6 +16,7 @@ export interface PlaybackPosition {
 }
 
 interface RequestMomentProps {
+  initialQuestion?: string;
   recipients?: { id: string; name: string; handle: string; pairAlias: string }[] | undefined;
   videoRef: RefObject<HTMLVideoElement | null>;
   initialPosition: PlaybackPosition | undefined;
@@ -31,6 +35,7 @@ function fmtClock(ms: number): string {
 }
 
 export function RequestMoment({
+  initialQuestion,
   recipients,
   client,
   videoRef,
@@ -42,14 +47,16 @@ export function RequestMoment({
   onWishCreated,
   onAnnounce,
 }: RequestMomentProps) {
-  const { b, local } = usePeople();
+  const { b, local, searches } = usePeople();
   const [picked, setPicked] = useState<string[] | null>(null);
   const available = recipients ?? [];
   const chosen =
     picked === null && available.length === 1 ? available : available.filter((f) => picked?.includes(f.id));
   const [progress, setProgress] = useState('');
   const retry = useRef(new Map<string, { key: string; payload: string }>());
-  const ready = local ? chosen.length > 0 : pairActive;
+  const directRetry = useRef<{ key: string; payload: string } | null>(null);
+  const direct = !local || initialQuestion !== undefined;
+  const ready = direct ? pairActive : chosen.length > 0;
   const label = chosen.length === 1 ? chosen[0]!.name : available.length === 0 ? b : 'friends';
   const initialMs = initialPosition?.timeMs ?? Math.floor(recording.durationMs / 2);
   const initialStart = Math.max(0, Math.min(initialMs - 4000, recording.durationMs - 8000));
@@ -65,6 +72,17 @@ export function RequestMoment({
   const [moment, setMoment] = useState(String(initialMs / 1000));
   const [planning, setPlanning] = useState<{ modelMode: string; modelProvider?: string } | null>(null);
   const [optIn, setOptIn] = useState(false);
+  const [planningClient, setPlanningClient] = useState(client);
+  if (planningClient !== client) {
+    setPlanningClient(client);
+    setOptIn(false);
+    setPlanning(null);
+  }
+  const canPlan =
+    searches !== 0 &&
+    !!planning &&
+    (planning.modelMode === 'policy' ||
+      (planning.modelMode !== 'unavailable' && !!planning.modelProvider && optIn));
   useEffect(() => {
     let active = true;
     void client
@@ -79,7 +97,7 @@ export function RequestMoment({
       active = false;
     };
   }, [client]);
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(initialQuestion ?? '');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,6 +139,10 @@ export function RequestMoment({
       return;
     }
     videoRef.current?.pause();
+    if (!canPlan) {
+      setError('Review the search agent settings before continuing.');
+      return;
+    }
     if (!ready || sending) {
       setError('Connect with your partner before asking for another view.');
       return;
@@ -135,14 +157,22 @@ export function RequestMoment({
         confirmedQuestion: question.trim(),
         ...(optIn && planning?.modelProvider ? { modelConsent: planning.modelProvider } : {}),
       };
-      if (!local) {
+      if (direct) {
+        // A dropped reply can still have created a wish and used a model decision.
+        const request = { ...body, pairAlias };
+        const payload = JSON.stringify(request);
+        const prior = directRetry.current;
+        const key = prior?.payload === payload ? prior.key : crypto.randomUUID();
+        directRetry.current = { key, payload };
         const res = await client.request<WishSummary>('/api/wishes', {
           method: 'POST',
-          body: { ...body, pairAlias },
+          body: request,
+          idempotencyKey: key,
         });
+        directRetry.current = null;
         onWishCreated(res.data);
         setOptIn(false);
-        onAnnounce(res.data.statusMessage);
+        onAnnounce(wishLabel(res.data, b, initialQuestion !== undefined));
         return;
       }
       const sent: WishSummary[] = [];
@@ -160,7 +190,8 @@ export function RequestMoment({
             const res = await client
               .forFriend(friend.id)
               .request<WishSummary>('/api/wishes', { method: 'POST', body: request, idempotencyKey: key });
-            sent.push(res.data);
+            if (res.data.state === 'incomplete') failed.push(friend);
+            else sent.push(res.data);
             retry.current.delete(friend.id);
           } catch {
             failed.push(friend);
@@ -169,6 +200,7 @@ export function RequestMoment({
         }
       };
       await Promise.all([worker(), worker()]);
+      setOptIn(false);
       if (failed.length) {
         setPicked(failed.map((f) => f.id));
         setError(
@@ -183,10 +215,11 @@ export function RequestMoment({
       onWishCreated(sent[0]!);
       onAnnounce('Sent to ' + chosen.map((f) => f.name).join(', ') + '.');
     } catch (err) {
+      setOptIn(false);
       if (err instanceof ClientApiError) {
         setError(`${err.message} ${err.action}`);
       } else {
-        setError('Could not start search right now.');
+        setError('We couldn’t confirm your search. Check your connection and retry with the same selection.');
       }
     } finally {
       setProgress('');
@@ -211,7 +244,9 @@ export function RequestMoment({
             ref={videoRef}
             data-version={recording.versionId}
             className="cs-video"
-            src={`/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`}
+            src={client.url(
+              `/api/recordings/${encodeURIComponent(recording.recordingId)}/media?version=${encodeURIComponent(recording.versionId)}`,
+            )}
             controls
             playsInline
             onLoadedMetadata={(e) => {
@@ -259,12 +294,16 @@ export function RequestMoment({
       </div>
 
       <form className="cs-panel cs-panel--wide" onSubmit={(e) => void handleSubmit(e)}>
-        <p className="cs-subheading">Choose a moment</p>
-        <p className="cs-hint">
-          {local
-            ? 'Play or drag the marker to find the moment. We’ll compare the highlighted sound.'
-            : 'Pause on the moment you want to find. Set the start and end of the sound to compare.'}
-        </p>
+        {initialQuestion === undefined && (
+          <>
+            <p className="cs-subheading">Choose a moment</p>
+            <p className="cs-hint">
+              {local
+                ? 'Play or drag the marker to find the moment. We’ll compare the highlighted sound.'
+                : 'Pause on the moment you want to find. Set the start and end of the sound to compare.'}
+            </p>
+          </>
+        )}
 
         {error ? (
           <p className="cs-alert" role="alert">
@@ -342,7 +381,7 @@ export function RequestMoment({
           </div>
         </div>
 
-        {local && available.length > 0 && (
+        {local && initialQuestion === undefined && available.length > 0 && (
           <fieldset disabled={sending} className="ask-friends">
             <legend className="cs-label">Who should we ask?</legend>
             {available.length > 1 && (
@@ -385,59 +424,82 @@ export function RequestMoment({
             </div>
           </fieldset>
         )}
-        <div className="cs-field">
-          <label htmlFor="cs-req-question" className="cs-label">
-            Question for {local ? label : b} (optional)
-          </label>
-          <input
-            id="cs-req-question"
-            placeholder="Did you catch his reaction?"
-            type="text"
-            maxLength={240}
-            className="cs-input"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-          />
-        </div>
+        {!direct && !available.length && (
+          <p className="cs-hint">No partner is connected for requests. You can still search your own videos.</p>
+        )}
+        {(direct || available.length > 0) && (
+          <>
+            <div className="cs-field">
+              <label htmlFor="cs-req-question" className="cs-label">
+                Question for {local ? label : b} (optional)
+              </label>
+              <input
+                id="cs-req-question"
+                placeholder="Did you catch his reaction?"
+                type="text"
+                maxLength={240}
+                className="cs-input"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+              />
+            </div>
 
-        <p className="cs-hint">
-          {local
-            ? 'Each friend sees your question and timing. Your video and the recipient list stay private.'
-            : b +
-              ' receives your question and the timing within this selection. We compare sound patterns once. No video is shared.'}
-        </p>
-        {planning?.modelProvider ? (
-          <label className="cs-checkbox-row">
-            <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />
-            <span>
-              Let {planning.modelProvider} suggest the next interval for this request. It receives the signal
-              category, allowed actions and attempts left. Your question, recordings and sound patterns stay
-              private. A provider charge may apply.
-            </span>
-          </label>
-        ) : planning?.modelMode === 'unavailable' ? (
-          <p className="cs-hint">
-            Optional planning is unavailable. Search works locally. Ask the operator to check the provider
-            settings.
-          </p>
-        ) : null}
-        {(local ? !available.length : !pairActive) ? (
-          <p className="cs-hint">
-            {local ? (
-              <a href="#partner">Connect with your partner to start searching.</a>
-            ) : (
-              'Connect with Jo and select a recording from your paired collection.'
-            )}
-          </p>
-        ) : null}
-        <button type="submit" className="cs-button cs-button--primary" disabled={sending || !ready}>
-          <Icon name="frames" />
-          {sending
-            ? progress || 'Searching sound patterns…'
-            : chosen.length > 1
-              ? 'Ask ' + chosen.length + ' friends'
-              : 'Find another view'}
-        </button>
+            <p className="cs-hint">
+              {initialQuestion !== undefined
+                ? 'Jo sees your question and timing. Your video stays private.'
+                : local
+                  ? 'Each friend sees your question and timing. Your video and the recipient list stay private.'
+                  : b +
+                    ' receives your question and the timing within this selection. We compare sound patterns once. No video is shared.'}
+            </p>
+            {planning?.modelProvider ? (
+              <PlanningConsent
+                provider={planning.modelProvider}
+                busy={sending}
+                allowed={optIn}
+                change={setOptIn}
+              />
+            ) : planning?.modelMode === 'unavailable' ? (
+              <p className="cs-hint">The search agent is unavailable. Reload to check again.</p>
+            ) : null}
+            {direct && !pairActive ? (
+              <p className="cs-hint">
+                {local ? (
+                  <a href="#partner">Connect with your partner to start searching.</a>
+                ) : (
+                  'Connect with Jo and select a recording from your paired collection.'
+                )}
+              </p>
+            ) : null}
+            {(sending || searches !== 0) && <button
+              type="submit"
+              className="cs-button cs-button--primary"
+              disabled={sending || !ready || !canPlan}
+            >
+              <Icon name="frames" />
+              {sending
+                ? progress || (planning?.modelProvider ? 'Finding another angle…' : 'Searching sound patterns…')
+                : chosen.length > 1
+                  ? 'Ask ' + chosen.length + ' friends'
+                  : initialQuestion
+                    ? 'Find the other angle'
+                    : 'Find another view'}
+            </button>}
+          </>
+        )}
+        {!direct && (
+          <button
+            type="button"
+            className={'cs-button ' + (available.length ? 'cs-button--secondary' : 'cs-button--primary')}
+            disabled={sending}
+            onClick={() => {
+              location.hash = 'discoveries';
+              rememberMark(recording.versionId, Math.min(currentMs, recording.durationMs - 1));
+            }}
+          >
+            Search my own library
+          </button>
+        )}
       </form>
     </section>
   );

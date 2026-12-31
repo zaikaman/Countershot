@@ -18,11 +18,13 @@ const display = (at: string) =>
 
 export function FollowUp({
   wish: w,
+  sessionEnd,
   recording,
   busy,
   act,
 }: {
   wish: WishSummary;
+  sessionEnd?: number | undefined;
   recording?: RecordingItem | undefined;
   busy: boolean;
   act: (action: 'save' | 'check' | 'cancel', deadlineAt?: string) => void;
@@ -31,7 +33,8 @@ export function FollowUp({
   const [invalid, setInvalid] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const historyId = useId();
-  const date = custom ?? localInput(new Date(w.deadlineAt));
+  const end = Math.min(sessionEnd ?? Infinity,Date.parse(w.deadlineAt));
+  const date = custom ?? localInput(new Date(end));
   const complete = w.history?.find((h) => ['review', 'waiting'].includes(h.outcome));
   const secondary = 'cs-button cs-button--secondary';
   if (w.canSave)
@@ -48,7 +51,7 @@ export function FollowUp({
             setInvalid(true);
             return;
           }
-          act('save', custom === null ? undefined : chosen.toISOString());
+          act('save', custom === null ? sessionEnd ? new Date(end).toISOString() : undefined : chosen.toISOString());
         }}
       >
         <label className="cs-field cs-label">
@@ -58,7 +61,7 @@ export function FollowUp({
             className="cs-input"
             required
             value={date}
-            max={localInput(new Date(w.deadlineAt))}
+            max={localInput(new Date(end))}
             onChange={(e) => {
               setInvalid(false);
               setCustom(e.target.value);
@@ -66,13 +69,14 @@ export function FollowUp({
           />
         </label>
         <p className="cs-hint">
-          Times use {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}. The deadline follows your
-          local time zone when you travel. Checks run every 15 minutes until the deadline or the end of your pairing.
+          {sessionEnd ? 'We’ll check when Jo adds a recording. This wish ends with your sample session or the time you choose, whichever comes first.' :
+           <>Times use {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}. The deadline follows your
+          local time zone when you travel. Checks run every 15 minutes until the deadline or the end of your pairing.</>}
         </p>
         {invalid ? <p role="alert">Choose a valid future time.</p> : null}
         <div className="cs-follow-actions">
           <button disabled={busy} className="cs-button cs-button--primary">
-            {busy ? 'Confirming…' : custom === null ? 'Keep looking for 7 days' : 'Keep looking until then'}
+            {busy ? 'Confirming…' : sessionEnd ? 'Keep looking' : custom === null ? 'Keep looking for 7 days' : 'Keep looking until then'}
           </button>
           <button disabled={busy} type="button" className={secondary} onClick={() => act('cancel')}>
             Finish here
@@ -101,7 +105,7 @@ export function FollowUp({
           />
         ) : null}
         <div>
-          {w.nextCheckAt ? (
+          {sessionEnd ? (w.state === 'waiting' && <p>Waiting for a recording from Jo</p>) : w.nextCheckAt ? (
             <p>
               Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>
             </p>
@@ -135,11 +139,11 @@ export function FollowUp({
         {w.history.map((event, index) => (
           <li key={index}>
             <div>
-              <strong>{event.trigger === 'scheduled' ? 'Scheduled check' : 'Manual check'}</strong>
+              <strong>{event.trigger === 'scheduled' ? 'Scheduled check' : event.trigger==='arrival' ? 'New recording check' : 'Manual check'}</strong>
               <time dateTime={event.at}>{display(event.at)}</time>
             </div>
             {event.outcome === 'waiting'
-              ? 'No new view'
+              ? 'No clear new view'
               : event.outcome === 'review'
                 ? 'Waiting for a reply'
                 : event.outcome === 'paused'

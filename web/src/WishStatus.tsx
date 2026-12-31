@@ -1,5 +1,7 @@
 import { usePeople } from './workspace';
+import { wishLabel } from './wish-label';
 import { Icon } from './Identity';
+import {AgentPlan} from './AgentPlan';
 import { FollowUp } from './FollowUp';
 import type { RecordingItem } from './Library';
 import type { PlaybackPosition } from './RequestMoment';
@@ -10,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClientApiError, type CountershotClient } from './client';
 
 export interface WishSummary {
+  strategy?: 'lead' | 'follow' | 'whole';
   release?: ApprovedView;
   wishId: string;
   pairAlias: string;
@@ -46,6 +49,8 @@ export interface WishSummary {
 }
 
 interface WishStatusProps {
+  initial?: {id:string;at:number}|undefined;
+  sessionEnd?: number;
   onItems?: (items: WishSummary[]) => void;
   recordings: RecordingItem[];
   tracks: Record<string, CaptionCue[]>;
@@ -57,6 +62,8 @@ interface WishStatusProps {
 }
 
 export function WishStatus({
+  initial,
+  sessionEnd,
   client,
   latestWish,
   onItems,
@@ -67,6 +74,7 @@ export function WishStatus({
   onReturn,
 }: WishStatusProps) {
   const [items, setItems] = useState<WishSummary[]>([]);
+  const [loaded,setLoaded] = useState(false);
   const { b, local } = usePeople();
   useEffect(() => onItems?.(items), [items, onItems]);
   const [error, setError] = useState<string | null>(null);
@@ -87,12 +95,14 @@ export function WishStatus({
         const res = await client.request<{ items: WishSummary[] }>('/api/wishes', { background });
         if (serial.current !== id) return;
         setError(null);
+        const label = (w: WishSummary) => wishLabel(w, b, sessionEnd !== undefined);
         const changed = res.data.items.find(
-          (w) => previous.current.has(w.wishId) && previous.current.get(w.wishId) !== w.statusMessage,
+          (w) => previous.current.has(w.wishId) && previous.current.get(w.wishId) !== label(w),
         );
-        previous.current = new Map(res.data.items.map((w) => [w.wishId, w.statusMessage]));
-        if (changed) onAnnounce(changed.statusMessage);
+        previous.current = new Map(res.data.items.map((w) => [w.wishId, label(w)]));
+        if (changed) onAnnounce(label(changed));
         setItems(res.data.items);
+        setLoaded(true);
       } catch {
         if (serial.current !== id) return;
         setItems((previous) => previous.filter((item) => item.state !== 'ready'));
@@ -101,7 +111,7 @@ export function WishStatus({
         if (loading.current === id) loading.current = null;
       }
     },
-    [client, onAnnounce],
+    [client, onAnnounce, b, sessionEnd],
   );
 
   useEffect(() => {
@@ -159,7 +169,7 @@ export function WishStatus({
     <section className="cs-panel cs-panel--wide" aria-labelledby="wish-status-heading">
       <div className="cs-section-head">
         <h2 id="wish-status-heading" tabIndex={-1} className="cs-subheading">
-          Your requests
+          {initial?'The drawing':'Your requests'}
         </h2>
         <button
           ref={refresh}
@@ -188,12 +198,13 @@ export function WishStatus({
         </button>
       ) : null}
       {savedOnly && !saved.length ? <p className="cs-muted">No active saved wishes.</p> : null}
-      {items.length === 0 ? (
+      {!loaded ? (error ? null : <p role="status">Checking your requests…</p>) : items.length === 0 ? (
         <p className="cs-muted">No moment requests sent yet.</p>
       ) : (
         <ul className="cs-wish-list">
           {(savedOnly ? saved : items).map((w) => (
             <li key={w.wishId} className="cs-wish-item">
+              {initial?.id===w.wishId&&<strong>Prepared sample wish · {new Date(initial.at).toLocaleTimeString()}</strong>}
               {local && (
                 <RequestSource recording={recordings.find((r) => r.versionId === w.sourceVersionId)} wish={w} />
               )}
@@ -204,12 +215,13 @@ export function WishStatus({
                 </p>
               )}
               <div className="cs-wish-head">
-                <span className="cs-wish-state">{w.statusMessage.replace(/\bJo\b/g, () => b)}</span>
+                <span className="cs-wish-state">{wishLabel(w, b, sessionEnd !== undefined)}</span>
                 <span className="cs-muted cs-tabular">
                   {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
                 </span>
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
+              {w.strategy && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
               {local && w.state === 'review' && (
                 <p className="cs-hint">
                   {b} can now review the match. If they share a clip, you’ll find it here.
@@ -217,8 +229,7 @@ export function WishStatus({
               )}
               {w.billingUnknown ? (
                 <p className="cs-hint">
-                  The optional planning charge is unconfirmed. Local search can continue. Ask the operator to
-                  check billing.
+                  We couldn’t confirm the planning charge. This request won’t be sent again automatically.
                 </p>
               ) : null}
               {w.safeAction && !w.canSave ? (
@@ -246,6 +257,7 @@ export function WishStatus({
                 />
               ) : null}
               <FollowUp
+                sessionEnd={sessionEnd}
                 wish={w}
                 recording={recordings.find((r) => r.versionId === w.sourceVersionId)}
                 busy={busyId === w.wishId}

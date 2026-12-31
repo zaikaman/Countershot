@@ -87,6 +87,13 @@
 .cover-actions a:last-child .cs-icon {
   width: 0.94em;
 }
+.cover .sample-note {
+  display: block;
+  margin: 0.75rem 1.25rem 0;
+  color: #57544f;
+  font-size: 0.95rem;
+  text-wrap: balance;
+}
 .prints {
   display: flex;
   justify-content: center;
@@ -520,4 +527,24 @@
     gap: 0;
   }
   .access .cs-header > .cs-quiet .cs-icon { width: 20px; height: 20px; }
+}
+.guest-access form { overflow-wrap: anywhere; }
+.guest-access form > .cs-hint,
+.guest-access form > .cs-quiet,
+.account-settings #notices > * + * { margin-top: 1rem; }
+.guest-access .cs-header { flex-wrap: wrap; gap: 0.5rem; }
+.guest-access .cs-header > a:last-child {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.9rem;
+  color: #2649b2;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.access form > a[href^="/guest"] { margin: 0 0 1.4rem; }
+@media (max-width: 720px) and (max-height: 740px) {
+  .guest-access main { padding-block: 1.25rem; }
+  .guest-access form > p:first-of-type { margin-block: 0.75rem 1.25rem; }
+  .guest-access form > .cs-alert { margin-block: 0.75rem 0; }
 }

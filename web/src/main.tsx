@@ -4,7 +4,7 @@ import './inbox.css';
 import { Collection } from './Collection';
 import { Keepsake } from './Keepsake';
 import { SharedViews } from './SharedViews';
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SessionInfo } from '@shared/contracts';
 import type { CaptionCue } from './Captions';
@@ -16,7 +16,12 @@ import { ReviewInbox } from './ReviewInbox';
 import { WishStatus, type WishSummary } from './WishStatus';
 import './styles.css';
 import { Landing, Access } from './Entry';
+import { GuestAccess } from './GuestAccess';
 import { Dashboard, Sidebar } from './Dashboard';
+import { Solo } from './Solo';
+import { resumeVersion } from './discovery-position';
+import { Events } from './Events';
+import { useEvents } from './useEvents';
 import { Icon } from './Identity';
 import { Welcome, Account, Invite, AcceptInvite } from './Account';
 import { People, type Profile } from './workspace';
@@ -30,6 +35,8 @@ function currentPage() {
   return location.hash.slice(1) || 'home';
 }
 function Workspace({
+  boxDiscovery,
+  boxFilms,
   session,
   profile,
   logout,
@@ -39,6 +46,8 @@ function Workspace({
   startConnection,
   refresh,
 }: {
+  boxDiscovery: boolean;
+  boxFilms: boolean;
   session: SessionInfo;
   profile: Profile | null;
   logout: () => void;
@@ -48,8 +57,10 @@ function Workspace({
   startConnection: (action: 'new' | 'join') => void;
   refresh: () => void;
 }) {
-  const [route, setPage] = useState(currentPage);
-  const page = profile && ['requests', 'reviews'].includes(route) ? 'inbox' : route;
+  const [requested, setPage] = useState(currentPage);
+  const guest = !!profile?.guest;
+  const route = guest && !/^(home|discoveries|wishes|recordings|account|events(?:\/.*)?|event=[\w-]{32})$/.test(requested) ? 'events' : requested;
+  const page = profile && /^(events\/|event=)/.test(route) ? 'events' : profile && ['requests', 'reviews'].includes(route) ? 'inbox' : route;
   const [settingsId, setSettingsId] = useState(profile?.current);
   const settingsClient =
     settingsId && settingsId !== profile?.current ? client.forFriend(settingsId) : client;
@@ -63,7 +74,10 @@ function Workspace({
   const [selection, setSelection] = useState<{
     versionId: string;
     position: PlaybackPosition | undefined;
-  } | null>(null);
+  } | null>(() => {
+    const versionId = profile && resumeVersion();
+    return versionId ? { versionId, position: undefined } : null;
+  });
   const selected = recordings.find((r) => r.versionId === selection?.versionId) ?? recordings[0];
   const original = useRef<HTMLVideoElement>(null);
   const ask = !!profile || session.role === 'a',
@@ -72,7 +86,8 @@ function Workspace({
   const bothWays = pair.twoWay === 'enabled';
   const canAsk = session.role === 'a' || bothWays;
   const canReview = session.role === 'b' || bothWays;
-  const feed = useInbox(client, local, [profile?.spaces.length, pair.status, pair.twoWay, page].join(':'));
+  const feed = useInbox(client, local && !guest, [profile?.spaces.length, pair.status, pair.twoWay, page].join(':'));
+  const events = useEvents(client,local,page==='events');
   const shared = {
     pair,
     profile,
@@ -87,6 +102,7 @@ function Workspace({
       : reviews,
     connections: feed.connections.length,
     eligible: feed.connections.some((c) => c.canAsk),
+    eventCount: events.home?.events.reduce((n,e)=>n+e.reviews.filter(r=>r.state==='pending').length,0) ?? 0,
   };
   const people = useMemo(
     () => ({
@@ -103,44 +119,47 @@ function Workspace({
   const select = useCallback(
     (rec: RecordingItem, position?: PlaybackPosition) => {
       setSelection({ versionId: rec.versionId, position });
-      if (local) location.hash = 'moment';
+      if (local) location.hash = !rec.visualOnly && feed.connections.some(c=>c.canAsk) ? 'moment' : 'discoveries';
     },
-    [local],
+    [local, feed.connections],
   );
   useEffect(() => {
     function change() {
+      const versionId = local && resumeVersion();
+      if (versionId) setSelection({ versionId, position: undefined });
       setPage(currentPage());
     }
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, []);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      const target = document.getElementById('view-' + page);
-      if (local)
-        document
-          .querySelectorAll<HTMLVideoElement>('main > [hidden] video')
-          .forEach((video) => video.pause());
-      if (local || page === 'home') window.scrollTo(0, 0);
-      else target?.scrollIntoView({ block: 'start' });
-      target?.focus({ preventScroll: true });
-      document.title =
-        (
-          {
-            home: 'Home',
-            requests: ask ? 'Requests' : 'Reviews',
-            reviews: 'Reviews',
-            inbox: 'Inbox',
-            recordings: 'Recordings',
-            moment: 'Find a moment',
-            account: 'Account',
-            partner: 'Partner',
-            collection: 'Collection',
-          } as Record<string, string>
-        )[page] + ' · Countershot';
-    });
-    return () => cancelAnimationFrame(id);
-  }, [local, page, ask]);
+  }, [local]);
+  // Move focus with navigation, before the first keystroke can reach a new form.
+  useLayoutEffect(() => {
+    const target = document.getElementById('view-' + page);
+    if (local)
+      document
+        .querySelectorAll<HTMLVideoElement>('main > [hidden] video')
+        .forEach((video) => video.pause());
+    if (local || page === 'home') window.scrollTo(0, 0);
+    else target?.scrollIntoView({ block: 'start' });
+    target?.focus({ preventScroll: true });
+    document.title =
+      (
+        {
+          home: 'Home',
+          discoveries: 'Discoveries',
+          events: 'Events',
+          wishes: 'Wishes',
+          requests: ask ? 'Requests' : 'Reviews',
+          reviews: 'Reviews',
+          inbox: 'Inbox',
+          recordings: 'Recordings',
+          moment: 'Find a moment',
+          account: 'Account',
+          partner: 'Partner',
+          collection: 'Collection',
+        } as Record<string, string>
+      )[page] + ' · Countershot';
+  }, [local, page, ask, route]);
   const show = (key: string) => !local || key === page;
   const activeFriend =
     profile?.spaces.find((s) => s.id === settingsId) ?? profile?.spaces.find((s) => s.id === profile.current);
@@ -248,7 +267,7 @@ function Workspace({
     <People value={people}>
       <div className={'desk owner' + (local ? '' : ' provisioned')}>
         <Sidebar {...shared} page={page} logout={logout} busy={busy} />
-        <main>
+        <main tabIndex={-1}>
           <div className="cs-sr-only" role="status" aria-live="polite">
             {announcement}
           </div>
@@ -258,7 +277,17 @@ function Workspace({
               {error}
             </p>
           )}
-          {page === 'home' && (
+          {local && page==='events' && <div id="view-events" tabIndex={-1}><Events boxFilms={boxFilms} guest={guest?session.displayLabel:undefined} key={route} route={route} client={client} feed={events} recordings={recordings.filter(r=>!r.visualOnly)} tracks={tracks}/></div>}
+          {local && ['home','discoveries','wishes'].includes(page) && (
+            <div id={'view-'+page} tabIndex={-1}>
+              {!!shared.eventCount && <a className="solo-incoming" href="#events"><Icon name="events"/>{shared.eventCount === 1 ? 'Review an event clip' : shared.eventCount+' event clips to review'} <Icon name="arrow"/></a>}
+              <Solo client={client} page={page}
+                name={session.displayLabel} recordings={recordings} tracks={tracks} selected={selected}
+                inbox={shared.reviews + shared.wishes.filter(w=>w.release).length}
+                choose={item=>setSelection({versionId:item.versionId,position:undefined})} />
+            </div>
+          )}
+          {!local && page === 'home' && (
             <div id="view-home" tabIndex={-1}>
               <Dashboard
                 {...shared}
@@ -269,8 +298,8 @@ function Workspace({
               />
             </div>
           )}
-          {(local || pair.status !== 'active') && pairing}
-          {ask && selected ? (
+          {!guest && (local || pair.status !== 'active') && pairing}
+          {!guest && ask && selected && !selected.visualOnly ? (
             <div id="view-moment" tabIndex={-1} hidden={!show('moment')}>
               <RequestMoment
                 key={selected.versionId}
@@ -362,6 +391,9 @@ function Workspace({
           {!box && (
             <div id="view-recordings" className="panel-wrap" tabIndex={-1} hidden={!show('recordings')}>
               <Library
+                boxDiscovery={boxDiscovery && !guest}
+                boxFilms={boxFilms && !guest && page==='recordings'}
+                eventCount={events.home?.events.length ?? -1}
                 profile={profile}
                 client={client}
                 role={session.role}
@@ -377,11 +409,11 @@ function Workspace({
           {!local && pair.status === 'active' && pairing}
           {profile && page === 'account' && (
             <div id="view-account" tabIndex={-1}>
-              <Account client={client} profile={profile} session={session} onName={rename} />
+              <Account client={client} profile={profile} session={session} onName={rename} refresh={refresh} />
             </div>
           )}
           {local &&
-            !['home', 'partner', 'inbox', 'requests', 'reviews', 'moment', 'recordings', 'account'].includes(
+            !['home', 'discoveries', 'events', 'wishes', 'partner', 'inbox', 'requests', 'reviews', 'moment', 'recordings', 'account'].includes(
               page,
             ) && <a href="#home">Return home</a>}
         </main>
@@ -391,14 +423,19 @@ function Workspace({
 }
 
 function App() {
+  const [eventHash] = useState(()=>/^#event=[a-zA-Z0-9_-]{32}$/.test(location.hash)?location.hash:'');
   const [invitation] = useState(() =>
     ['/signup', '/login', '/recover'].includes(location.pathname)
       ? (new URLSearchParams(location.hash.slice(1)).get('invite') ?? '')
       : '',
   );
   const [loading, setLoading] = useState(true),
+    [guestAccess,setGuestAccess] = useState(false),
+    [boxDiscovery,setBoxDiscovery] = useState(false),
+    [boxFilms,setBoxFilms] = useState(false),
     [signup, setSignup] = useState(false),
     [restricted, setRestricted] = useState(false),
+    [demoOrigin, setDemoOrigin] = useState<string>(),
     [setupOpen, setSetupOpen] = useState(false),
     [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -417,7 +454,7 @@ function App() {
     setSession(null);
     setProfile(null);
     setError(message);
-    history.replaceState(null, '', '/login');
+    history.replaceState(null, '', '/login' + (/^#event=[a-zA-Z0-9_-]{32}$/.test(location.hash)?location.hash:''));
     document.title = 'Sign in · Countershot';
     window.scrollTo(0, 0);
     restore.current = true;
@@ -431,12 +468,20 @@ function App() {
       try {
         const { data } = await client.request<{
           registration?: boolean;
+          demoOrigin?: string;
+          guestAccess?: boolean;
+          boxDiscovery?: boolean;
+          boxFilms?: boolean;
           privateSetup?: boolean;
           setupOpen?: boolean;
         }>('/health');
         if (!active) return;
         const enabled = !!data.registration;
         setSignup(enabled);
+        setDemoOrigin(data.demoOrigin);
+        setGuestAccess(!!data.guestAccess);
+        setBoxDiscovery(!!data.boxDiscovery);
+        setBoxFilms(!!data.boxFilms);
         setRestricted(!!data.privateSetup);
         setSetupOpen(!!data.setupOpen);
         const current = await client.getSession();
@@ -444,7 +489,7 @@ function App() {
         if (current) {
           const info = enabled ? (await client.request<Profile>('/api/account')).data : null;
           if (!active) return;
-          if (location.pathname !== '/app' && !invitation) history.replaceState(null, '', '/app');
+          if (location.pathname !== '/app' && !invitation) history.replaceState(null, '', '/app'+(eventHash || (info?.guest?'#events':'')));
           setProfile(info);
           setSession(current);
         } else if (location.pathname === '/app') leave(null);
@@ -460,7 +505,7 @@ function App() {
       client.setSessionLostHandler(null);
       client.clearPrivateState();
     };
-  }, [leave, invitation]);
+  }, [leave, invitation,eventHash]);
   useEffect(() => {
     if (!profile || !session) return;
     let active = true;
@@ -584,7 +629,7 @@ function App() {
       } else user = await client.login(String(body.username).trim(), String(body.password));
       const info = signup ? (await client.request<Profile>('/api/account')).data : null;
       notifyOtherTabs();
-      if (!invitation || mode === 'signup') history.replaceState(null, '', '/app');
+      if (!invitation || mode === 'signup') history.replaceState(null, '', '/app'+eventHash);
       window.scrollTo(0, 0);
       setProfile(info);
       setSession(user);
@@ -600,10 +645,13 @@ function App() {
   }
   if (loading) return null;
   if (!session) {
+    if (guestAccess && (mode === 'guest' || (mode === 'signup' && eventHash)))
+      return <GuestAccess client={client} signedIn={()=>notifyOtherTabs('switch')} />;
     if (!error && ((!mode && signup) || mode === 'about'))
-      return <Landing signup={signup} restricted={restricted} setupOpen={setupOpen} />;
+      return <Landing signup={signup} restricted={restricted} setupOpen={setupOpen} demoOrigin={demoOrigin} />;
     return (
       <Access
+        guestAccess={guestAccess}
         mode={restricted && !setupOpen && !invitation && mode === 'signup' ? 'login' : mode}
         restricted={restricted}
         setupOpen={setupOpen}
@@ -650,6 +698,8 @@ function App() {
     );
   return (
     <Workspace
+      boxDiscovery={boxDiscovery}
+      boxFilms={boxFilms}
       {...common}
       refresh={() => void refresh()}
       startConnection={(space) => void startConnection(space)}

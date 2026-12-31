@@ -101,10 +101,12 @@ export function Landing({
   signup,
   restricted,
   setupOpen,
+  demoOrigin,
 }: {
   signup: boolean;
   restricted: boolean;
   setupOpen: boolean;
+  demoOrigin?: string | undefined;
 }) {
   const canCreate = signup && (!restricted || setupOpen);
   const start = (
@@ -127,7 +129,7 @@ export function Landing({
               Sign in
             </a>
           )}
-          {start}
+          {(!demoOrigin || !canCreate || restricted) && start}
         </div>
       </header>
       <main>
@@ -136,16 +138,21 @@ export function Landing({
             See what <em>they saw.</em>
           </h1>
           <p>
-            Pick a moment in your video. Find the same instant in a friend’s recording and watch both angles
-            together.
+            Find the same moment in two recordings and watch both angles together. Start with your own
+            videos or ask a friend for their view.
           </p>
           <div className="cover-actions">
-            {start}
-            <a href="#example">
+            {demoOrigin ? (
+              <a className="cs-button cs-button--primary" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
+                Try Countershot <Icon name="arrow" />
+              </a>
+            ) : start}
+            {demoOrigin && canCreate && !restricted ? <a href="/signup">Create account</a> : <a href="#example">
               <Icon name="play" />
               Watch example
-            </a>
+            </a>}
           </div>
+          {demoOrigin && <small className="sample-note">Explore a sample library. No sign-up or uploads.</small>}
           <div className="prints" aria-hidden="true">
             {[0, 2, 3, 1, 4, 5, 6].map((index, i) => (
               <figure
@@ -168,8 +175,8 @@ export function Landing({
           <ol>
             {[
               [
-                'Invite your friends',
-                'Invite friends with private links. Upload once and choose who can request clips from each video.',
+                'Start with your recordings',
+                'Add videos to your private library. Look for another angle there, or invite a friend to look in theirs.',
               ],
               [
                 'Choose a few seconds',
@@ -220,7 +227,7 @@ export function Landing({
               'Can I start on my own?',
               restricted
                 ? 'This workspace is private. The owner starts with a setup code. If a friend invited you, open their private link on your own device to join.'
-                : 'Yes. Create an account, then invite friends from Partners. You decide which videos each friend can request clips from. You can also sign in to accept a friend’s invitation.',
+                : 'Yes. Add your videos, then open Discoveries to look for matching moments. You can invite friends later and decide which videos they can request clips from.',
             ],
             [
               'How long does access last?',
@@ -257,6 +264,7 @@ export function Landing({
 }
 
 export function Access({
+  guestAccess,
   mode,
   signup,
   restricted,
@@ -268,6 +276,7 @@ export function Access({
   onSubmit,
 }: {
   mode: string;
+  guestAccess?: boolean;
   signup: boolean;
   restricted: boolean;
   setupOpen: boolean;
@@ -279,6 +288,7 @@ export function Access({
 }) {
   const create = signup && mode === 'signup',
     recover = signup && mode === 'recover';
+  const eventLink = location.hash.startsWith('#event=');
   const [show, setShow] = useState(false);
   return (
     <div className="access">
@@ -295,7 +305,7 @@ export function Access({
         <form onSubmit={onSubmit}>
           <h1>
             {create
-              ? joining
+              ? eventLink ? 'Open your invitation' : joining
                 ? 'Join your partner'
                 : 'Create your account'
               : recover
@@ -304,7 +314,7 @@ export function Access({
           </h1>
           <p>
             {create
-              ? joining
+              ? eventLink ? 'Create an account or sign in below. You’ll see the event and decide whether to join before any searches begin.' : joining
                 ? 'You can both ask for clips. Each of you chooses what to share. The server operator can access stored files.'
                 : restricted
                   ? 'Use your one-time setup code to create the owner account. Invite your friend after signing in.'
@@ -315,6 +325,7 @@ export function Access({
                   ? 'Welcome back to your private library.'
                   : 'Use your private owner credentials.'}
           </p>
+          {guestAccess && !joining && !create && !recover && <a className="cs-button cs-button--secondary" href={'/guest'+(eventLink?location.hash:'')}>Sign in as a guest by email</a>}
           {error && (
             <p className="cs-alert" role="alert">
               {error}
@@ -335,7 +346,7 @@ export function Access({
                 autoComplete="name"
                 maxLength={40}
                 required
-                placeholder="How your partner knows you"
+                placeholder={eventLink?'How friends know you':'How your partner knows you'}
               />
             </label>
           )}
@@ -378,7 +389,7 @@ export function Access({
             </button>
           </div>
           {signup && !create && !recover && (
-            <a className="forgot" href={'/recover' + (joining ? location.hash : '')}>
+            <a className="forgot" href={'/recover' + (joining || eventLink ? location.hash : '')}>
               Forgot password?
             </a>
           )}
@@ -394,7 +405,7 @@ export function Access({
                 : recover
                   ? 'Remembered your password? '
                   : 'New to Countershot? '}
-              <a href={(create || recover ? '/login' : '/signup') + (joining ? location.hash : '')}>
+              <a href={(create || recover ? '/login' : '/signup') + (joining || eventLink ? location.hash : '')}>
                 {create || recover ? 'Sign in' : restricted ? 'Set up workspace' : 'Create account'}
               </a>
             </p>

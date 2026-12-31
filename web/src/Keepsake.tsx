@@ -7,6 +7,7 @@ import type {
   SaveView,
 } from '@shared/contracts';
 import type { CountershotClient } from './client';
+import { Icon } from './Identity';
 
 type Props = {
   client: CountershotClient;
@@ -68,8 +69,12 @@ function ReviewFilm({
       renew = 0,
       expiry = 0;
     const playId = crypto.randomUUID();
+    // A stalled initial permission check has no lease timer yet. The file
+    // transfer can also hang even while separate renewals are succeeding.
+    const loadingDeadline = window.setTimeout(deny, 12000);
     const clear = () => {
       controller.abort();
+      clearTimeout(loadingDeadline);
       clearTimeout(renew);
       clearTimeout(expiry);
       video.pause();
@@ -81,9 +86,18 @@ function ReviewFilm({
       if (signal.aborted) return;
       clear();
       watched(false);
+      setCues([]);
+      setElapsed(0);
       setStatus('denied');
     }
+    function allowed() {
+      if (signal.aborted) return false;
+      if (until > performance.now() && !document.hidden) return true;
+      deny();
+      return false;
+    }
     async function lease(kind: 'start' | 'replay' | 'resume' | 'renew') {
+      if (kind !== 'start' && !allowed()) return false;
       const start = performance.now(),
         n = ++sequence;
       clearTimeout(renew);
@@ -102,10 +116,12 @@ function ReviewFilm({
         !(data.validForMs > 0 && data.validForMs <= 2000)
       )
         throw Error();
-      if (kind === 'start') setCues(data.cues ?? []);
+      // A response queued behind a stalled browser cannot bridge an expired grant.
+      if (kind !== 'start' && !allowed()) return false;
       until = start + data.validForMs;
       const remaining = until - performance.now();
-      if (remaining <= 0) throw Error();
+      if (remaining <= 0 || document.hidden) throw Error();
+      if (kind === 'start') setCues(data.cues ?? []);
       clearTimeout(expiry);
       expiry = window.setTimeout(deny, remaining);
       renew = window.setTimeout(() => void lease('renew').catch(deny), Math.max(50, remaining / 2));
@@ -114,7 +130,8 @@ function ReviewFilm({
     async function open() {
       if (!(await lease('start'))) return;
       const blob = await client.previewFilm(saveId, digest!, byteCount!, signal);
-      if (signal.aborted) return;
+      if (!allowed()) return;
+      clearTimeout(loadingDeadline);
       url = URL.createObjectURL(blob);
       video.src = url;
       setStatus('ready');
@@ -128,20 +145,29 @@ function ReviewFilm({
       const kind = video.ended ? 'replay' : 'resume';
       void lease(kind)
         .then(async (valid) => {
-          if (!valid || performance.now() >= until) return;
+          if (!valid || !allowed()) return;
           if (kind === 'replay') video.currentTime = 0;
           await video.play();
-          if (!signal.aborted) setStatus('playing');
+          if (allowed()) setStatus('playing');
         })
         .catch(deny);
     };
     const check = () => {
-      if (performance.now() >= until) deny();
+      if (url && allowed()) setElapsed(video.currentTime);
+    };
+    const ended = () => {
+      if (!url || !video.ended || !allowed()) return;
+      const complete = video.played.length === 1 && video.played.start(0) < 0.05 &&
+        video.played.end(0) >= durationMs / 1000 - 0.05;
+      watched(complete);
+      setStatus('ended');
     };
     const hidden = () => {
       if (document.hidden) deny();
     };
     video.addEventListener('timeupdate', check);
+    video.addEventListener('ended', ended);
+    video.addEventListener('error', deny);
     window.addEventListener('offline', deny);
     window.addEventListener('pagehide', deny);
     document.addEventListener('visibilitychange', hidden);
@@ -150,13 +176,15 @@ function ReviewFilm({
       clearTimeout(init);
       clear();
       video.removeEventListener('timeupdate', check);
+      video.removeEventListener('ended', ended);
+      video.removeEventListener('error', deny);
       window.removeEventListener('offline', deny);
       window.removeEventListener('pagehide', deny);
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [client, saveId, grantAlias, grantRevision, saveRevision, digest, byteCount, attempt, watched]);
+  }, [client, saveId, grantAlias, grantRevision, saveRevision, digest, byteCount, durationMs, attempt, watched]);
   return (
-    <figure className="cs-film-review">
+    <figure className="cs-film-review" data-status={status}>
       <video
         ref={ref}
         playsInline
@@ -164,16 +192,21 @@ function ReviewFilm({
         disableRemotePlayback
         aria-label="Final film"
         onContextMenu={(e) => e.preventDefault()}
-        onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-        onEnded={(e) => {
-          const v = e.currentTarget;
-          const complete =
-            v.played.length === 1 && v.played.start(0) < 0.05 && v.played.end(0) >= durationMs / 1000 - 0.05;
-          watched(complete);
-          setStatus('ended');
-        }}
       />
-      {status !== 'denied' &&
+      {status === 'loading' && (
+        <div className="cs-film-wait" role="status">
+          <Icon name="lock" />
+          Checking access to this film…
+        </div>
+      )}
+      {status === 'denied' && (
+        <div className="cs-film-wait" role="alert">
+          <Icon name="lock" />
+          <strong>Preview stopped</strong>
+          <span>Retry to check access and watch from the start.</span>
+        </div>
+      )}
+      {status !== 'denied' && status !== 'loading' &&
         cues
           ?.filter((c) => c.startMs <= elapsed * 1000 && elapsed * 1000 < c.endMs)
           .map((c) => <span key={c.startMs}>{c.text}</span>)}
@@ -183,7 +216,6 @@ function ReviewFilm({
       </figcaption>
       {status === 'denied' ? (
         <>
-          <p role="alert">Preview stopped. Check access and try again.</p>
           <button
             className={secondary}
             onClick={() => {
@@ -225,6 +257,8 @@ function SaveDialog({
     [error, setError] = useState(''),
     [watched, setWatched] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [refreshStopped, setRefreshStopped] = useState(false);
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
   const s = save,
     review = s?.state === (alex ? 'alex_review' : 'jo_review');
   const url = '/api/saves/' + s?.saveId,
@@ -243,7 +277,15 @@ function SaveDialog({
     if (busy) return;
     const controller = new AbortController(),
       { signal } = controller;
-    let timer = 0;
+    let timer = 0, failures = 0;
+    // Only repeat read-only status checks. Never resubmit a save or a decision.
+    const resume = () => {
+      if (failures && !signal.aborted) {
+        clearTimeout(timer);
+        failures = 0;
+        void poll();
+      }
+    };
     async function poll() {
       try {
         if (!state) {
@@ -256,28 +298,31 @@ function SaveDialog({
         ) {
           const r = await client.request<SaveView>(url, { signal, background: true });
           if (!signal.aborted) {
+            failures = 0;
+            setRefreshStopped(false);
             setSave(r.data);
             timer = window.setTimeout(poll, 1400);
           }
         }
       } catch {
-        if (!signal.aborted)
-          setError(
-            state
-              ? 'Could not refresh this copy. Close and reopen to check.'
-              : 'Choose a separate private Box folder in setup before saving.',
-          );
+        if (signal.aborted) return;
+        if (!state) setError('Choose a separate private Box folder in setup before saving.');
+        else if (++failures <= 3) timer = window.setTimeout(poll, 1400 * 2 ** (failures - 1));
+        else setRefreshStopped(true);
       }
     }
     timer = window.setTimeout(poll, 50);
+    window.addEventListener('online', resume);
     return () => {
+      window.removeEventListener('online', resume);
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, url, state, busy, uncertain]);
+  }, [client, url, state, busy, uncertain, refreshAttempt]);
   async function act(kind: 'offer' | 'check' | 'cancel' | OwnerSaveDecision) {
     if (busy) return;
     setBusy(true);
+    setRefreshStopped(false);
     setError('');
     try {
       if (kind === 'offer' && release && destination) {
@@ -409,6 +454,15 @@ function SaveDialog({
             </>
           )}
           {checking && <p>There may already be a copy in Box. Checking again won’t send another file.</p>}
+          {refreshStopped && !checking && !busy && (
+            <>
+              <p role="status">We couldn’t check the latest status of this copy.</p>
+              <button type="button" className={secondary} onClick={() => {
+                setRefreshStopped(false);
+                setRefreshAttempt(n => n + 1);
+              }}>Refresh status</button>
+            </>
+          )}
           {error && (
             <p className="cs-alert" role="alert">
               {error}

@@ -6,15 +6,21 @@ import { ReviewCut, type Item as PrivateReviewItem } from './ReviewCut';
 import { Icon } from './Identity';
 
 interface ReviewInboxProps {
+  sampleEvent?: boolean;
   active: boolean;
   onCount?: (count: number) => void;
   client: ApiClient;
   onAnnounce: (msg: string) => void;
 }
 
-export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInboxProps) {
+export function ReviewInbox(props: ReviewInboxProps) {
+  return <ReviewQueue key={props.active ? 'active' : 'inactive'} {...props} />;
+}
+
+function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: ReviewInboxProps) {
   const { a } = usePeople();
   const [items, setItems] = useState<PrivateReviewItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<PrivateReviewItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +45,7 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
         if (id !== serial.current || busy.current) return;
         setError(null);
         setItems(res.data.items);
+        setLoaded(true);
         setSelected((prev) => res.data.items.find((item) => item.reviewId === prev?.reviewId) ?? null);
       } catch {
         if (id !== serial.current) return;
@@ -88,7 +95,7 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
     <section className="cs-panel cs-panel--wide cs-inbox" aria-labelledby="review-heading">
       <div className="cs-section-head">
         <h2 id="review-heading" className={selected ? 'cs-sr-only' : 'cs-subheading'}>
-          Private review queue
+          {sampleEvent?'The drawing':'Private review queue'}
         </h2>
         {selected && (
           <>
@@ -107,7 +114,7 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
             <h3 className="cs-inspecting">{selected.perspectiveLabel}</h3>
           </>
         )}
-        <button
+        {active && <button
           type="button"
           className="cs-button cs-button--secondary cs-button--compact"
           disabled={locked}
@@ -115,7 +122,7 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
           onClick={() => void load()}
         >
           <Icon name="reset" /> Refresh reviews
-        </button>
+        </button>}
       </div>
 
       {message ? (
@@ -129,8 +136,12 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
         </p>
       ) : null}
 
-      {items.length === 0 ? (
-        <p className="cs-muted">No pending proposals to inspect.</p>
+      {error ? null : !active ? (
+        <p className="cs-muted">Reviews are available when both people allow searches.</p>
+      ) : !loaded ? (
+        <p className="cs-muted" role="status">Checking for clips to review…</p>
+      ) : items.length === 0 ? (
+        <p className="cs-muted">{sampleEvent?'No new clips from Box to review.':'No pending proposals to inspect.'}</p>
       ) : (
         <ul className="cs-wish-list" hidden={!!selected}>
           {items.map((item) => (
@@ -177,6 +188,7 @@ export function ReviewInbox({ active, client, onAnnounce, onCount }: ReviewInbox
               setMessage(text);
               onAnnounce(text);
               setSelected(null);
+              setItems((current) => current.filter((item) => item.reviewId !== selected.reviewId));
               window.requestAnimationFrame(() => {
                 if (document.activeElement === document.body) refresh.current?.focus();
               });

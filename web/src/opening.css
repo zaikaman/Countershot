@@ -7,7 +7,8 @@
   place-items: center;
   background: #fbfaf6;
   overflow: hidden;
-  transition: opacity 160ms ease-out, visibility 160ms;
+  /* Clear the type and photos against paper before revealing the workspace. */
+  transition: opacity 100ms ease-out 60ms, visibility 160ms;
 }
 #root:not(:empty) + #opening {
   opacity: 0;
@@ -17,10 +18,14 @@
 #root:not(:empty) + #opening * {
   animation-play-state: paused;
 }
+#root:not(:empty) + #opening .opening-lockup {
+  opacity: 0;
+}
 .opening-lockup {
   font-size: min(13vw, 11svh, 4.6rem);
   text-align: center;
   transform: translateY(-.16em);
+  transition: opacity 60ms ease-out;
 }
 .opening-prints {
   width: 5.8em;

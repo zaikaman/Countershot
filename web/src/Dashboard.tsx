@@ -1,5 +1,6 @@
 import { groupMoments, momentKey } from '@shared/moments';
-import { Icon, Wordmark } from './Identity';
+import { WorkspaceNav } from './WorkspaceNav';
+import { Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
 import type { PairState } from './Pairing';
@@ -17,6 +18,7 @@ interface Props {
   reviews: number;
   connections: number;
   eligible: boolean;
+  eventCount?: number;
 }
 export function Sidebar({
   session,
@@ -25,7 +27,9 @@ export function Sidebar({
   recordings,
   wishes,
   reviews,
+  eventCount,
   page,
+  eligible,
   busy,
   logout,
 }: Props & { page: string; busy: boolean; logout: () => void }) {
@@ -39,45 +43,53 @@ export function Sidebar({
     </a>
   );
   return (
-    <aside>
-      <div className="side-logo">
-        <a href="#home">
-          <Wordmark />
-        </a>
+    <WorkspaceNav
+      page={page}
+      compact={!!profile}
+      actions={
         <button className="cs-quiet" aria-label="Sign out" disabled={busy} onClick={logout}>
           <Icon name="exit" />
         </button>
-      </div>
-      <nav aria-label="Workspace">
-        {nav('home', 'Home', 'home')}
-        {!box && nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length)}
-        {ask && recordings.length > 0 && nav('moment', 'Moment', 'frames')}
-        {profile
-          ? nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)
-          : nav(
-              'requests',
-              ask ? 'Requests' : 'Reviews',
-              'inbox',
-              ask ? wishes.filter((w) => w.state === 'ready').length : reviews,
-            )}
-        {!ask && pair.status === 'active' && !profile && nav('collection', 'Collection', 'library')}
-        {nav('partner', profile?.multiple ? 'Partners' : 'Partner', 'partner')}
-        {profile && nav('account', 'Account', 'person')}
-      </nav>
-      <div className="side-base">
-        <Guide />
-        <div className="side-user">
-          <span>{Array.from(session.displayLabel)[0]}</span>
-          <div>
-            <strong>{session.displayLabel}</strong>
-            <small>{profile ? '@' + session.username : ask ? 'Requester' : 'Contributor'}</small>
+      }
+      footer={
+        <>
+          {' '}
+          <Guide />
+          <div className="side-user">
+            <span>{Array.from(session.displayLabel)[0]}</span>
+            <div>
+              <strong>{session.displayLabel}</strong>
+              <small>{profile?.guest ? 'Guest' : profile ? '@' + session.username : ask ? 'Requester' : 'Contributor'}</small>
+            </div>
+            <button className="cs-quiet" aria-label="Sign out" disabled={busy} onClick={logout}>
+              <Icon name="exit" />
+            </button>
           </div>
-          <button className="cs-quiet" aria-label="Sign out" disabled={busy} onClick={logout}>
-            <Icon name="exit" />
-          </button>
-        </div>
-      </div>
-    </aside>
+        </>
+      }
+    >
+      {' '}
+      {nav('home', 'Home', 'home')}
+      {profile && nav('discoveries', 'Discoveries', 'discover')}
+      {profile && nav('events', 'Events', 'events',eventCount)}
+      {!box && nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length)}
+      {ask &&
+        recordings.length > 0 &&
+        (!profile || eligible || page === 'moment') &&
+        nav('moment', 'Moment', 'frames')}
+      {profile && nav('wishes', 'Wishes', 'clock')}
+      {profile?.guest ? null : profile
+        ? nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)
+        : nav(
+            'requests',
+            ask ? 'Requests' : 'Reviews',
+            'inbox',
+            ask ? wishes.filter((w) => w.state === 'ready').length : reviews,
+          )}
+      {!ask && pair.status === 'active' && !profile && nav('collection', 'Collection', 'library')}
+      {!profile?.guest && nav('partner', profile?.multiple ? 'Partners' : 'Partner', 'partner')}
+      {profile && nav('account', 'Account', 'person')}
+    </WorkspaceNav>
   );
 }
 
@@ -227,9 +239,7 @@ export function Dashboard({
         <section>
           <div className="row-title">
             <h2>{box ? 'Collection' : 'Recent recordings'}</h2>
-            <a href={box ? '#collection' : '#recordings'}>
-              {added ? 'View all' : 'Open library'}
-            </a>
+            <a href={box ? '#collection' : '#recordings'}>{added ? 'View all' : 'Open library'}</a>
           </div>
           {box ? (
             <p className="cs-hint">Your videos come from your selected Box folder.</p>

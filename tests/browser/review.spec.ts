@@ -105,27 +105,75 @@ test('T088 two owners trim, confirm, recover a lost reply, watch, revoke, declin
       await a.reload();
       const play = a.getByRole('button', { name: 'Show both sides' });
       // Withhold the first authorization past the lease. No source should be attached.
-      const stalled = a.waitForRequest((req) => req.url().endsWith('/playback'));
+      const stalled = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const finished = Promise.withResolvers<void>();
       await a.route(
         '**/playback',
         async (route) => {
-          await new Promise((resolve) => setTimeout(resolve, 4000));
-          await route.abort();
+          stalled.resolve();
+          await release.promise;
+          // Chrome can already have cancelled the request at the lease boundary.
+          try {
+            await route.abort();
+          } catch (err) {
+            if (!String(err).includes('Route is already handled')) throw err;
+          } finally {
+            finished.resolve();
+          }
         },
         { times: 1 },
       );
-      await play.click();
-      await stalled;
-      await expect(a.getByText("This view isn't available.", { exact: true })).toBeVisible({ timeout: 3300 });
+      try {
+        await play.click();
+        await stalled.promise;
+        await expect(a.getByText(/We couldn’t confirm access/)).toBeVisible({ timeout: 3300 });
+      } finally {
+        release.resolve();
+      }
+      await finished.promise;
       await expect(a.getByLabel('Shared view from Jo')).toHaveCount(0);
       await expect(play).toBeEnabled();
+      await a.route('**/playback', (route) => route.fulfill({ status: 403 }), { times: 1 });
+      await play.click();
+      await expect(a.getByText("This view isn't available.", { exact: true })).toBeVisible();
+      await expect(a.getByLabel('Shared view from Jo')).toHaveCount(0);
+      // Cold tunnel: the first permission succeeds, but the media and first
+      // renewal cannot return before the deadline. No buffered frame may show.
+      const starts: string[] = [];
+      let delayed = false;
+      const cold = async (route: import('@playwright/test').Route) => {
+        const command = route.request().postDataJSON();
+        if (command.action === 'start') starts.push(command.playId);
+        if (command.action === 'renew' && !delayed) {
+          delayed = true;
+          await new Promise((resolve) => setTimeout(resolve, 1400));
+          await route.abort().catch(() => {});
+          return;
+        }
+        await route.continue();
+      };
+      await a.route('**/playback', cold);
+      await a.route('**/wishes/*/media', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 2700));
+        await route.abort().catch(() => {});
+      }, { times: 1 });
+      // Observe the actual transfer during recovery. On a subsequent open
+      // Chrome can reuse a decoded resource after the new permission arrives.
+      const transfer = a.waitForResponse(
+        (res) => res.url().endsWith('/media') && res.url().includes('/wishes/'),
+        { timeout: 8000 },
+      ).catch(() => null);
+      await play.click();
+      await expect.poll(() => starts.length).toBe(2);
+      expect(starts[0]).not.toBe(starts[1]);
+      expect((await transfer)?.status()).toBe(206);
+      await expect(a.getByRole('button', {name:'Play', exact:true})).toBeVisible();
+      await a.getByRole('button', {name:'Back to my video'}).click();
+      await a.unroute('**/playback', cold);
       const permission = a.waitForResponse((res) => res.url().endsWith('/playback'));
-      const transfer = a
-        .waitForResponse((res) => res.url().endsWith('/media') && res.url().includes('/wishes/'), { timeout: 8000 })
-        .catch(() => null);
       await a.getByRole('button', { name: 'Show both sides' }).click();
       expect((await permission).status()).toBe(200);
-      expect((await transfer)?.status()).toBe(206);
       const video = a.getByLabel('Shared view from Jo');
       await a.getByRole('button', {name:'Play', exact:true}).click();
       await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(3.2);
@@ -198,7 +246,9 @@ test('T088 fractional-rate preview keeps both endpoints after a label edit and c
     await expect(page.getByLabel(/username/i)).toBeVisible();
     await expect(page.locator('video')).toHaveCount(0);
     await expect(page.getByText('Changed label')).toHaveCount(0);
+    // Drop speculative browser connections before waiting for all six HTTP listeners.
+    await test.step('Close the signed-out browser context', () => page.context().close());
   } finally {
-    await dispose?.();
+    await test.step('Stop the private owners and remove their files', async () => dispose?.());
   }
 });

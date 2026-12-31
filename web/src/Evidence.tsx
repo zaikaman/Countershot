@@ -2,15 +2,21 @@ import { Icon } from './Identity';
 import { usePeople } from './workspace';
 import { useRef } from 'react';
 import type { ApprovedView } from '@shared/contracts';
+import type { SoloMatch } from '@shared/solo';
+import { AgentPlan, type RecordedPlan } from './AgentPlan';
 
 export function Evidence({
   view,
   pause,
   chosenMs,
+  personal,
+  plan,
 }: {
   view: ApprovedView;
   pause: () => void;
   chosenMs: number;
+  personal?: SoloMatch | undefined;
+  plan?: RecordedPlan | undefined;
 }) {
   const { a, b } = usePeople();
   const opener = useRef<HTMLButtonElement>(null);
@@ -49,47 +55,74 @@ export function Evidence({
             Close
           </button>
         </div>
-        <p>
-          {b} confirmed the view after watching the cut and approved playback for {a} on{' '}
-          {new Date(view.confirmedAt).toLocaleString()}.
-        </p>
-        <p>
-          We compared sound patterns in the two recordings and checked their timing against other possible
-          matches. Sound alone can’t tell us who was there.
-        </p>
+        {personal ? (
+          <p>
+            {plan && (
+              <>
+                <AgentPlan {...plan} inline />{' '}
+              </>
+            )}
+            {personal.joined
+              ? `The strongest section had ${personal.supportCount} matching sound cues. We joined sections where the timing stayed consistent.`
+              : `We found ${personal.supportCount} matching sound cues and checked other possible timings.`}
+          </p>
+        ) : (
+          <p>
+            {b} confirmed the view after watching the cut and approved playback for {a} on{' '}
+            {new Date(view.confirmedAt).toLocaleString()}.
+          </p>
+        )}
+        {!personal && (
+          <p>
+            We compared sound patterns in the two recordings and checked their timing against other possible
+            matches. Sound alone can’t tell us who was there.
+          </p>
+        )}
         <p>
           {lag === 0
             ? 'The same sound occurs at the same time on both recording clocks.'
-            : 'The same sound occurs ' +
-              Math.abs(lag) / 1000 +
-              ' seconds ' +
-              (lag > 0 ? 'later' : 'earlier') +
-              ' on ' +
-              b +
-              '’s recording clock.'}
+            : `The same sound comes ${Math.abs(lag) / 1000} seconds ${lag > 0 ? 'later' : 'earlier'} in ${b}’s recording.`}
         </p>
         <div className="cs-portions cs-tabular">
-          <p>Chosen moment · {chosenMs / 1000} s</p>
+          <p>Chosen moment · {chosenMs / 1000} s into playback</p>
           <div>
             <strong>
               {a} · {view.sourceLabel}
             </strong>{' '}
-            {startA / 1000}–{endA / 1000} s{marker}
+            <span>
+              {startA / 1000}–{endA / 1000} s · Mark at {(startA + chosenMs) / 1000} s
+            </span>
+            {marker}
           </div>
           <div>
             <strong>
               {b} · {view.label}
             </strong>{' '}
-            {(startA + lag) / 1000}–{(endA + lag) / 1000} s{marker}
+            <span>
+              {(startA + lag) / 1000}–{(endA + lag) / 1000} s · Mark at {(startA + lag + chosenMs) / 1000} s
+            </span>
+            {marker}
           </div>
-          <p>Shared time 0–{durationMs / 1000} s</p>
+          <p>
+            {personal ? 'Playback' : 'Shared time'} 0–{durationMs / 1000} s
+          </p>
         </div>
-        <p>
-          {adjustmentMs
-            ? 'Timing adjustment · Playback starts ' + adjustmentMs + ' ms inside the approved cut.'
-            : 'No timing adjustment after approval.'}
-        </p>
-        <p className="cs-muted">Playback ends {new Date(view.expiry).toLocaleString()}.</p>
+        {personal && (
+          <p className="cs-muted">
+            Found {new Date(personal.foundAt).toLocaleString()}. Both recordings are yours. No one else
+            received a clip. Sound alone can’t tell us who was there.
+          </p>
+        )}
+        {!personal && (
+          <>
+            <p>
+              {adjustmentMs
+                ? 'Timing adjustment · Playback starts ' + adjustmentMs + ' ms inside the approved cut.'
+                : 'No timing adjustment after approval.'}
+            </p>
+            <p className="cs-muted">Playback ends {new Date(view.expiry).toLocaleString()}.</p>
+          </>
+        )}
       </dialog>
     </div>
   );

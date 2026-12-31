@@ -122,6 +122,12 @@
   color: var(--muted);
   margin-top: 0.24rem;
 }
+.side-user > div { min-width: 0; }
+.side-user small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .side-user button,
 .side-logo button {
   background: transparent;
@@ -160,7 +166,7 @@
   background: var(--blue);
 }
 .desk .cs-button--primary:enabled:hover,
-.dash-head .cs-button:hover,
+.dash-head .cs-button--primary:hover,
 .first-run .cs-button--primary:hover {
   background: #163cb7;
 }
@@ -534,7 +540,7 @@
   }
 }
 @media (max-width: 600px) {
-  .dash-head .cs-button {
+  .dash .dash-head .cs-button {
     display: none;
   }
   .dash-head {
@@ -695,6 +701,70 @@
 .drop-video:focus-within {
   outline: 3px solid var(--focus);
   outline-offset: 4px;
+}
+.drop-video.compact-picker {
+  flex-direction: row;
+  padding: .8rem;
+  border-radius: 1rem;
+}
+.compact-picker svg {
+  margin: 0;
+  background: transparent;
+  padding: 0;
+  height: 1.35rem;
+  width: 1.35rem;
+}
+.compact-picker strong { font-size: 1rem; }
+.queue-summary, .queue-name, .queue-action, .queue-progress, .queue-action > span {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+.queue-summary, .queue-action, .queue-name {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.queue-summary { margin-top: 1rem; }
+.upload-queue {
+  padding: 0;
+  margin: 0 0 1rem;
+  list-style: none;
+}
+.upload-queue li {
+  border-bottom: 1px solid var(--line);
+  padding: 1rem 0;
+}
+.queue-name strong, .queue-action > span {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.queue-action > [role="alert"] { color: #9c331d; }
+.queue-name span, .queue-progress { font-variant-numeric: tabular-nums; color: #535972; }
+.upload-queue .cs-field { margin: .7rem 0 0; }
+.queue-progress { flex: 1 1 12rem; }
+.queue-progress progress { flex: 1; min-width: 3rem; accent-color: #2046c1; }
+.queue-action:not(:empty) { margin-top: .45rem; }
+.queue-action button, .queue-summary button { min-height: 44px; }
+.cs-upload-form > .cs-button { margin-top: 1rem; }
+.upload-submit {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+  padding: .85rem 0 max(.85rem, env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.upload-submit small { color: #535972; font-size: .94rem; }
+.cs-upload-form :is(input,button) { scroll-margin-bottom: 8rem; }
+.queue-action > [role="alert"] { flex-basis: 100%; }
+.queue-action { justify-content: flex-start; }
+@media (max-height: 510px) {
+  .upload-submit { position: static; }
 }
 .library-search,
 .upload-details {
@@ -1065,4 +1135,57 @@
 }
 .video-access-dialog .friend-choices {
   grid-template-columns: 1fr;
+}
+
+@media (max-width: 820px) {
+  .desk aside[data-compact=true] { padding-top: .35rem; }
+  .desk aside[data-compact=true] .side-logo {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .3rem;
+  }
+  .desk aside[data-compact=true] .cs-wordmark { font-size: min(1.34rem, 10vw); }
+  .desk .side-logo .workspace-menu {
+    display: flex;
+    width: auto;
+    min-height: 44px;
+    height: auto;
+    white-space: nowrap;
+    padding: 0 .3rem;
+    gap: .35rem;
+    font-size: .94rem;
+    font-weight: 620;
+    align-items: center;
+  }
+  .desk aside[data-compact=true] .side-logo .cs-quiet { margin-left: 0; }
+  .desk aside[data-compact=true][data-open=false] :is(nav, .side-base) { display: none; }
+  .desk aside[data-compact=true][data-open=true] nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(8rem,100%),1fr));
+    gap: .3rem;
+    margin: 0;
+    padding: .25rem 0 .5rem;
+  }
+  .desk aside[data-compact=true] nav a {
+    font-size: .92rem;
+    min-width: 0;
+    justify-content: flex-start;
+    flex-direction: row;
+    text-align: start;
+    gap: .55rem;
+    padding: .65rem;
+  }
+  .desk aside[data-compact=true] nav a span { max-width: none; }
+  .desk.owner:not(.demo) aside[data-compact=true] .side-base { position: static; margin: 0; }
+  .desk.owner:not(.demo) aside[data-compact=true] .side-base > .cs-quiet {
+    width: auto;
+    font-size: .92rem;
+    gap: .55rem;
+    padding: .65rem;
+  }
+  .desk.demo main { padding-top: .75rem; }
+}
+@media (max-width: 360px) {
+  .desk aside[data-compact=true] .cs-wordmark { font-size: min(1.16rem, 10vw); }
+  .desk .side-logo .workspace-menu { font-size: .86rem; gap: .15rem; }
 }

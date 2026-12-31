@@ -200,6 +200,7 @@ export function Welcome({
   busy: boolean;
 }) {
   const ask = session.role === 'a';
+  const invited = location.hash.startsWith('#event=');
   return (
     <div className="first-run">
       <header className="cs-header">
@@ -215,15 +216,15 @@ export function Welcome({
         </div>
         <div>
           <h1>Welcome, {session.displayLabel}.</h1>
-          <p>
-            {profile.partner ? 'You and ' + profile.partner : 'You and a friend'} can ask each other for
-            another angle. You choose exactly which seconds to share.
+          {invited ? <p>Your invitation is ready. Check the host and decide whether to allow sound searches before you join.</p> : <><p>
+              {profile.partner ? 'You and ' + profile.partner + ' can ask each other for another angle.' :
+                'Start with your own videos, or invite someone who filmed the same moment.'} You choose exactly which seconds to share.
           </p>
           <ol>
             <li>
               <Icon name="partner" />
               {ask
-                ? 'Invite the person with the other recording.'
+                  ? 'Look for other angles in your private library.'
                 : 'Review the invitation and sound permissions.'}
             </li>
             <li>
@@ -234,16 +235,18 @@ export function Welcome({
               <Icon name="frames" />
               Pick a moment or review a friend’s request.
             </li>
-          </ol>
+          </ol></>}
           {error && (
             <p role="alert" className="cs-alert">
               {error}
             </p>
           )}
           <div className="run-actions">
+              {invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
+              {ask && <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish('recordings')}>Add my videos</button>}
             <button
               disabled={busy}
-              className="cs-button cs-button--primary"
+                className={ask?'cs-button cs-button--secondary':'cs-button cs-button--primary'}
               onClick={() => onFinish('partner')}
             >
               {ask ? 'Invite a partner' : 'Review connection'}
@@ -251,6 +254,7 @@ export function Welcome({
             <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>
               Go to dashboard
             </button>
+            </>}
           </div>
         </div>
       </main>
@@ -259,6 +263,7 @@ export function Welcome({
 }
 
 export function Account({
+  refresh,
   session,
   profile,
   client,
@@ -268,6 +273,7 @@ export function Account({
   profile: Profile;
   client: CountershotClient;
   onName: (name: string) => void;
+  refresh: () => void;
 }) {
   const [status, setStatus] = useState({ action: '', message: '', error: false }),
     [key, setKey] = useState(''),
@@ -283,7 +289,7 @@ export function Account({
     try {
       const { data } = await client.request<{ key?: string }>('/api/account', {
         method: 'POST',
-        body: { ...body, action },
+        body: { ...body, action, ...(action === 'notices' && {enabled: !profile.guest?.notices}) },
       });
       if (action === 'password') {
         const channel = new BroadcastChannel('countershot-account');
@@ -293,6 +299,7 @@ export function Account({
         return;
       }
       if (action === 'rename') onName(String(body.name).trim());
+      else if (action === 'notices') refresh();
       else {
         setKey(data.key ?? '');
         form.reset();
@@ -300,7 +307,7 @@ export function Account({
       setStatus({
         action,
         message:
-          action === 'rename' ? 'Name saved.' : 'Save this code somewhere private. You won’t see it again.',
+          action === 'rename' ? 'Name saved.' : action === 'notices' ? 'Email preference saved.' : 'Save this code somewhere private. You won’t see it again.',
         error: false,
       });
     } catch (err) {
@@ -325,7 +332,7 @@ export function Account({
   return (
     <section className="account-settings">
       <h1>Account</h1>
-      <p className="cs-hint">Signed in as @{session.username}</p>
+      <p className="cs-hint" style={{overflowWrap:'anywhere'}}>Signed in as {profile.guest?.email ?? '@'+session.username}</p>
       <form id="rename" onSubmit={(e) => void submit(e)}>
         <label className="cs-field">
           Your name
@@ -343,7 +350,13 @@ export function Account({
           Save name
         </button>
       </form>
-      <form id="recovery" onSubmit={(e) => void submit(e)}>
+      {profile.guest ? <form id="notices" onSubmit={e=>void submit(e)}>
+        <h2>Event emails</h2>
+        <p>Email me when I have a clip to review or someone shares an angle with me. Messages leave out names, pictures and event details.</p>
+        {notice('notices')}
+        {profile.guest.mail || profile.guest.notices ? <button className="cs-button cs-button--secondary" disabled={busy}>{profile.guest.notices?'Turn off event emails':'Turn on event emails'}</button> : <p>Email delivery is unavailable.</p>}
+        <p>To return on another device, choose guest sign-in and request a new link.</p>
+      </form> : <><form id="recovery" onSubmit={(e) => void submit(e)}>
         <h2>Recovery code</h2>
         <p className="cs-hint">
           {profile.hasRecovery || key
@@ -402,7 +415,7 @@ export function Account({
         <button disabled={busy} className="cs-button">
           Update and sign out
         </button>
-      </form>
+      </form></>}
     </section>
   );
 }

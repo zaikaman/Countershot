@@ -68,10 +68,58 @@ test('T213 keyboard and touch review, refusal, playback, both formats and uncert
       await expect(dialog(a)).toContainText('6 seconds');
       await expect(dialog(a)).not.toContainText('Personal films');
     };
+    const authorization = '**/api/saves/*/authorize';
+    let missedRead = false;
+    await b.route('**/api/saves/*', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      missedRead = true;
+      await route.fulfill({ status: 503 });
+    }, { times: 1 });
+    await a.route(authorization, async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.fulfill({ response, json: {
+        ...await response.json(),
+        cues: [{ startMs: 0, endMs: 6000, text: 'First preview caption' }],
+      } });
+    }, { times: 1 });
     await ask();
+    const caption = dialog(a).getByText('First preview caption');
+    await expect(caption).toBeVisible();
+    await ca.setOffline(true);
+    await expect(button(a, 'Retry preview')).toBeVisible();
+    await expect(dialog(a).locator('video')).toBeHidden();
+    await ca.setOffline(false);
+    await expect(caption).toHaveCount(0);
+    const pending = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    await a.route(authorization, async route => {
+      pending.resolve();
+      await resume.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await press(a, 'Retry preview');
+      await pending.promise;
+      await expect(dialog(a).getByRole('status')).toContainText('Checking access to this film');
+      await expect(caption).toHaveCount(0);
+      await expect(dialog(a).locator('video')).not.toHaveAttribute('src');
+      await expect(button(a, 'Send to Jo for saving')).toBeDisabled();
+      await expect(button(a, 'Play film with sound')).toBeDisabled();
+      // No start response means there is no playback lease to expire.
+      await expect(button(a, 'Retry preview')).toBeVisible({ timeout: 15000 });
+      await expect(dialog(a).locator('video')).not.toHaveAttribute('src');
+    } finally {
+      resume.resolve();
+    }
+    await press(a, 'Retry preview');
+    await expect(button(a, 'Play film with sound')).toBeEnabled();
+    await expect(caption).toHaveCount(0);
     await press(a, 'No thanks');
     await expect(dialog(a)).toHaveCount(0);
     await expect(dialog(b)).toContainText('declined');
+    expect(missedRead).toBe(true);
+    await expect(dialog(b).getByRole('alert')).toHaveCount(0);
     await press(b, 'Close');
     await expect(button(b, 'Keep a copy')).toBeFocused();
     await press(a, 'Show both sides');

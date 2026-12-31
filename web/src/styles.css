@@ -154,7 +154,7 @@ a { color: inherit; text-underline-offset: .2em; }
   border-radius: 3rem;
   font-weight: 615;
   letter-spacing: -.015em;
-  transition: background .18s, transform .22s var(--ease);
+  transition: background .18s, color .18s, transform .22s var(--ease);
 }
 .cs-button--compact, .cs-header .cs-button { min-height: 44px; font-size: .94rem; padding: .55rem 1rem; }
 .cs-button--primary, .cs-button[aria-pressed="true"] { color: white; background: var(--ink); }
@@ -179,6 +179,11 @@ a { color: inherit; text-underline-offset: .2em; }
   gap: 1rem;
 }
 .cs-inline-fields--three { grid-template-columns: 1fr 1.55fr 1fr; gap: .55rem; align-items: end; }
+.cs-panel:has(> #request-times) { container-type: inline-size; }
+@container (width < 15.5rem) {
+  #request-times { grid-template-columns: minmax(0, 1fr); }
+  #request-times .cs-field { margin-bottom: 0; }
+}
 .cs-input, .cs-file-input {
   width: 100%;
   min-height: 50px;
@@ -348,6 +353,18 @@ a { color: inherit; text-underline-offset: .2em; }
   transform: translate(-50%, -20%) rotate(45deg);
   border-radius: 3px;
   background: inherit;
+}
+@media (forced-colors: active) {
+  /* Gradients vanish in contrast themes. Keep the ruler and playhead distinct. */
+  .cs-marker-range {
+    height: 0;
+    border-top: 1px dotted CanvasText;
+  }
+  .cs-marker-diamond, .cs-marker-diamond::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+    outline: 1px solid Canvas;
+  }
 }
 .cs-cut-tools, .cs-decisions { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 .cs-cut-tools .cs-checkbox-row { margin: 0; }

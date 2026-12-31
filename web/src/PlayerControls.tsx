@@ -5,6 +5,7 @@ import type { Playback, PlayerState } from './playback';
 import { Icon } from './Identity';
 
 interface Props {
+  soundOwner?: string;
   selectedMs?: number;
   state: PlayerState;
   controller: RefObject<Playback | null>;
@@ -12,7 +13,7 @@ interface Props {
   muted: boolean;
   volume: number;
   captions: boolean;
-  toggleCaptions: () => void;
+  toggleCaptions: (() => void) | undefined;
   toggleMute: () => void;
   changeVolume: (value: number) => void;
 }
@@ -20,6 +21,7 @@ interface Props {
 const clock = (ms: number) => (ms / 1000).toFixed(1);
 
 export function PlayerControls({
+  soundOwner,
   selectedMs,
   state,
   controller,
@@ -32,6 +34,7 @@ export function PlayerControls({
   changeVolume,
 }: Props) {
   const { a } = usePeople();
+  const speaker = soundOwner ?? a;
   const { phase, elapsed } = state;
   const { durationMs } = view;
   const ended = phase === 'ended';
@@ -91,9 +94,9 @@ export function PlayerControls({
             Replay
           </button>
         )}
-        <button className="cs-button cs-button--secondary" aria-pressed={captions} onClick={toggleCaptions}>
+        {toggleCaptions && <button className="cs-button cs-button--secondary" aria-pressed={captions} onClick={toggleCaptions}>
           Captions
-        </button>
+        </button>}
         <button className="cs-button cs-button--secondary" onClick={toggleMute}>
           <Icon name={muted ? 'mute' : 'sound'} /> {muted ? 'Unmute' : 'Mute'}
         </button>
@@ -109,7 +112,8 @@ export function PlayerControls({
         />
       </div>
       <p className="cs-muted">
-        Sound from {a} · {view.sourceLabel}
+        {speaker === 'You' ? 'Sound from your camera' : 'Sound from ' + speaker}
+        {speaker !== 'You' && view.sourceLabel && view.sourceLabel !== speaker ? ' · ' + view.sourceLabel : ''}
         {muted || !volume ? ' (muted)' : ''}
       </p>
     </div>

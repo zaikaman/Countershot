@@ -1,0 +1,473 @@
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Identity';
+import { ClientApiError, type CountershotClient } from './client';
+import './box-collection.css';
+
+type Scope = { roots: string[]; exclude: string[] };
+type State = {
+  grant: 'root_readonly' | 'root_readwrite';
+  status: 'ready' | 'off' | 'reconnect' | 'revoking';
+  phase: string;
+  revision: string | null;
+  selection: Scope | null;
+  imported: number;
+  skipped: number;
+  duplicates: number;
+  removed: number;
+  total: number | null;
+  checked: number | null;
+};
+type Entry = { type: 'folder' | 'file'; name: string; id: string };
+type Page = { items: Entry[]; cursor: string | null };
+const root: Entry = { id: '0', type: 'folder', name: 'My Box' };
+const empty: Scope = { roots: [], exclude: [] };
+const toggle = (list: string[], id: string) =>
+  list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+function summary(s: State) {
+  if (s.status === 'revoking') return 'Access paused. Finish disconnecting Box.';
+  if (s.status === 'reconnect') return 'Sign in to Box again to resume checks.';
+  if (s.status === 'off') return 'Bring in videos from your folders.';
+  if (s.phase === 'choose') return 'Choose which videos to bring in.';
+  if (s.phase === 'quota') return 'Your library is full. Free up space to continue.';
+  if (s.phase === 'retry') return 'Check interrupted. We’ll try again.';
+  if (s.phase === 'checking')
+    return s.total === null
+      ? 'Checking folders…'
+      : 'Checking videos · ' + (s.imported + s.skipped) + ' of ' + s.total;
+  const other = s.skipped - s.duplicates - s.removed;
+  return [
+    s.imported === 1 ? '1 video' : s.imported + ' videos',
+    s.duplicates ? s.duplicates + (s.duplicates === 1 ? ' duplicate' : ' duplicates') : '',
+    s.removed ? s.removed + ' deleted here' : '',
+    other ? other + ' skipped' : '',
+    s.checked
+      ? 'Checked ' +
+        new Date(s.checked).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+export function BoxCollection({ client, count, changed }: { client: CountershotClient; count: number; changed: () => void }) {
+  const [state, set] = useState<State>(),
+    [error, fail] = useState(''),
+    [busy, wait] = useState(false);
+  const [basis, setBasis] = useState<State>();
+  const [conflict, setConflict] = useState(false);
+  const stale = !!basis && (conflict || basis.revision !== state?.revision ||
+    basis.status !== state?.status || basis.grant !== state?.grant);
+  const review = useRef<HTMLButtonElement>(null);
+  const [view, show] = useState<'about' | 'pick' | 'remove' | null>(null),
+    dialog = useRef<HTMLDialogElement>(null);
+  const [scope, edit] = useState<Scope>(empty),
+    [trail, move] = useState<Entry[]>([root]),
+    [page, list] = useState<Page>();
+  const [reload, retry] = useState(0);
+  const update = useRef(changed),
+    signature = useRef('');
+  useEffect(() => {
+    update.current = changed;
+  }, [changed]);
+  useEffect(() => {
+    // The library can stay mounted behind Wishes during a connection change.
+    const onReturn = () => {
+      if (location.hash === '#recordings') retry((i) => i + 1);
+    };
+    window.addEventListener('hashchange', onReturn);
+    return () => window.removeEventListener('hashchange', onReturn);
+  }, []);
+  useEffect(() => {
+    let done = false,
+      timer: number;
+    async function poll() {
+      let next = 30000;
+      try {
+        const { data } = await client.request<State>('/api/box', { background: true });
+        if (done) return;
+        const sig = [data.status, data.checked, data.imported, data.revision].join('/');
+        if (signature.current && signature.current !== sig) update.current();
+        signature.current = sig;
+        set(data);
+        if (data.phase === 'checking') next = 2500;
+        if (location.hash === '#recordings' && location.search.startsWith('?box=')) {
+          const ok = location.search === '?box=connected';
+          history.replaceState(null, '', '/app#recordings');
+          if (ok && data.status === 'ready') {
+            setBasis(data);
+            edit(data.selection ?? empty);
+            show('pick');
+          } else fail('Box wasn’t connected. Try again when you’re ready.');
+        }
+      } catch {
+        if (!done) fail('Can’t reach Box settings. Check your connection and retry.');
+      }
+      if (!done) timer = window.setTimeout(poll, next);
+    }
+    void poll();
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+    };
+  }, [client, count, reload]);
+  const folder = trail.at(-1)!;
+  const all = scope.roots.includes('0'),
+    inside = trail.some((f) => scope.roots.includes(f.id));
+  useEffect(() => {
+    if (!view) return;
+    const el = dialog.current!;
+    if (!el.open) el.showModal();
+    el.scrollTop = 0;
+    if (!stale) el.querySelector<HTMLButtonElement>('header button')?.focus({ preventScroll: true });
+  }, [view, stale]);
+  useEffect(() => {
+    if (stale && !busy) review.current?.focus();
+  }, [busy, stale]);
+  useEffect(() => {
+    if (view !== 'pick' || stale) return;
+    let active = true;
+    client
+      .request<Page>('/api/box/folders?folder=' + folder.id)
+      .then((r) => {
+        if (active) list(r.data);
+      })
+      .catch(() => {
+        if (active) fail('Couldn’t open this folder. Go back or try again.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, view, folder.id, reload, stale]);
+  async function act(fn: () => Promise<void>) {
+    if (busy) return;
+    wait(true);
+    fail('');
+    try {
+      await fn();
+    } catch (e) {
+      if (e instanceof ClientApiError && e.code === 'conflict') {
+        setConflict(true);
+        retry((i) => i + 1);
+        return;
+      }
+      fail(e instanceof ClientApiError ? e.message + ' ' + e.action : 'Connection interrupted. Try again.');
+    } finally {
+      wait(false);
+    }
+  }
+  function close() {
+    dialog.current?.close();
+    show(null);
+    setBasis(undefined);
+    setConflict(false);
+    move([root]);
+    list(undefined);
+    fail('');
+    retry((i) => i + 1);
+  }
+  function post(action: string) {
+    if (!basis || stale) return;
+    void act(async () => {
+      const { data } = await client.request<State>('/api/box/' + action, {
+        method: 'POST',
+        body: { revision: basis.revision, ...(action === 'scope' ? scope : {}) },
+      });
+      set(data);
+      close();
+      update.current();
+    });
+  }
+  function open(current: State) {
+    setBasis(current);
+    setConflict(false);
+    edit(current.selection ?? empty);
+    move([root]);
+    list(undefined);
+    fail('');
+    show(current.status === 'ready' ? 'pick' : current.status === 'revoking' ? 'remove' : 'about');
+  }
+  function reviewLatest() {
+    void act(async () => {
+      const { data } = await client.request<State>('/api/box');
+      set(data);
+      open(data);
+      retry((i) => i + 1);
+    });
+  }
+  const issue = error && (
+    <p role="alert" className="cs-alert">
+      {error}{' '}
+      <button
+        className="cs-quiet"
+        onClick={() => {
+          fail('');
+          retry((i) => i + 1);
+        }}
+      >
+        Retry
+      </button>
+    </p>
+  );
+  if (!state) return issue || null;
+  const ready = state.status === 'ready';
+  return (
+    <div className="box-link">
+      <div className="box-line">
+        <div>
+          <strong>{state.status === 'off' ? 'Videos from Box' : 'Box'}</strong>
+          <p className="cs-hint" role="status">
+            {summary(state)}
+          </p>
+        </div>
+        <button type="button" className="cs-button cs-button--secondary" onClick={() => open(state)}>
+          {ready
+            ? state.selection
+              ? 'Manage'
+              : 'Choose folders'
+            : state.status === 'off'
+              ? 'Connect Box'
+              : state.status === 'reconnect'
+                ? 'Reconnect'
+                : 'Disconnect'}
+        </button>
+      </div>
+      {!view && issue}
+      <dialog
+        className="box-picker"
+        ref={dialog}
+        aria-labelledby="box-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!busy) close();
+        }}
+      >
+        <header>
+          <h2 id="box-title">
+            {stale ? 'Box settings changed' : view === 'about' ? (state.status === 'reconnect' ? 'Reconnect Box' : 'Connect Box') : view === 'remove' ? 'Disconnect Box?' : 'Your Box videos'}
+          </h2>
+          <button type="button" aria-label="Close Box settings" disabled={busy} onClick={close}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {stale && (
+          <>
+            <p role="status">This window has an older selection. Review your current Box settings before making changes.</p>
+            {issue}
+            <footer>
+              <button ref={review} type="button" className="cs-button cs-button--primary" disabled={busy} onClick={reviewLatest}>
+                Review current settings
+              </button>
+              <button type="button" className="cs-quiet" disabled={busy} onClick={close}>Cancel</button>
+            </footer>
+          </>
+        )}
+        {!stale && view === 'about' && (
+          <>
+            <p>
+              {state.grant === 'root_readwrite'
+                ? 'Box requires permission to read and write all files in your account to download videos. Countershot uses this connection only to read.'
+                : 'Box will ask to let Countershot read files across your account. Some Box accounts block downloads with this permission.'}
+            </p>
+            <p>
+              {state.status === 'reconnect' && state.selection
+                ? 'Sign in with the same Box account. We’ll check your saved folders before resuming playback.'
+                : 'Choose folders when you return. We copy only videos you own and check for new ones while you’re away.'}
+              {' '}We leave your originals unchanged. Disconnect at any time in Library.
+            </p>
+            {issue}
+            <footer>
+              <button
+                className="cs-button cs-button--primary"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    const { data } = await client.request<{ url: string }>('/api/box/connect', {
+                      method: 'POST',
+                      body: { grant: state.grant },
+                    });
+                    const url = new URL(data.url);
+                    if (url.origin !== 'https://account.box.com' || url.pathname !== '/api/oauth2/authorize' ||
+                      url.searchParams.get('scope') !== state.grant)
+                      throw Error();
+                    location.assign(url.href);
+                  })
+                }
+              >
+                Continue to Box <Icon name="arrow" />
+              </button>
+              {state.status === 'reconnect' && (
+                <button className="cs-quiet" onClick={() => show('remove')}>
+                  Disconnect
+                </button>
+              )}
+            </footer>
+          </>
+        )}
+        {!stale && view === 'remove' && (
+          <>
+            <p>
+              We’ll stop checking for new videos and remove the Box copies from your library. Links and
+              discoveries that use them will stop working.
+            </p>
+            <p>
+              Your Box originals, separate uploads and copies already saved by others stay where they are.
+            </p>
+            {issue}
+            <footer>
+              <button
+                className="cs-button cs-button--primary"
+                disabled={busy}
+                onClick={() => post('disconnect')}
+              >
+                Disconnect Box
+              </button>
+              <button disabled={busy} className="cs-quiet" onClick={close}>
+                Cancel
+              </button>
+            </footer>
+          </>
+        )}
+        {!stale && view === 'pick' && (
+          <>
+            <p>
+              Includes subfolders and new videos. Events can search by sound. You choose what to share.
+            </p>
+            <div className="box-mode">
+              <label>
+                <input
+                  name="box-scope"
+                  type="radio"
+                  disabled={busy}
+                  checked={!all}
+                  onChange={() => edit({ ...scope, roots: [] })}
+                />
+                Selected folders
+              </label>
+              <label>
+                <input
+                  name="box-scope"
+                  type="radio"
+                  disabled={busy}
+                  checked={all}
+                  onChange={() => edit({ ...scope, roots: ['0'] })}
+                />
+                All videos I own
+              </label>
+            </div>
+            <div className="box-path">
+              {trail.length > 1 && (
+                <button
+                  aria-label="Back to parent folder"
+                  disabled={busy}
+                  onClick={() => {
+                    list(undefined);
+                    fail('');
+                    move(trail.slice(0, -1));
+                  }}
+                >
+                  <Icon name="back" />
+                </button>
+              )}
+              <strong>{folder.name}</strong>
+            </div>
+            {!page && !error && <p role="status">Opening folder…</p>}
+            {page && !page.items.length && (
+              <p className="cs-hint">No owned folders or MP4 videos here yet.</p>
+            )}
+            {page?.items.map((item) => {
+              const dir = item.type === 'folder',
+                key = item.type + ':' + item.id;
+              const checked = inside ? !scope.exclude.includes(key) : scope.roots.includes(item.id);
+              return (
+                <div className="box-entry" key={key}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={busy || (!dir && !inside)}
+                      checked={checked}
+                      onChange={() =>
+                        edit(
+                          inside
+                            ? { ...scope, exclude: toggle(scope.exclude, key) }
+                            : {
+                                ...scope,
+                                roots: toggle(scope.roots, item.id),
+                                exclude: scope.exclude.filter((e) => e !== key),
+                              },
+                        )
+                      }
+                    />
+                    <Icon name={dir ? 'folder' : 'camera'} />
+                    <span>{item.name}</span>
+                  </label>
+                  {dir && (
+                    <button
+                      disabled={busy || (inside && !checked)}
+                      aria-label={'Open ' + item.name}
+                      onClick={() => {
+                        list(undefined);
+                        fail('');
+                        move([...trail, item]);
+                      }}
+                    >
+                      <Icon name="arrow" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {page?.cursor && (
+              <button
+                className="cs-quiet"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    const result = await client.request<Page>(
+                      '/api/box/folders?folder=' + folder.id + '&cursor=' + encodeURIComponent(page.cursor!),
+                    );
+                    list({ items: [...page.items, ...result.data.items], cursor: result.data.cursor });
+                  })
+                }
+              >
+                Show more
+              </button>
+            )}
+            <p className="cs-hint">
+              H.264 MP4 under 30 MiB · AAC for sound.{' '}
+              {state.selection
+                ? 'Unchecking a video removes its copy and ends clip access. Originals stay in Box.'
+                : 'Originals stay in Box.'}
+            </p>
+            {issue}
+            <footer>
+              <button
+                className="cs-button cs-button--primary"
+                disabled={busy || !scope.roots.length || !page || state.phase === 'checking'}
+                onClick={() => post('scope')}
+              >
+                {state.selection ? 'Save selection' : 'Add to library'}
+              </button>
+              {state.phase === 'checking' && <p role="status">Checking your Box videos. You can save changes when this finishes.</p>}
+              {state.selection && (
+                <button
+                  className="cs-quiet"
+                  disabled={busy || state.phase === 'checking'}
+                  onClick={() => post('check')}
+                >
+                  Check now
+                </button>
+              )}
+              <button className="cs-quiet" disabled={busy} onClick={() => show('remove')}>
+                Disconnect
+              </button>
+            </footer>
+          </>
+        )}
+      </dialog>
+    </div>
+  );
+}
