@@ -176,6 +176,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
     await expect(page.getByText('Local test · Alex')).toBeVisible();
+    const continuation = page.getByRole('link', { name: 'Open the wedding wish' });
+    await expect(continuation).toHaveCount(0);
     await expect(page.locator('video')).toHaveCount(1);
     await expect(page.getByLabel('Your recording · The parents')).toBeVisible();
     const pin = page.getByRole('slider', { name: 'Mark an instant' });
@@ -205,6 +207,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await show.press('Enter');
     const reveal = page.getByRole('dialog', { name: 'Both sides' });
     await expect(reveal.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await expect(continuation).toHaveCount(0);
     await expect.poll(() => reveal.locator('video').evaluateAll((videos) =>
       videos.map((v) => (v as HTMLVideoElement).paused))).toEqual([false, false]);
     await expect(reveal.locator('.cs-shared-caption')).toContainText(/Five|Four|Three/, { timeout: 5000 });
@@ -215,9 +218,31 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await reveal.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => reveal.locator('video').evaluateAll(vs => vs.every(v => (v as HTMLVideoElement).muted))).toBe(true);
     await expect(reveal.getByText(/Balloon pops/)).toBeVisible({ timeout: 8000 });
+    await expect(reveal.getByRole('link', { name: 'Open the wedding wish' })).toBeInViewport({ ratio: 1 });
+    if (info.project.use.isMobile) {
+      const phone = page.viewportSize()!;
+      await page.setViewportSize({ width: 360, height: 780 });
+      await expect(continuation).toBeInViewport({ ratio: 1 });
+      await expect(reveal.getByRole('button', { name: 'Replay' })).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize(phone);
+    }
     await page.keyboard.press('Escape');
     await expect(show).toBeFocused();
     await expect(pin).toHaveValue('6400');
+    await expect(continuation).toBeInViewport({ ratio: 1 });
+    await show.press('Enter');
+    await reveal.getByRole('button', { name: 'Jump to chosen moment' }).press('Enter');
+    await expect(continuation).toBeVisible();
+    await continuation.press('Enter');
+    await expect(page.getByText(/Prepared sample wish/)).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Add recordings as Jo' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel wish' })).toHaveCount(1);
+    await navigate(page, 'Home');
+    await page.getByRole('button', { name: 'Dismiss wedding suggestion' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeFocused();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible();
+    await expect(continuation).toHaveCount(0);
     await page.getByText('Footage & credits').click();
     await expect(page.getByRole('link', { name: 'Parents camera' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=fi6G7q2lTP0');
     await expect(page.getByText(/Used with permission/)).toBeVisible();

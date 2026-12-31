@@ -56,6 +56,19 @@ const pages = [
 ] as const;
 const time = (d: string | number) =>
   new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+function arrivalStatus(job: Check, suggestion?: string) {
+  if (job.status === 'paused') return 'The check was interrupted.';
+  if (job.retry && job.attempt > 0) return 'Check interrupted. Retry due ' + time(job.retry);
+  if (job.status !== 'completed') {
+    if (job.arrived) return 'Checking the sound…';
+    return job.started ? 'Verifying the file in Box…' : 'Waiting to check this recording…';
+  }
+  if (job.outcome === 'review')
+    return 'Sent for private review' + (job.checked ? ' at ' + time(job.checked) : '') + '.';
+  if (job.outcome === 'no_open_wish') return 'Added to Box. No open wish to check.';
+  const result = job.uncertain ? 'Several timings fit. No clear match yet.' : 'No clear match yet.';
+  return suggestion ? result + ' Try ' + suggestion + '.' : result;
+}
 const explain = (e: unknown) =>
   e instanceof ClientApiError
     ? e.message + ' ' + (e.retryAt ? 'Try again around ' + time(e.retryAt) + '.' : e.action)
@@ -166,14 +179,79 @@ export function Demo() {
   return <Visit data={entry} client={client} writing={writing} />;
 }
 
-function ReturnLink({ local }: { local?: string | undefined }) {
-  const account = location.hostname.endsWith('.sprites.app') ? 'https://countershot.fly.dev' :
+function accountOrigin(local?: string) {
+  return location.hostname.endsWith('.sprites.app') ? 'https://countershot.fly.dev' :
     local && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(local) ? local : null;
+}
+
+function ReturnLink({ local }: { local?: string | undefined }) {
+  const account = accountOrigin(local);
   if (account)
     return <a className="demo-link" href={account} rel="noreferrer">Back to Countershot</a>;
   return history.length > 1 ? (
     <button className="demo-link" onClick={() => history.back()}>Go back</button>
   ) : null;
+}
+
+// A single presentation preference, scoped to this sample. No questions, media,
+// access tokens or decisions are stored in the browser.
+function useContinuation(data: Sample) {
+  const visit = data.prepared.created + '/' + data.expiry;
+  const key = 'countershot.sample.continuation';
+  const [state, setState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === visit + '/dismissed') return 'dismissed';
+      if (saved === visit + '/seen') return 'seen';
+    } catch { /* Storage is optional. */ }
+    return 'new';
+  });
+  const remember = useCallback((value: 'seen' | 'dismissed') => {
+    setState(value);
+    try {
+      localStorage.setItem(key, visit + '/' + value);
+    } catch { /* Keep the choice in this page. */ }
+  }, [visit]);
+  const viewed = useCallback(() => {
+    if (state === 'new') remember('seen');
+  }, [remember, state]);
+  return { state, viewed, dismiss: () => remember('dismissed') };
+}
+
+function NextMemory({ recording, started, dismiss }: {
+  recording: RecordingItem;
+  started: boolean;
+  dismiss: () => void;
+}) {
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // On return from the player, keep replay and the new action together.
+    if (section.current?.parentElement?.classList.contains('sample-moment'))
+      section.current.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <section ref={section} className="next-memory" aria-label="Wedding wish">
+      <video muted playsInline preload="metadata" aria-hidden="true"
+        src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
+      <div>
+        <h2>{started ? 'The first look' : 'What if the other video arrives tomorrow?'}</h2>
+        <p>{started ? 'See what Countershot checked for Alex’s wedding wish.'
+          : 'With a wish, Countershot keeps looking after you leave.'}</p>
+      </div>
+      <a className="cs-button" href="#wishes">Open the wedding wish</a>
+      <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
+        const dialog = event.currentTarget.closest('dialog');
+        const target = dialog?.querySelector<HTMLButtonElement>('.cs-transport-row button')
+          ?? document.querySelector<HTMLButtonElement>('.sample-moment .solo-panel[data-found=true] .cs-button--primary')
+          ?? document.querySelector<HTMLElement>('.sample-moment .dash-head h1');
+        if (target) {
+          if (target.tagName === 'H1') target.tabIndex = -1;
+          target.focus();
+        }
+        dismiss();
+      }}><Icon name="close" /></button>
+    </section>
+  );
 }
 
 function Visit({ data, client, writing }: { data: Sample; client: CountershotClient; writing: boolean }) {
@@ -189,6 +267,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const events = useEvents(client, !closed, eventRoute || ['events', 'inbox', 'wishes'].includes(page));
   const group = events.home?.events.find((e) => e.id === data.prepared.id);
   const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
+  const [privatePending, setPrivatePending] = useState(0);
   const workshop = '#events/' + data.prepared.id;
   const [checks, setChecks] = useState<Check[]>(data.checks);
   const [searches, setSearches] = useState(data.searches);
@@ -209,19 +288,25 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const person = ask ? 'Alex' : 'Jo';
   const other = ask ? 'Jo' : 'Alex';
   const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
+  const continuation = useContinuation(data);
+  const [returning, setReturning] = useState(continuation.state === 'seen');
+  const nextMemory = feature && continuation.state !== 'dismissed' && (
+    <NextMemory recording={feature} started={checks.length > 0} dismiss={continuation.dismiss} />
+  );
   useEffect(() => {
     const change = () => {
       const saved = libraryChoice.current ?? resume();
       libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
+      setReturning(continuation.state === 'seen');
       setConfirm(false);
       window.scrollTo(0, 0);
       main.current?.focus({ preventScroll: true });
     };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, [resume]);
+  }, [resume, continuation.state]);
   useEffect(() => {
     let active = true,
       loading = false,
@@ -272,7 +357,11 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       client.setSessionLostHandler(null);
     };
   }, [client, data]);
-  async function act(action: 'role' | 'reset' | 'add', choice?: string) {
+  const sentToReview = checks.some(c => c.outcome === 'review');
+  const inboxCount = !ask && sentToReview && page !== 'inbox'
+    ? undefined
+    : (workshopPending ?? 0) + privatePending;
+  async function act(action: 'role' | 'reset' | 'add', choice?: string, destination?: string) {
     if (busy || (action === 'role' && writing)) return;
     setBusy(true);
     setIssue('');
@@ -286,16 +375,9 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
         setChecks(result.checks);
         announce('Recording queued.');
       } else {
-        location.hash =
-          action === 'reset'
-            ? 'home'
-            : eventRoute
-              ? workshop
-              : page === 'inbox'
-                ? 'inbox'
-                : ask
-                  ? 'events/drawing'
-                  : 'wishes';
+        const joPage = page === 'inbox' || (page === 'wishes' && sentToReview) ? 'inbox' : 'events/drawing';
+        const rolePage = eventRoute ? workshop : ask ? joPage : 'wishes';
+        location.hash = action === 'reset' ? 'home' : destination ?? rolePage;
         location.reload();
       }
     } catch (e) {
@@ -321,9 +403,21 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       Switch to {other}
     </button>
   );
+  const changeView = (label: string, destination: string) => (
+    <button className="cs-button cs-button--primary" disabled={busy || writing}
+      onClick={() => void act('role', undefined, destination)}>
+      <Icon name="swap" /> {label}
+    </button>
+  );
+  const account = accountOrigin(data.accountOrigin);
+  const inProgress = checks.some(c => c.status !== 'completed' && c.status !== 'paused');
+  const remaining = data.choices.filter(c => !checks.some(job => job.choice === c.id));
+  const suggestion = !sentToReview && !inProgress && remaining.length === 1 ? remaining[0]?.label : undefined;
   const timeline = checks.length > 0 && (
     <details className="demo-history">
       <summary>How the search is going</summary>
+      <p>{data.live ? 'Countershot searches Pinecone for similar sound, then checks the timing.'
+        : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</p>
       {checks.map((c, i) => (
         <div key={i}>
           <p>{data.choices.find((choice) => choice.id === c.choice)?.label ?? 'Recording'} · Queued {time(c.queued)}</p>
@@ -350,16 +444,20 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     <section className="demo-arrivals">
       <h1>Jo’s recordings</h1>
       {data.choices.length ? (
-        <p>
-          {!data.live && 'This test uses simulated storage and search providers. '}Add a take to the private Box folder. Only you can preview it. Alex sees the seconds you approve.
-        </p>
+        <>
+          <p>{sentToReview
+            ? 'Countershot found matching sound and sent a clip to your inbox. You decide which seconds Alex can see.'
+            : 'Add a video to Jo’s private Box folder. Countershot checks the sound against saved wishes. Alex sees only what you share.'}</p>
+          {!data.live && <small>Local test with simulated storage and search.</small>}
+        </>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
-      {data.choices.map((c) => {
+      {data.choices.toSorted((a, b) => a.label.localeCompare(b.label)).map((c, index) => {
         const job = checks.find((j) => j.choice === c.id);
+        const primary = !sentToReview && !inProgress && (index === 0 || checks.length > 0);
         return (
-          <article className="solo-line" key={c.id}>
+          <article className="solo-line" key={c.id} aria-labelledby={'arrival-' + c.id}>
             <video
               src={'/api/demo/choice/' + c.preview + '#t=3'}
               playsInline
@@ -368,30 +466,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               aria-hidden="true"
             />
             <div>
-              <h2>{c.label}</h2>
-              {job && (
-                <p role="status">
-                  {job.status === 'completed'
-                    ? job.outcome === 'review'
-                      ? 'Sent to your inbox for review.'
-                      : job.outcome === 'waiting'
-                        ? 'No clear match yet.'
-                        : 'Added to Box.'
-                    : job.status === 'paused'
-                      ? 'The check was interrupted.'
-                      : job.retry && job.attempt > 0
-                        ? 'Check interrupted. Retry due ' + time(job.retry)
-                      : job.arrived
-                        ? 'Checking the sound…'
-                        : job.started
-                          ? 'Verifying the file in Box…'
-                          : 'Waiting to check this recording…'}
-                </p>
-              )}
+              <h2 id={'arrival-' + c.id}>{c.label}</h2>
+              {job && <p role="status">{arrivalStatus(job, suggestion)}</p>}
             </div>
             {!job || job.status === 'paused' ? (
               <button
-                className="cs-button cs-button--primary"
+                className={primary ? 'cs-button cs-button--primary' : 'cs-button cs-button--secondary'}
+                aria-describedby={'arrival-' + c.id}
                 disabled={busy}
                 onClick={() => void act('add', c.id)}
               >
@@ -405,6 +486,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           </article>
         );
       })}
+      {inProgress && <p role="status">You can close this tab. Return to Try Countershot in this browser before {time(data.expiry)} to see the result.</p>}
       {timeline}
     </section>
   );
@@ -428,6 +510,27 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const wishes = ask && (
     <WishStatus
       initial={data.initial}
+      preparedAction={(wish) => {
+        if (wish.state === 'ready' && wish.release) {
+          const automatic = wish.history.some(h => h.outcome === 'review' && (h.trigger === 'arrival' || h.trigger === 'scheduled'));
+          return <p>{automatic ? 'Countershot found the moment in the background.' : 'The sound lined up.'}{' '}
+            Jo chose to share just {wish.release.durationMs / 1000} {wish.release.durationMs === 1000 ? 'second' : 'seconds'} with Alex.</p>;
+        }
+        if (wish.state === 'review') return <>
+          <p>Countershot found matching sound. Only Jo can see the other recording and choose what to share.</p>
+          {changeView('Review as Jo', 'inbox')}
+        </>;
+        if (!wish.keepLooking || !['waiting', 'incomplete'].includes(wish.state)) return null;
+        return <>
+          <p>Alex filmed the first look but missed the groom’s face. Jo’s video might still be on a phone.</p>
+          <p>{inProgress ? 'Countershot is checking a new recording.' : 'Countershot will listen for the same sounds in new videos in Jo’s Box folder, even with this tab closed.'}</p>
+          {changeView('Add recordings as Jo', 'events/drawing')}
+        </>;
+      }}
+      afterPlayback={<p className="wedding-finale">
+        Only the seconds Jo chose.{' '}
+        {account && <a href={account + '/signup'} rel="noreferrer">Create an account for your own videos</a>}
+      </p>}
       client={client}
       sessionEnd={data.expiry}
       recordings={data.event}
@@ -448,7 +551,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           {' '}
           {pages.map(([id, title, icon]) => (
             <WorkspaceLink key={id} id={id} title={title} icon={icon} active={activePage === id}
-              count={id === 'inbox' ? workshopPending : id === 'recordings' ? data.catalog.recordings.length : undefined} />
+              count={id === 'inbox' ? inboxCount : id === 'recordings' ? data.catalog.recordings.length : undefined} />
           ))}
         </WorkspaceNav>
         <main tabIndex={-1} ref={main}>
@@ -597,6 +700,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               ))}
             </section>
           )}
+          {page === 'inbox' && !ask && (
+            <>
+              <ReviewInbox client={client} active sampleEvent onAnnounce={announce} onCount={setPrivatePending} />
+              <SharedViews client={client} announce={announce}
+                watchAsRecipient={changeView('Watch as Alex', 'wishes')} />
+            </>
+          )}
           {page === 'inbox' && group && (
             <section className="demo-event workshop-queue">
               <h2>Family party</h2>
@@ -656,12 +766,12 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           )}
           {page === 'home' && ask && opening && originalAngle && (
             <>
+              {returning && continuation.state === 'seen' && nextMemory}
               <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
-                client={client} page="home" name={person} inbox={0} />
-              <div className="sample-shortcuts">
-                <a href="#wishes"><Icon name="clock" /> Open the wedding wish</a>
-                <a href="#events/drawing"><Icon name="events" /> Find the wedding camera</a>
-              </div>
+                afterPlayback={nextMemory} onViewed={continuation.viewed}
+                client={client} page="home" name={person} inbox={0}>
+                {!returning && continuation.state === 'seen' && nextMemory}
+              </Solo>
             </>
           )}
           {((page === 'home' && !ask) || drawing) &&
@@ -717,15 +827,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               />
             </>
           )}
-          {page === 'inbox' &&
-            (ask ? (
-              wishes
-            ) : (
-              <>
-                <ReviewInbox client={client} active sampleEvent onAnnounce={announce} />
-                <SharedViews client={client} announce={announce} />
-              </>
-            ))}
+          {page === 'inbox' && ask && wishes}
           <footer>
             <ReturnLink local={data.accountOrigin} />
             <details>

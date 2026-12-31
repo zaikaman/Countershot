@@ -154,7 +154,8 @@ function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: Review
               </div>
               <p className="cs-subheading">{item.question || 'Did you catch this moment?'}</p>
               <p className="cs-hint">
-                {item.perspectiveLabel} · Only you can see this recording. Nothing has been shared.
+                {item.perspectiveLabel} · Only you can see this recording.{' '}
+                {sampleEvent ? 'Check the reaction and trim the clip before sharing.' : 'Nothing has been shared.'}
               </p>
               <button
                 type="button"

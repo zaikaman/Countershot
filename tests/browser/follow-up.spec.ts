@@ -342,12 +342,17 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     const wish = () => read('a', 'SELECT wish_id,selected_ms,state FROM wishes')[0]!;
     const id = wish().wish_id;
     expect(wish()).toMatchObject({ selected_ms: 5200, state: 'waiting' });
-    await switchRole(page, 'Jo');
+    await page.getByRole('button', { name: 'Add recordings as Jo' }).click();
+    await expect(page.getByText('Local test · Jo')).toBeVisible();
     const right = 'Garden camera',
       wrong = 'Before the countdown';
     for (const [i, label] of (rightFirst ? [right, wrong] : [wrong, right]).entries()) {
       if (i) {
         page = await open();
+        if (!rightFirst) {
+          await expect(page.getByText(/No clear match yet. Try Garden camera/)).toBeVisible();
+          await expect(page.getByRole('link', { name: 'Open inbox' })).toHaveCount(0);
+        }
         await visit(page, 'Events');
         await page.getByRole('link', { name: /The first look/ }).click();
       }
@@ -386,7 +391,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       server.on('request', demo.app);
     }
     page = await open();
-    await visit(page, 'Inbox');
+    await page.getByRole('link', { name: 'Open inbox' }).click();
     await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
     await page.getByRole('button', { name: 'Inspect privately' }).click();
     if (rightFirst) {
@@ -404,22 +409,27 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       await page.getByLabel('Cut start (s)').fill('4');
       await page.getByLabel('Cut end (s)').fill('10');
       await page.getByRole('button', { name: 'Preview cut' }).click();
-      await page.getByRole('button', { name: 'Play preview with sound' }).click();
+      // The confirmation only mounts once the exact cut has finished rendering.
+      const preview = page.getByRole('button', { name: 'Play preview with sound' });
+      await preview.waitFor();
+      await expect(page.getByLabel(/I reviewed the picture/)).toBeDisabled();
+      await preview.click();
       await page.getByLabel(/I reviewed the picture/).check();
       await page.getByLabel(/I can see/).check();
       await page.getByRole('button', { name: 'Share 6 seconds with Alex' }).click();
       await expect(page.getByRole('button', { name: 'Revoke access' })).toBeVisible();
-      await switchRole(page, 'Alex');
-      await visit(page, 'Wishes');
+      await page.getByRole('button', { name: 'Watch as Alex' }).click();
+      await expect(page.getByText(/found the moment in the background.*6 seconds/)).toBeVisible();
       await page.getByRole('button', { name: 'Show both sides' }).click();
       const player = page.getByRole('dialog', { name: 'Both sides' });
       await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
       await expect.poll(() => player.locator('video').evaluateAll(videos =>
         videos.map(v => !(v as HTMLVideoElement).paused))).toEqual([true, true]);
       await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: 'Show both sides' })).toBeFocused();
       await switchRole(page, 'Jo');
-      await visit(page, 'Inbox');
       await page.getByRole('button', { name: 'Revoke access' }).click();
+      await expect(page.getByRole('button', { name: 'Watch as Alex' })).toHaveCount(0);
     }
     await switchRole(page, 'Alex');
     await page.close();
@@ -798,7 +808,8 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await expect(first.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
     await visit(first, 'Wishes');
     const drawing = first.getByRole('region', { name: 'The first look' });
-    await expect(drawing.getByText('Waiting for Jo’s recording. Switch to Jo to add a take.')).toBeVisible();
+    await expect(drawing.getByText(/even with this tab closed/)).toBeVisible();
+    await expect(drawing.getByRole('button', { name: 'Add recordings as Jo' })).toBeVisible();
     await expect(drawing.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
     await first.close();
@@ -858,8 +869,8 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await expect(page.locator('.cs-history')).toContainText('Scheduled check');
     await expect(page.locator('.cs-wish-list')).toContainText('Marked at 5.2 s');
     await page.screenshot({ path: info.outputPath('scheduled-visitor.png'), scale: 'css', fullPage: true });
-    await switchRole(page, 'Jo');
-    await visit(page, 'Inbox');
+    await expect(page.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review as Jo' }).click();
     await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
     await page.close();
     offset = 61 * 60000;

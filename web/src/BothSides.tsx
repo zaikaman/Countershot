@@ -1,5 +1,5 @@
 import { usePeople } from './workspace';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePlayback, type Session } from './usePlayback';
 import { SharedCaptions, type CaptionCue } from './Captions';
 import { PlayerControls } from './PlayerControls';
@@ -10,10 +10,16 @@ export function BothSides({
   session,
   cues,
   selectedMs,
+  afterPlayback,
+  onViewed,
+  backLabel = 'Back to my video',
 }: {
   session: Session;
   cues: CaptionCue[];
   selectedMs: number;
+  afterPlayback?: ReactNode;
+  onViewed?: (() => void) | undefined;
+  backLabel?: string;
 }) {
   const { a, b } = usePeople();
   const { view, close, original } = session;
@@ -25,6 +31,10 @@ export function BothSides({
   const [muted, setMuted] = useState(original?.muted ?? false);
   const [volume, setVolume] = useState(original?.volume ?? 1);
   const { front, side, controller, state, revealed } = usePlayback(session, volume);
+  const reachedMark = revealed && view.startA + state.elapsed >= selectedMs;
+  useEffect(() => {
+    if (reachedMark) onViewed?.();
+  }, [reachedMark, onViewed]);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -53,7 +63,7 @@ export function BothSides({
       <div className="cs-theater-head">
         {session.client.prefix === '/sample' && <span>Simulating Alex</span>}
         <button className="cs-button cs-button--secondary" onClick={back}>
-          <Icon name="back" /> Back to my video
+          <Icon name="back" /> {backLabel}
         </button>
         <div role="group" aria-label="Camera angle" className="cs-angles" hidden={!show}>
           {['Both', 'Alex', 'Jo'].map((name) => (
@@ -139,6 +149,7 @@ export function BothSides({
               setMuted(v === 0);
             }}
           />
+          {state.phase === 'ended' && afterPlayback}
           <Evidence
             view={view}
             personal={session.personal?.match}

@@ -57,9 +57,9 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
     // Rendering remounts the editor. Keep the next action and the cut together on small screens.
     if (exact && document.activeElement === document.body) {
       preview.current?.focus({ preventScroll: true });
-      video.current?.scrollIntoView({ block: 'center' });
+      video.current?.scrollIntoView({ block: sampleEvent ? 'start' : 'center' });
     }
-  }, [exact]);
+  }, [exact, sampleEvent]);
   const cueMs = exact ? item.startMs + Math.round(elapsed * 1000) : sourceMs;
   const cue = cues.find((c) => cueMs >= c.startMs && cueMs < c.endMs);
   const u = Math.round(Number(start) * 1000),
@@ -194,6 +194,12 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
       </div>
     );
   }
+  const trimFields = (
+    <div className="cs-trim-fields">
+      {endpoint('start')}
+      {endpoint('end')}
+    </div>
+  );
   const sharingFields = (
     <div className="cs-trim-fields">
       <label className="cs-label">
@@ -335,18 +341,21 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
       </div>
       <div className="cs-cut-tools">
         <h4 className="cs-subheading">{valid ? duration + ' s for ' + recipientLabel : 'Your cut'}</h4>
-        <div className="cs-trim-fields">
-          {endpoint('start')}
-          {endpoint('end')}
-        </div>
         {sampleEvent ? (
-          <details className="cut-options">
-            <summary>Shared label and access deadline</summary>
-            {sharingFields}
-          </details>
-        ) : sharingFields}
+          <>
+            <details className="cut-options" open={!exact}>
+              <summary hidden={!exact}>Adjust this cut</summary>
+              {trimFields}
+            </details>
+            <details className="cut-options">
+              <summary>Shared label and access deadline</summary>
+              {sharingFields}
+            </details>
+          </>
+        ) : <>{trimFields}{sharingFields}</>}
         <div className="cs-choice-row">
           <button
+            hidden={sampleEvent && exact && !error}
             className={exact ? 'cs-button cs-button--secondary' : 'cs-button cs-button--primary'}
             disabled={!valid || busy || item.previewState === 'rendering'}
             onClick={() => void submit('preview')}

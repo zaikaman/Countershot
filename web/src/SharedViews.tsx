@@ -24,7 +24,9 @@ interface Share {
 export function SharedViews({
   client,
   announce,
+  watchAsRecipient,
 }: {
+  watchAsRecipient?: React.ReactNode;
   client: CountershotClient;
   announce: (message: string) => void;
 }) {
@@ -84,6 +86,7 @@ export function SharedViews({
       <h2 className="cs-subheading" id="shares">
         Shared views
       </h2>
+      {!error && items.some(item => item.status === 'active') && watchAsRecipient}
       {error ? (
         <p className="cs-alert" role="alert">
           {error}
@@ -139,6 +142,7 @@ export function SharedViews({
 
 export function SharedPlayer({
   playOnOpen = false,
+  afterPlayback,
   client,
   wish,
   view,
@@ -150,10 +154,11 @@ export function SharedPlayer({
 }: {
   client: CountershotClient;
   playOnOpen?: boolean;
+  afterPlayback?: React.ReactNode;
   wish: WishSummary;
   view: ApprovedView;
   original: React.RefObject<HTMLVideoElement | null>;
-  onReturn: (recording: RecordingItem, position: PlaybackPosition) => void;
+  onReturn: ((recording: RecordingItem, position: PlaybackPosition) => void) | undefined;
   recording: RecordingItem | undefined;
   cues: CaptionCue[];
   fallback: React.RefObject<HTMLButtonElement | null>;
@@ -199,11 +204,11 @@ export function SharedPlayer({
       tag: wish.scopeRevision + ':' + wish.progressRevision,
       returnToOriginal: (elapsed, muted, volume) => {
         const timeMs = Math.min(view.endA - 1, view.startA + elapsed);
-        if (!same?.isConnected) return onReturn(recording, { timeMs, muted, volume });
+        if (!same?.isConnected) return onReturn?.(recording, { timeMs, muted, volume });
         same.currentTime = timeMs / 1000;
         same.muted = muted;
         same.volume = volume;
-        if (same.closest('[hidden]')) onReturn(recording, { timeMs, muted, volume });
+        if (same.closest('[hidden]')) onReturn?.(recording, { timeMs, muted, volume });
       },
       close: (reason = '') => {
         setSession(null);
@@ -221,7 +226,8 @@ export function SharedPlayer({
           {message}
         </p>
       ) : null}
-      {session && <BothSides session={session} cues={cues} selectedMs={wish.selectedMs} />}
+      {session && <BothSides session={session} cues={cues} selectedMs={wish.selectedMs}
+        afterPlayback={afterPlayback} backLabel={onReturn ? 'Back to my video' : 'Back to wish'} />}
     </div>
   );
 }

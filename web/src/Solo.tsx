@@ -22,6 +22,9 @@ export interface SampleMoment {
 }
 
 type Props = {
+  children?: React.ReactNode;
+  afterPlayback?: React.ReactNode;
+  onViewed?: () => void;
   feature?: SampleMoment;
   prepared?: boolean;
   client: CountershotClient;
@@ -249,7 +252,10 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
   );
 }
 
-export function Solo({ client, page, recordings, selected, tracks, name, inbox, choose, prepared, feature }: Props) {
+export function Solo({
+  client, page, recordings, selected, tracks, name, inbox, choose, prepared, feature,
+  afterPlayback, onViewed, children,
+}: Props) {
   const { searches } = usePeople();
   const [state, setState] = useState<SoloState | null>(null);
   const [message, setMessage] = useState('');
@@ -1049,15 +1055,17 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
           )}
         </>
       )}
-      {play && (
+      {play ? (
         <People value={{ local: true, a: 'Camera 1', b: 'Camera 2' }}>
           <BothSides
+            afterPlayback={afterPlayback}
+            onViewed={onViewed}
             session={play}
             selectedMs={play.personal!.match.instantMs}
             cues={tracks[play.personal!.match.sourceVersionId] ?? []}
           />
         </People>
-      )}
+      ) : children}
     </div>
   );
 }

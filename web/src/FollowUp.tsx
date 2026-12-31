@@ -17,12 +17,14 @@ const display = (at: string) =>
   });
 
 export function FollowUp({
+  prepared,
   wish: w,
   sessionEnd,
   recording,
   busy,
   act,
 }: {
+  prepared?: boolean;
   wish: WishSummary;
   sessionEnd?: number | undefined;
   recording?: RecordingItem | undefined;
@@ -107,7 +109,7 @@ export function FollowUp({
     <div className="cs-follow">
       {active && (
         <div className="cs-follow-summary">
-          {recording ? (
+          {recording && !prepared ? (
             <video
               aria-hidden="true"
               muted
@@ -124,7 +126,7 @@ export function FollowUp({
             />
           ) : null}
           <div>
-            {sessionEnd && w.state === 'waiting' && <p>Waiting for Jo’s recording. Switch to Jo to add a take.</p>}
+            {sessionEnd && !prepared && w.state === 'waiting' && <p>Waiting for Jo’s recording. Switch to Jo to add a take.</p>}
             {w.nextCheckAt ? (
               <p>
                 Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>
@@ -139,7 +141,7 @@ export function FollowUp({
         {['waiting', 'incomplete'].includes(w.state) ? (
           <button
             type="button"
-            className="cs-button cs-button--primary"
+            className={prepared ? secondary : 'cs-button cs-button--primary'}
             disabled={busy}
             onClick={() => act('check')}
           >

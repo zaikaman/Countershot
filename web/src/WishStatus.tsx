@@ -50,6 +50,8 @@ export interface WishSummary {
 
 interface WishStatusProps {
   initial?: {id:string;at:number}|undefined;
+  preparedAction?: (wish: WishSummary) => React.ReactNode;
+  afterPlayback?: React.ReactNode;
   sessionEnd?: number;
   onItems?: (items: WishSummary[]) => void;
   recordings: RecordingItem[];
@@ -63,6 +65,8 @@ interface WishStatusProps {
 
 export function WishStatus({
   initial,
+  preparedAction,
+  afterPlayback,
   sessionEnd,
   client,
   latestWish,
@@ -202,88 +206,105 @@ export function WishStatus({
         <p className="cs-muted">No moment requests sent yet.</p>
       ) : (
         <ul className="cs-wish-list">
-          {(savedOnly ? saved : items).map((w) => (
-            <li key={w.wishId} className="cs-wish-item">
-              {initial?.id===w.wishId&&<strong>Prepared sample wish · {new Date(initial.at).toLocaleTimeString()}</strong>}
-              {local && (
-                <RequestSource recording={recordings.find((r) => r.versionId === w.sourceVersionId)} wish={w} />
-              )}
-              {local && !initial && (
-                <p className="request-source">
-                  {recordings.find((r) => r.versionId === w.sourceVersionId)?.perspectiveLabel ?? 'Recording'} ·{' '}
-                  {new Date(w.updatedAt).toLocaleDateString()}
-                </p>
-              )}
-              <div className="cs-wish-head">
-                <span className="cs-wish-state">{wishLabel(w, b, sessionEnd !== undefined)}</span>
-                <span className="cs-muted cs-tabular">
-                  Marked at {(w.selectedMs / 1000).toFixed(1)} s · {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
-                </span>
-              </div>
-              {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
-              {w.strategy && (!initial || !w.keepLooking) && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
-              {local && w.state === 'review' && (
-                <p className="cs-hint">
-                  {b} can now review the match. If they share a clip, you’ll find it here.
-                </p>
-              )}
-              {w.billingUnknown ? (
-                <p className="cs-hint">
-                  We couldn’t confirm the planning charge. This request won’t be sent again automatically.
-                </p>
-              ) : null}
-              {w.safeAction && !w.canSave ? (
-                <p className="cs-muted">{w.safeAction.replace(/\bJo\b/g, () => b)}</p>
-              ) : null}
-              {w.state === 'ready' && w.release ? (
-                <SharedPlayer
-                  key={[
-                    w.release.grantAlias,
-                    w.release.grantRevision,
-                    w.scopeRevision,
-                    w.progressRevision,
-                    w.sourceVersionId,
-                    w.release.startA,
-                    w.release.endA,
-                  ].join(':')}
-                  playOnOpen={sessionEnd !== undefined}
-                  fallback={refresh}
-                  client={client}
+          {(savedOnly ? saved : items).map((w) => {
+            const prepared = initial?.id === w.wishId && !!preparedAction;
+            const recording = recordings.find((r) => r.versionId === w.sourceVersionId);
+            const source = local && <RequestSource recording={recording} wish={w} prepared={prepared} />;
+            const details = (
+              <>
+                {initial?.id === w.wishId && <strong>Prepared sample wish · {new Date(initial.at).toLocaleTimeString()}</strong>}
+                {local && !initial && (
+                  <p className="request-source">
+                    {recording?.perspectiveLabel ?? 'Recording'} ·{' '}
+                    {new Date(w.updatedAt).toLocaleDateString()}
+                  </p>
+                )}
+                <div className="cs-wish-head">
+                  <span className="cs-wish-state">{wishLabel(w, b, sessionEnd !== undefined)}</span>
+                  <span className="cs-muted cs-tabular">
+                    Marked at {(w.selectedMs / 1000).toFixed(1)} s · {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
+                  </span>
+                </div>
+                {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
+                {w.strategy && (!initial || !w.keepLooking) && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
+                {local && !prepared && w.state === 'review' && (
+                  <p className="cs-hint">
+                    {b} can now review the match. If they share a clip, you’ll find it here.
+                  </p>
+                )}
+                {w.billingUnknown ? (
+                  <p className="cs-hint">
+                    We couldn’t confirm the planning charge. This request won’t be sent again automatically.
+                  </p>
+                ) : null}
+                {w.safeAction && !w.canSave ? (
+                  <p className="cs-muted">{w.safeAction.replace(/\bJo\b/g, () => b)}</p>
+                ) : null}
+                {prepared && !error && preparedAction(w)}
+                {w.state === 'ready' && w.release ? (
+                  <SharedPlayer
+                    key={[
+                      w.release.grantAlias,
+                      w.release.grantRevision,
+                      w.scopeRevision,
+                      w.progressRevision,
+                      w.sourceVersionId,
+                      w.release.startA,
+                      w.release.endA,
+                    ].join(':')}
+                    playOnOpen={sessionEnd !== undefined}
+                    afterPlayback={prepared ? afterPlayback : null}
+                    fallback={refresh}
+                    client={client}
+                    wish={w}
+                    view={w.release}
+                    original={original}
+                    onReturn={prepared ? undefined : onReturn}
+                    recording={recording}
+                    cues={tracks[w.sourceVersionId] ?? []}
+                  />
+                ) : null}
+              </>
+            );
+            return (
+              <li key={w.wishId} className="cs-wish-item">
+                {prepared ? (
+                  <div className="wedding-wish">
+                    {source}
+                    <div>{details}</div>
+                  </div>
+                ) : (
+                  <>{source}{details}</>
+                )}
+                <FollowUp
+                  prepared={prepared}
+                  sessionEnd={sessionEnd}
                   wish={w}
-                  view={w.release}
-                  original={original}
-                  onReturn={onReturn}
-                  recording={recordings.find((item) => item.versionId === w.sourceVersionId)}
-                  cues={tracks[w.sourceVersionId] ?? []}
+                  recording={recording}
+                  busy={busyId === w.wishId}
+                  act={(action, date) => void handleCancel(w, action, date)}
                 />
-              ) : null}
-              <FollowUp
-                sessionEnd={sessionEnd}
-                wish={w}
-                recording={recordings.find((r) => r.versionId === w.sourceVersionId)}
-                busy={busyId === w.wishId}
-                act={(action, date) => void handleCancel(w, action, date)}
-              />
-              {w.state !== 'closed' && !w.canSave && (!w.keepLooking || w.state === 'ready') ? (
-                <button
-                  type="button"
-                  className="cs-button cs-button--secondary cs-button--compact"
-                  onClick={() => void handleCancel(w)}
-                  disabled={busyId === w.wishId}
-                >
-                  Cancel request
-                </button>
-              ) : null}
-            </li>
-          ))}
+                {w.state !== 'closed' && !w.canSave && (!w.keepLooking || w.state === 'ready') ? (
+                  <button
+                    type="button"
+                    className="cs-button cs-button--secondary cs-button--compact"
+                    onClick={() => void handleCancel(w)}
+                    disabled={busyId === w.wishId}
+                  >
+                    Cancel request
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
   );
 }
 
-function RequestSource({ recording, wish }: { recording: RecordingItem | undefined; wish: WishSummary }) {
-  if (!recording || wish.keepLooking) return null;
+function RequestSource({ recording, wish, prepared }: { recording: RecordingItem | undefined; wish: WishSummary; prepared: boolean }) {
+  if (!recording || (wish.keepLooking && !prepared)) return null;
   return (
     <video
       className="request-thumb"
