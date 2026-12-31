@@ -1,2 +1,4 @@
 fixtures/cleared/*.json text eol=lf
 fixtures/cleared/*.mp4 binary
+# Preserve the exact reviewed bytes used by the visitor and release checks.
+fixtures/cleared/manifest.json -text !eol whitespace=cr-at-eol
