@@ -190,6 +190,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(question).toHaveValue('Who jumped at the pop?');
     await question.fill('Who jumped up when the balloon popped?');
     const find = page.getByRole('button', { name: 'Search my library' });
+    // A cold visit builds six sound indexes before the consent gate renders.
+    await expect(find).toBeVisible({ timeout: 30000 });
     await expect(find).toBeDisabled();
     await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
     const query = page.waitForRequest('**/api/solo/search');
