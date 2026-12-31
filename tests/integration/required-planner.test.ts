@@ -23,7 +23,7 @@ test('a mandatory agent chooses the first tool, recovers a narrow miss and fails
     async relay(signals) {
       calls++;
       assert.deepEqual(safeSignals(signals), signals);
-      assert.equal(signals.intent, 'before');
+      assert.equal(signals.intent, calls === 2 ? 'neutral' : 'before');
       if (fail) throw Error('Provider disconnected');
       return 'lead' as Strategy;
     },
@@ -41,7 +41,7 @@ test('a mandatory agent chooses the first tool, recovers a narrow miss and fails
     startMs: 1200,
     selectedMs: 5200,
     endMs: 9200,
-    confirmedQuestion: 'Before the guess',
+    confirmedQuestion: 'Before he turned around',
   };
   assert.equal((await owner.a('/wishes', 'POST', payload)).status, 403);
   assert.equal(calls, 0);

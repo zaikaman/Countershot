@@ -1,8 +1,8 @@
 import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { clearedMedia } from '../../server/demo/inputs.js';
-import { digest } from '../../server/store/fixtures.js';
+import { DEFAULT_MEDIA_LIMITS } from '../../server/media/limits.js';
+import { digest, readFixtures } from '../../server/store/fixtures.js';
 
 type Display = Pick<BrowserContextOptions, 'viewport' | 'hasTouch' | 'isMobile' | 'userAgent' | 'reducedMotion'>;
 
@@ -37,7 +37,12 @@ export type ClearedAlias = 'room-01' | 'room-02' | 'room-03' | 'seat-01' | 'seat
 // Return the verified bytes directly for setInputFiles. Never resolve a caller-supplied path.
 export async function clearedUpload(alias: ClearedAlias) {
   const name = alias + '.mp4';
-  const file = (await clearedMedia()).files.find((item) => basename(item.privatePath) === name);
+  // Account tests depend on AMI timing and must never upload the public visitor catalog.
+  if (digest(readFileSync('fixtures/cleared/manifest.json')) !==
+      'ebc1bbc091329495cc60b302d48a5a25bafbf208a46550bbab01a41185b5ba94')
+    throw Error('Account fixture clearance changed');
+  const meeting = await readFixtures('fixtures/cleared', DEFAULT_MEDIA_LIMITS);
+  const file = meeting.files.find((item) => basename(item.privatePath) === name);
   if (!file) throw Error('Unknown cleared recording');
   const buffer = readFileSync(file.privatePath);
   if (digest(buffer) !== file.sha256) throw Error('Cleared recording changed');
