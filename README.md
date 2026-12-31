@@ -23,7 +23,7 @@ A Fly Sprite keeps the question and checks new recordings even after the tab clo
 
 Neither sample calls Deepgram or WorkOS. See the [hosted checks](specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks), [release audit](docs/release-audit.md), [privacy notes](docs/privacy.md), [operating limits](docs/operations.md) and [active feature plan](specs/002-restore-discovery/plan.md).
 
-The Christmas clue and Balloon round use [The Balance Corpus](https://doi.org/10.5281/zenodo.19853626) by Jiahao Eric Yang, Mingtong Li, Susanne Fuchs and Suzanne Aussems (2026). We cropped and captioned the video and paired it with normalized lapel audio. The staged workshop uses the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) from the University of Edinburgh, Idiap and TNO. We trimmed and captioned the recordings and amplified the separate microphones. Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [game edits and credits](fixtures/visitor/manifest.json) and [meeting credits](docs/release.md).
+The Christmas clue and Balloon round use [The Balance Corpus](https://zenodo.org/records/19853626) by Jiahao Eric Yang, Mingtong Li, Susanne Fuchs and Suzanne Aussems (2026). We cropped and captioned the video and paired it with normalized lapel audio. The staged workshop uses the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) from the University of Edinburgh, Idiap and TNO. We trimmed and captioned the recordings and amplified the separate microphones. Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [game edits and credits](fixtures/visitor/manifest.json) and [meeting credits](docs/release.md).
 
 ## Use the hosted workspace
 

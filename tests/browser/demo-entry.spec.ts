@@ -216,7 +216,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(show).toBeFocused();
     await expect(pin).toHaveValue('6400');
     await page.getByText('Footage & credits').click();
-    await expect(page.getByRole('link', { name: 'The Balance Corpus' })).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.19853626');
+    await expect(page.getByRole('link', { name: 'The Balance Corpus' })).toHaveAttribute('href', 'https://zenodo.org/records/19853626');
     await expect(page.getByText(/separate lapel mic/)).toBeVisible();
     await navigate(page, 'Library');
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();

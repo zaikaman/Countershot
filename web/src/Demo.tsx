@@ -730,7 +730,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
             <ReturnLink local={data.accountOrigin} />
             <details>
               <summary>Footage &amp; credits</summary>
-              <p><a href="https://doi.org/10.5281/zenodo.19853626" rel="noreferrer" target="_blank">The Balance Corpus</a> (2026) · Jiahao Eric Yang, Mingtong Li, Susanne Fuchs &amp; Suzanne Aussems · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
+              <p><a href="https://zenodo.org/records/19853626" rel="noreferrer" target="_blank">The Balance Corpus</a> (2026) · Jiahao Eric Yang, Mingtong Li, Susanne Fuchs &amp; Suzanne Aussems · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
               <p>Two adults play a word game in a lab. We trimmed, cropped and captioned the silent videos, then paired each with a separate lapel mic from the session and adjusted the volume. Sample roles are fictional.</p>
               <p>{data.staging} {data.attribution}.</p>
             </details>

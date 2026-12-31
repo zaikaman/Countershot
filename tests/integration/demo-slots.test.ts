@@ -174,11 +174,14 @@ test('opposite workshop decisions and a reset leave the other approval intact', 
     };
     const alex = await start();
     let state: SoloState;
-    for (let i = 0; ; i++) {
+    // Two complete libraries are fingerprinted concurrently on shared runners.
+    const scanDeadline = Date.now() + 60_000;
+    for (;;) {
       state = await (await call('solo')).json() as SoloState;
-      if (state.status === 'ready' || i > 90) break;
+      if (state.status === 'ready' || Date.now() >= scanDeadline) break;
       await delay(200);
     }
+    assert.equal(state.status, 'ready', `Indexed ${state.indexed} of ${state.total} recordings`);
     assert.equal(state.discoveries.length, 1);
     assert.equal(state.discoveries[0]!.instantMs, 7100);
     assert.ok(Math.abs(state.discoveries[0]!.offsetMs + 2000) < 100);
@@ -188,8 +191,10 @@ test('opposite workshop decisions and a reset leave the other approval intact', 
     assert.ok(!jo.includes('Beside the board') && alex.includes('Beside the board'));
     assert.ok(!jo.includes('Across the table'));
     const read = async () => ((await (await call('events')).json()) as EventHome).events[0]!;
-    for (let i = 0; i < 90 && !(await read()).reviews.length; i++) await delay(200);
+    const reviewDeadline = Date.now() + 60_000;
+    while (Date.now() < reviewDeadline && !(await read()).reviews.length) await delay(200);
     const event = await read();
+    assert.ok(event.reviews.length, 'No workshop clip ready for review');
     const clip = event.reviews[0]!;
     assert.ok(Math.abs(clip.instantMs - 12400) < 100);
     return { call, read, clip };
