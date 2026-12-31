@@ -7,6 +7,8 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    "incremental": true,
+    "tsBuildInfoFile": "dist/.tsbuildinfo.web",
     "noEmit": true,
     "paths": {
       "@shared/*": ["./shared/*"]

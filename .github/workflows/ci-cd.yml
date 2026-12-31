@@ -31,18 +31,22 @@ jobs:
         with:
           node-version-file: package.json
           cache: npm
-      - name: Install media tools
+      - name: Install the account image's media tools
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y ffmpeg
-          ffmpeg -version
-          ffprobe -version
-      - run: npm ci
+          $stage = Join-Path $env:RUNNER_TEMP 'countershot-tools'
+          docker build --file infra/workspace.Dockerfile --target media-export --output "type=local,dest=$stage" .
+          if (Test-Path /opt/countershot/media) { throw 'Unexpected media installation' }
+          sudo mkdir -p /opt/countershot
+          sudo cp -a "$stage/opt/countershot/media" /opt/countershot/media
+          '/opt/countershot/media/bin' >> $env:GITHUB_PATH
+          /opt/countershot/media/bin/ffmpeg -version
+          /opt/countershot/media/bin/ffprobe -version
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - if: matrix.suite == 'server'
         run: npm run lint
       - if: matrix.suite == 'server'
-        run: npm run typecheck
+        run: npx tsc -p tsconfig.web.json --noEmit
       - run: npm run build
       - name: Unit tests
         if: matrix.suite == 'server'
@@ -55,15 +59,17 @@ jobs:
         run: npm run test:integration
       - name: Browser tests against disposable workspaces
         if: matrix.suite != 'server'
+        env:
+          COUNTERSHOT_FFMPEG_THREADS: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           google-chrome --version
-          npm run test:browser -- --project=${{ matrix.suite }} --workers=1 --reporter=list
+          npm run test:browser -- --project=${{ matrix.suite }} --workers=2 --reporter=list
       - name: Package tested workspace
         if: matrix.suite == 'server' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          tar -czf workspace.tgz package.json package-lock.json fly.workspace.toml infra/workspace.Dockerfile infra/workspace.Dockerfile.dockerignore dist/server dist/shared dist/scripts/bootstrap.js dist/scripts/workspace.js dist/web
+          tar -czf workspace.tgz package.json package-lock.json fly.workspace.toml infra/workspace.Dockerfile infra/workspace.Dockerfile.dockerignore infra/install-owner-models.py infra/owner-wheels.txt infra/check-owner-search.mjs scripts/memory-assets.json scripts/memory-setup.ps1 scripts/memory-models.py scripts/owner-worker.py dist/server dist/shared dist/scripts/bootstrap.js dist/scripts/workspace.js dist/web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.suite == 'server' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -95,11 +101,26 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           tar -xzf workspace.tgz
+          ./scripts/memory-setup.ps1 -Directory dist/models
           docker build --file infra/workspace.Dockerfile --tag $env:IMAGE .
+      - name: Exercise portrait cuts, combined films and the isolated search worker before publishing
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker run --rm --network none --read-only --user node --cpus 1 --memory 1g --memory-swap 1g --tmpfs /tmp:size=96m --mount "type=bind,source=$PWD/infra/check-owner-search.mjs,target=/app/check.mjs,readonly" $env:IMAGE node check.mjs
       - name: Smoke test image with temporary storage
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          docker run --detach --rm --name smoke --publish 127.0.0.1:8080:8080 --tmpfs /data -e COUNTERSHOT_ORIGIN=https://countershot.fly.dev -e COUNTERSHOT_REGISTRATION=public $env:IMAGE
+          # Intercept only the private readiness probe in this disposable container.
+          # The release image has no test switch, credentials or model fallback.
+          $probe = @'
+          globalThis.fetch = async (url, options) => {
+            if (url !== 'https://countershot-planner-smoke.sprites.app/ready' || options.method !== 'GET') throw Error('Unexpected outbound call');
+            return Response.json({provider:'CheapKeyAI',model:'claude-haiku-5-5'});
+          };
+          '@
+          $preload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe))
+          $dummy = 'fm2_' + [guid]::NewGuid().ToString('N')
+          docker run --detach --rm --name smoke --publish 127.0.0.1:8080:8080 --tmpfs /data -e COUNTERSHOT_ORIGIN=https://countershot.fly.dev -e COUNTERSHOT_REGISTRATION=public -e COUNTERSHOT_PLANNER_URL=https://countershot-planner-smoke.sprites.app -e "COUNTERSHOT_PLANNER_TOKEN=$dummy" -e "NODE_OPTIONS=--import=data:text/javascript;base64,$preload" $env:IMAGE
           try {
             $headers = @{ Host = 'countershot.fly.dev' }
             for ($attempt = 1; $attempt -le 15; $attempt++) {

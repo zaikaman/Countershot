@@ -124,6 +124,63 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+const DURATION_WEIGHTS: Record<string, number> = {
+  // Integration (measured sequential seconds on host)
+  'release.test.js': 15.6,
+  'solo.test.js': 12.1,
+  'demo-service.test.js': 12.0,
+  'keepsake.test.js': 11.2,
+  'discovery.test.js': 10.8,
+  'cleanup.test.js': 10.2,
+  'event-films.test.js': 7.0,
+  'events.test.js': 6.0,
+  'cut.test.js': 5.8,
+  'closure.test.js': 5.6,
+  'resume.test.js': 5.5,
+  'sample-deploy.test.js': 5.3,
+  'arrivals.test.js': 5.0,
+  'sample-isolation.test.js': 4.0,
+  'evaluation.test.js': 3.1,
+  'probe.test.js': 2.8,
+  'owner-box.test.js': 2.3,
+  'search.test.js': 2.3,
+  'guest-access.test.js': 2.2,
+  'operator.test.js': 2.1,
+  // Contract
+  'saves.test.js': 10.8,
+  'reviews.test.js': 8.4,
+  'model.test.js': 7.2,
+  'box.test.js': 7.2,
+  'placement.test.js': 5.9,
+  'workspaces.test.js': 4.3,
+  'pinecone.test.js': 3.7,
+  'grants.test.js': 3.4,
+  'sample.test.js': 3.1,
+};
+
+function sortLongestFirst(files: string[]): string[] {
+  return [...files].sort((a, b) => {
+    const wa = DURATION_WEIGHTS[path.basename(a)] ?? 1.0;
+    const wb = DURATION_WEIGHTS[path.basename(b)] ?? 1.0;
+    if (wb !== wa) return wb - wa;
+    return a.replaceAll('\\', '/').localeCompare(b.replaceAll('\\', '/'));
+  });
+}
+
+function resolveSuiteConcurrency(spec: { dirs: string[] }, fileCount: number): number {
+  const override = process.env.COUNTERSHOT_TEST_CONCURRENCY;
+  if (override && /^[1-9]\d*$/.test(override)) {
+    return Math.min(fileCount, Number(override));
+  }
+  if (spec.dirs.includes('dist/tests/integration')) {
+    return Math.min(fileCount, 6);
+  }
+  if (spec.dirs.includes('dist/tests/contract')) {
+    return Math.min(fileCount, 8);
+  }
+  return Math.min(fileCount, 6);
+}
+
 function runSuite(suiteName: string, extraFilter?: string | undefined): void {
   const spec = SUITE_FILTERS[suiteName];
   if (!spec) {
@@ -142,14 +199,21 @@ function runSuite(suiteName: string, extraFilter?: string | undefined): void {
       found.add(file);
     }
   }
-  const files = [...found].sort((a, b) => a.replaceAll('\\', '/').localeCompare(b.replaceAll('\\', '/')));
+  const files = sortLongestFirst([...found]);
   if (files.length === 0) {
     fail(`Suite "${suiteName}" discovered zero compiled test files. Build required tests before running.`);
   }
-  console.log(`Running ${files.length} test file(s) for suite "${suiteName}"...`);
-  const result = spawnSync(process.execPath, ['--test', ...files], {
+  const concurrencyCount = resolveSuiteConcurrency(spec, files.length);
+  console.log(`Running ${files.length} test file(s) for suite "${suiteName}" (concurrency=${concurrencyCount})...`);
+  // Media suites launch FFmpeg and worker threads per file. Bound simultaneous
+  // processes and FFmpeg threads without changing assertions or test deadlines.
+  const env = sanitizeEnv(false);
+  if (!env.COUNTERSHOT_FFMPEG_THREADS && concurrencyCount > 1) {
+    env.COUNTERSHOT_FFMPEG_THREADS = '1';
+  }
+  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrencyCount}`, ...files], {
     cwd: repoRoot,
-    env: sanitizeEnv(false),
+    env,
     stdio: 'inherit',
   });
   if (result.error) {
