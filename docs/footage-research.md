@@ -436,3 +436,28 @@ Every trimmed clip under `scratch\candidates\social\trimmed\` passed Countershot
 - **`adddrivenmind` Proposal (`1jPuFYNDK5M` + `0dGKQRYqKWQ`, `608×1080`, 2016-10-02, Standard YT):** Metadata confirms two portrait angles; not downloaded.
 - **Internet Archive `AyresWedding` (Dec 17, 2005, Rolla MO):** Mixed licenses — `ScottMcReynoldsAyresWeddingCeremony_0` is **`CC BY-SA 2.5`**, whereas `ScottMcReynoldsAyresWeddingCeremony2` and `ScottMcReynoldsAyresWeddingCeremony` are **`CC BY-ND 2.5` (NoDerivatives — cannot trim/stack/remix!)**; `AyresWeddingReception` is `CC BY 2.5`. Not downloaded.
 - **Before any public release of Section 8 footage:** (1) Obtain **written creator permission** covering public web app hosting, GitHub/repo fixture, competition video, and social posts (plus confirmation regarding identifiable guests/minors); (2) listen end-to-end to rule out **copyrighted TV/venue/DJ music** (especially TV audio in `scott vista` and performance audio in `navee1100` Diwali 2025); (3) for `CC BY`, include attribution + link + modification notice.
+
+## 002 T003 — Verified meeting excerpts, 31 December 2026 UTC
+
+[Manifest and ten full SHA-256 values](../fixtures/cleared/manifest.json) · [Reviewed release](release.md) · [ES2011a source](https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2011a/)
+
+At 05:46 UTC the manifest SHA-256 was `ebc1bbc091329495cc60b302d48a5a25bafbf208a46550bbab01a41185b5ba94`, matching the release pin and visitor loader. PowerShell Get-FileHash matched **every** MP4 and caption JSON to its full digest. All eleven files matched the Git blobs at 80a83a3 without line-ending filters. FFprobe reported 20 seconds on both streams for each, H.264 352 × 288 and AAC 48 kHz. FFmpeg decoded both streams to null with error exit enabled. All 37 English cues have text, increasing non-overlapping intervals and end by 20 seconds. Reviewed caption text against the staged drawing conversation. This verifies released derivatives, without rehashing original untrimmed masters or independently transcribing the meeting.
+
+| Excerpt | Camera / array channel | Source seconds | Bytes | Cues | MP4 / caption SHA-256 prefixes |
+| --- | --- | ---: | ---: | ---: | --- |
+| room-01 | Corner / 1-01 | 258–278 | 861650 | 7 | 7b3cd580bf7e / f07e491c4233 |
+| room-02 | Corner / 1-01 | 300–320 | 751196 | 8 | 4cfb8becfbd1 / fad282199553 |
+| room-03 | Corner / 1-01 | 278–298 | 825993 | 6 | 697b5022934e / 7591a54de50c |
+| seat-01 | Closeup4 / 2-01 | 256–276 | 629818 | 7 | 21813e68a0b8 / 1e064a7eb681 |
+| seat-02 | Closeup3 / 2-01 | 298–318 | 376734 | 9 | 5f9532e5f7bb / d342d47ec0c3 |
+
+Credit for all five and their captions • [AMI Meeting Corpus, ES2011a](https://groups.inf.ed.ac.uk/ami/corpus/), University of Edinburgh, Idiap and TNO, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Staged design meeting with simulated camera roles Alex and Jo. Trimmed, re-encoded, separate array audio synchronized and amplified by 10 dB, metadata removed and English captions adapted from the transcript. Identify further edits including crops, combining angles and time cuts. Retain supplied notices, source and license links. Avoid endorsement claims or downstream restrictions on the licensed work.
+
+The [AMI license](https://groups.inf.ed.ac.uk/ami/corpus/license.shtml) covers the corpus and annotations. CC BY permits copying, adaptation and redistribution including commercial use subject to its terms. The [ethics record](https://groups.inf.ed.ac.uk/ami/corpus/ethicsandconsent.shtml) describes collection consent. Faces and voices are identifiable. The license alone does not establish all privacy or publicity rights for new uses.
+
+| Context for all five | Project decision |
+| --- | --- |
+| Local tests and repository | Retain these exact tracked derivatives, credit and captions. Use for demonstration and development only, exclude from held-out scoring. Any new public repository release needs owner authorization and a review of the revision and notices. The application license does not replace CC BY for the excerpts. |
+| Hosting | The December 29 approval covers only the isolated sample image and manifest in release.md. Keep the existing account example separate. Recheck credit, staging, roles, captions and privacy with the owner on the exact new visitor or account release before publication. |
+| Provider processing | Local matching allowed. Past scoped trials ended. No fresh transfer approved. Require operator confirmation of the purpose, consent, provider terms, isolated account, deletion rights, retention and spend first. Visitor Box choices are seat-01 and seat-02 only. Pinecone receives scoped features. Planning gets categorical signals only. |
+| Walkthrough, combined film, contest or social distribution | Keep existing drafts private. Owner must review final edits, captions, attribution, recognizable participants and any additional rights or competition terms before authorizing each distribution. No clearance inferred for family or proposal footage. |

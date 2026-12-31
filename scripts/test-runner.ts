@@ -201,11 +201,15 @@ function computeTargetInputs(target: 'server' | 'web' | 'web:sample' | 'sample' 
     };
   }
   if (target === 'sample') {
+    // Rolldown follows imports beyond sample-main.js, including shared media and consent code.
+    const modules: string[] = [];
+    for (const dir of ['dist/server', 'dist/shared']) collectMatchingFiles(dir, /\.js$/, modules);
     return {
       inputs: [
         'scripts/build-sample.mjs',
-        'dist/server/sample-main.js',
+        ...modules,
         'dist/web-sample/version.json',
+        'dist/sample/release.json',
         'server/store/schema.sql',
         'server/media/thresholds.json',
         'fixtures/cleared/manifest.json',
@@ -611,7 +615,9 @@ async function ensureBuilds(
     const ok = res.code === 0;
     stages.push({ name: `build:${t}`, elapsedMs: res.elapsedMs, status: ok ? 'passed' : 'failed' });
     if (ok) {
-      manifest[t] = hash;
+      // Packaging stamps both descriptors. Cache the finished pair so a later
+      // standalone Vite build cannot reuse a server with a different build ID.
+      manifest[t] = t === 'sample' ? hashInputs(computeTargetInputs(t).inputs) : hash;
     } else {
       failed = true;
       failures.push(`build:${t}: ${res.stderr.trim().split('\n').slice(-2).join(' ') || res.stdout.trim().split('\n').slice(-2).join(' ')}`);

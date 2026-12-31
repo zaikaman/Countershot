@@ -13,17 +13,19 @@
 
 ## Phase 1: Setup and baseline
 
-- [ ] T001 Inventory local commits, modified and untracked files, source dependencies, generated artifacts and deployment triggers in `.github/workflows/ci-cd.yml`. Create `specs/002-restore-discovery/evidence.md` with the baseline build ID and proposed reviewable commit groups. Preserve all work. (FR-014)
-- [ ] T002 [P] Use the public entry, older isolated sample and current local product through visible controls. Capture desktop and phone baselines, missing routes, consent states and recovery gaps against `web/DESIGN.md` in `specs/002-restore-discovery/baseline.md`. (FR-001, FR-013)
-- [ ] T003 [P] Audit the five excerpts in `fixtures/cleared/manifest.json` against `docs/release.md`. Verify exact rights for hosted, provider, repository and video use, credits, captions and source hashes per context. Record allowed uses and any remaining clearance in `docs/footage-research.md`. (FR-002, FR-014)
-- [ ] T004 [P] Reconcile currently active grants, deployment IDs, remaining planner and total spend, expiry, cleanup scope, mail and two-visitor capacity in `docs/operations.md`. Record live blockers early and preserve independent local work. (FR-003, FR-008, FR-014)
+[Evidence](evidence.md) · [UI baseline](baseline.md) · [Handoff and live blockers](handoff.md)
+
+- [X] T001 Inventory local commits, modified and untracked files, source dependencies, generated artifacts and deployment triggers in `.github/workflows/ci-cd.yml`. Create `specs/002-restore-discovery/evidence.md` with the baseline build ID and proposed reviewable commit groups. Preserve all work. (FR-014)
+- [X] T002 [P] Use the public entry, older isolated sample and current local product through visible controls. Capture desktop and phone baselines, missing routes, consent states and recovery gaps against `web/DESIGN.md` in `specs/002-restore-discovery/baseline.md`. (FR-001, FR-013)
+- [X] T003 [P] Audit the five excerpts in `fixtures/cleared/manifest.json` against `docs/release.md`. Verify exact rights for hosted, provider, repository and video use, credits, captions and source hashes per context. Record allowed uses and any remaining clearance in `docs/footage-research.md`. (FR-002, FR-014)
+- [X] T004 [P] Reconcile currently active grants, deployment IDs, remaining planner and total spend, expiry, cleanup scope, mail and two-visitor capacity in `docs/operations.md`. Record live blockers early and preserve independent local work. (FR-003, FR-008, FR-014)
 
 ## Phase 2: Foundations
 
-- [ ] T005 Record which product handles each action and which approved fixtures, identities and secrets it may use in `docs/contracts.md`. Explicitly separate legacy sample, visitor Sprite, account Machine and private operator services. (FR-003, FR-008)
-- [ ] T006 [P] Add deterministic positive, absent, wrong-take and duplicate-copy cases to `tests/integration/demo-service.test.ts`. Measure actual offsets and select distinct verified windows for feature, waiting wish and pending review. No answer key in the application. (FR-002, SC-001)
-- [ ] T007 [P] Add independent browser-context, role, visible sign-in and cleared media helpers to `tests/support/discovery.ts`. Verify new test files and dependencies are picked up by `scripts/test-runner.ts` and `scripts/affected.ts`. (FR-013, SC-006)
-- [ ] T008 [P] Add upgrade and rollback coverage in `tests/contract/workspace-upgrade.test.ts` for existing accounts, guest membership, wishes, approved grants and visibility. Document the restore procedure in `docs/deployment.md`. Extend these tests with each migration. (FR-010, FR-014)
+- [X] T005 Record which product handles each action and which approved fixtures, identities and secrets it may use in `docs/contracts.md`. Explicitly separate legacy sample, visitor Sprite, account Machine and private operator services. (FR-003, FR-008)
+- [X] T006 [P] Add deterministic positive, absent, wrong-take and duplicate-copy cases to `tests/integration/demo-service.test.ts`. Measure actual offsets and select distinct verified windows for feature, waiting wish and pending review. No answer key in the application. (FR-002, SC-001)
+- [X] T007 [P] Add independent browser-context, role, visible sign-in and cleared media helpers to `tests/support/discovery.ts`. Verify new test files and dependencies are picked up by `scripts/test-runner.ts` and `scripts/affected.ts`. (FR-013, SC-006)
+- [X] T008 [P] Add upgrade and rollback coverage in `tests/contract/workspace-upgrade.test.ts` for existing accounts, guest membership, wishes, approved grants and visibility. Document the restore procedure in `docs/deployment.md`. Extend these tests with each migration. (FR-010, FR-014)
 
 **Checkpoint** Record baseline failures and usable footage. Gate only operations that actually depend on missing external permissions.
 

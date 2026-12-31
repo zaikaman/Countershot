@@ -5,10 +5,68 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { demoApplication } from '../../server/demo/service.js';
+import { clearedMedia } from '../../server/demo/inputs.js';
+import { findAngle, indexVideo } from '../../server/personal-match.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { testFolder } from '../support/demo-box.js';
 import type { EventHome } from '../../shared/events.js';
 import { setTimeout as delay } from 'node:timers/promises';
+
+test('cleared discovery, waiting and review windows have independent camera evidence', async (t) => {
+  const { files } = await clearedMedia();
+  const guard = () => t.signal.throwIfAborted();
+  async function index(alias: string) {
+    const file = files.find((f) => path.basename(f.privatePath, '.mp4') === alias);
+    assert.ok(file, alias);
+    return indexVideo({
+      ...file, recordingId: alias, versionId: alias, collectionAlias: 'private',
+      isCurrent: true, supersededAt: null, createdAt: new Date(0).toISOString(),
+    }, guard);
+  }
+  const drawing = await index('room-01');
+  const table = await index('room-02');
+  const question = await index('room-03');
+  const across = await index('seat-01');
+  const board = await index('seat-02');
+  const feature = { startMs: 2000, instantMs: 7100, endMs: 10000 };
+  const waiting = { startMs: 1200, instantMs: 5200, endMs: 9200 };
+  const review = { startMs: 10400, instantMs: 14400, endMs: 18400 };
+  assert.ok(feature.endMs < review.startMs);
+
+  await t.test('withheld, wrong take and unrelated question never grant an angle', async () => {
+    assert.deepEqual(await findAngle(drawing, [], waiting, guard), { status: 'miss', match: null });
+    assert.deepEqual(await findAngle(drawing, [board], waiting, guard), { status: 'ambiguous', match: null });
+    const absent = await findAngle(question, [across, board],
+      { startMs: 1000, instantMs: 5000, endMs: 9000 }, guard);
+    assert.ok(['weak', 'ambiguous', 'miss'].includes(absent.status));
+    assert.equal(absent.match, null);
+  });
+
+  await t.test('a second ID for the same bytes cannot supply a second camera', async () => {
+    const copy = { ...board, video: { ...board.video, recordingId: 'copy', versionId: 'other-version' } };
+    assert.deepEqual(await findAngle(board, [copy], feature, guard), { status: 'miss', match: null });
+    const result = await findAngle(board, [copy, table], feature, guard);
+    assert.equal(result.match?.targetVersionId, table.video.versionId);
+  });
+
+  // Independent reference: ES2011a source start seconds in docs/release.md.
+  for (const [name, source, target, window, offset] of [
+    ['first laugh', board, table, feature, (298 - 300) * 1000],
+    ['late arrival', drawing, across, waiting, (258 - 256) * 1000],
+    ['later review', board, table, review, (298 - 300) * 1000],
+  ] as const) {
+    await t.test(name, async () => {
+      const { status, match } = await findAngle(source, [question, target], window, guard);
+      assert.equal(status, 'matched');
+      assert.ok(match);
+      assert.equal(match.targetVersionId, target.video.versionId);
+      assert.equal(match.instantMs, window.instantMs);
+      assert.ok(match.startMs <= window.instantMs && window.instantMs < match.endMs);
+      assert.ok(Math.abs(match.offsetMs - offset) < 100, String(match.offsetMs));
+      t.diagnostic(`${name}: ${match.offsetMs} ms, ${match.supportCount} anchors`);
+    });
+  }
+});
 
 interface Session {
   checks: { choice?: string; outcome: string }[];

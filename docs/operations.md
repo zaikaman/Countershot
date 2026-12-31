@@ -1,6 +1,6 @@
 # Operating Countershot
 
-**30 December 2026 UTC.** The [account app](https://countershot.fly.dev/) is public. Follow the [release record](release-audit.md#public-account-release) for current limits. Keep the visitor trial stopped. A push to main may deploy the workspace.
+**31 December 2026 UTC.** See the [current capacity and grant audit](#002-t004--read-only-reconciliation-31-december-2026-05460559-utc). The [account app](https://countershot.fly.dev/) is public. Follow the [release record](release-audit.md#public-account-release) for current limits. Keep the visitor trial stopped. A push to main may deploy the workspace.
 
 ## Production integrations
 
@@ -76,3 +76,23 @@ Each continuous alignment wait has a 12-second limit, even when permission renew
 The regular workspace limits a recording to 30 MiB and an account to 128 MiB. The visitor trial admitted two sessions for up to 45 minutes each. Its active process polled every 15 seconds. This is separate from the 15-minute B automation. There is no verified public visitor capacity.
 
 The USD 10 event ceiling covers both months before credits. [The ledger](release-audit.md#retirement-and-budget) distinguishes AI reservations from reported Fly usage. Check both months, provider charges and delayed usage before more work. To stop further activity, close admission, drain retirement, disable unneeded triggers and automatic starts, stop the approved resources and check usage again. A sleeping service can wake. Existing Machine-specific guards depend on a signed-in online operator and may lag. See [deployment](deployment.md#cost-and-budget-limits) for the individual limits. Never stop a personal service as part of demo cleanup.
+
+## 002 T004 — Read-only reconciliation, 31 December 2026, 05:46–05:59 UTC
+
+**Keep visitor admission closed.** Fly status, deployed secret names, Sprite inventory, service grants, per-Sprite limits, billing usage and the local sample guard were inspected. No secrets copied, service settings changed, mail sent, planner dispatch requested or new visitor grant tested. Public UI navigation can auto-start the two public Machines. The states below precede those visits.
+
+| Boundary | Current evidence and decision |
+| --- | --- |
+| Account | Fly release 15, one stopped Machine, image `sha256:7989b45cc8749a051eb70a4bb7f454b595f9c403c4a9d8402e22e5068d9b8faf`. Deployed planner settings, guest SMTP, Library OAuth, encryption and separate export settings. No visitor URL in deployed secrets or [manifest](../fly.workspace.toml). Treat the private planner proxy as expiring February 2, 2027 UTC per [deployment](deployment.md). Operator must verify/renew before then. Owner grants remain per account. Export revocation and accelerated Library renewal are historical checks. |
+| Mail | Public sign-in offers guest email. At 05:59 UTC the account health check returned ok with public registration, guestAccess, boxDiscovery and boxFilms enabled and privateSetup false. Prior invitation and return were confirmed by one operator. Configuration does not verify current sender delivery or permission to use another recipient. Confirm an approved inbox and a fresh one-use link before relying on delivery. Use controlled local mail in tests. |
+| Older sample | Release 1, one stopped Machine. Linux digest `sha256:b3cf0faf232dcba4b8a9e6871aa180f6d8a636de89202bce90bae234e9aaf829` matches the approved image platform manifest. Sample-only Windows guard ready, last run 05:42 UTC returned 0. Check shutdown January 8, 2027 at 08:00 UTC and verify no automatic restart. |
+| Private services | All five Sprites suspended at inventory. Exactly four service grants listed, A→B exchange, A→C query, B→C compare and B→A status. These exclude the demo and planner. Connector permissions and OAuth validity require separate checks. No private Sprite was started to inspect them. |
+| Visitor | Latest [retirement](private-demo-setup.md) at December 30 19:02 UTC left STOP, expired settings, revoked temporary cleanup grant, empty scopes, no holds and no installed trial package to reuse. Live capacity **zero**. Two slots of up to 45 minutes require at least eight free attempts, two separate folders, isolated namespaces, successful cleanup and a fresh stop time 30 minutes before provider expiry. Last trial success does not confer capacity. |
+
+### Cost and open evidence
+
+Fly usage for December 26–31 reported USD 1.02 before credits (Apps 0.59, Sprites 0.43). Individual December estimates / limits in cents were A 15/100, B 16/100, C 14/100, demo 11/15 and planner 2/10. Use the higher 58-cent sum once for lag. Four cents of nominal demo compute margin cannot enable admission.
+
+[Private receipts](private-demo-setup.md) account for 8 local + 30 demo + 4 production probes = 42 cents reserved of USD 1. Demo is **30/30**. The separate [production ledger](release-audit.md#public-account-release) last reported 7/100, leaving at most 93 then. Its later event export search may have consumed more. The four probes overlap. Counting known attempts once gives 45 cents, hence USD 0.59 + 0.58 + 0.45 = **1.62 provisional**, leaving **8.38 provisional** under the single USD 10 ceiling before credits across both months. This calculation gives no spending authority.
+
+**Blocked for live work.** The operator needs current private and production ledger counts, holds, unresolved attempts, provider invoices and lagged Fly charges to certify actual remaining spend. Check connector policies and expiry separately from service grants. Reconcile exactly six retained folders against private receipts and the dedicated account before choosing two. Keep quarantine intact. Validate least-privilege deletion of only pinned uploads, versions and Trash plus generation-specific index and local cleanup, then revoke and verify denial. No deletion of unrelated contents. Obtain fresh scope, spend and shutdown authorization before any trial. Local evidence work can proceed.
