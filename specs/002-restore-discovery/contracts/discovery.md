@@ -1,0 +1,15 @@
+# Interface changes and preserved boundaries
+
+Extend [current contracts](../../../docs/contracts.md). Names below describe proposed additions. Document concrete routes, payloads and tests there before implementation handoff.
+
+| Caller and boundary | Inputs | Output, ownership and errors |
+|---|---|---|
+| Public entry → visitor host | Trusted configured origin and fresh or resumable visit cookie | Admit to active generation, or show real capacity and retry information. No private account cookies forwarded. Invalid origins fail closed. Reset switches generation and invalidates prior links. |
+| Visitor → role actions | Bound generation, role, revision, anti-forgery proof, allowed recording choice or selected instant | Return only the current role's authorized workspace and redacted activity. Reject arbitrary provider paths, stale revisions and foreign sessions. Live server determines matches from media. |
+| Scheduler → proposed `POST /internal/reconcile` | Scoped service identity, unique run ID and bounded batch. Server determines due scopes and trigger | Block browser callers. Hold through committed work. Repeated IDs return the original receipt. Return aggregate counts and next due time with no media or account IDs. Reject invalid identity, defer overload and retry transient outages. Never treat a queued browser job as a scheduled wake. |
+| Owner → Box, solo and history | Existing scope revision, exclusions, selected source, instant or question, permitted analysis, wish revision | Owner-only results with time, trigger and actual status. No external recording content in planner input. A stale revision needs review. A failed check preserves pending state. |
+| Member → event discovery and review | Membership, origin, version, approved bounds, explicit recipients or current membership snapshot, decision revision | Only each owner sees their candidate. Validate membership at decision and every read. Stale audience requires reconfirmation. Unknown or unauthorized media is unavailable including range reads and poster frames. |
+| Viewer → playback or save | Current grants and selected angles. Separate save decision for the exact film | Return authorized intersection on a common clock. Stop affected playback within the existing two-second lease. Reopen remaining angles. Verify Box delivery by read-back and keep a receipt. |
+| Verified guest → phone intake | Event membership, per-file upload identifier, original bytes, declared type and size | Validate actual stream, rotation, bounds and quota before finalization. Return per-file progress and recoverable failure. Reject unsupported or oversized input without affecting siblings. Status available only to the owner. |
+
+Use existing same-origin protections and error envelopes. Preserve 409 for changed revision, 413 for size, 415 or 422 for unsupported input, 429 for quotas and 503 for temporary provider failure where applicable. Never leak private names, counts, thumbnails, credentials or provider keys in errors, shared history or email. The scheduled endpoint must not accept arbitrary external URLs, file IDs or job payloads.
