@@ -13,6 +13,8 @@ import { loadRoleConfig, type RoleConfig } from '../server/config.js';
 import { getSave } from '../server/store/saves.js';
 import { project, PROJECTION } from '../server/media/projection.js';
 import { digest, fingerprint, inventory } from './release.js';
+import { inspectBenchmark, type Check } from './benchmark-proof.js';
+import { requesterPlanner } from '../server/agent/hosted.js';
 
 function requireProof(condition: unknown): asserts condition {
   if (!condition) throw Error('Missing evidence');
@@ -302,6 +304,23 @@ async function run() {
   if (op === 'deny' && cfg.role === 'c') return peers(cfg);
   if (op === 'release') return release(cfg);
   if (op === 'peers') return peers(cfg);
+  if (op === 'planner') {
+    requireProof(cfg.deployed && cfg.role === 'a' && cfg.plannerOrigin);
+    await requesterPlanner(cfg.plannerOrigin).verify();
+    return { planner: true };
+  }
+  if (op === 'benchmark') {
+    requireProof(cfg.deployed && cfg.role === 'b' && cfg.connectorMode === 'sprites_gateway');
+    const request = JSON.parse(fs.readFileSync(0, 'utf8')) as Check;
+    requireProof(request.buildId === cfg.buildId && configuredBox(cfg) && configuredIndex(cfg));
+    const db = new DatabaseSync(cfg.dbPath, { readOnly: true });
+    try {
+      db.exec('BEGIN');
+      return inspectBenchmark(db, request);
+    } finally {
+      db.close();
+    }
+  }
   const caseProbe = ['trace', 'combined', 'excerpt', 'track', 'retired'].includes(op ?? '');
   const settings = JSON.parse(fs.readFileSync('/home/sprite/private/' + (caseProbe ? 'case' : 'probe') + '.json', 'utf8'));
   if (cfg.role !== 'b') {

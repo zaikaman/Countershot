@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { follow } from '../support/follow.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { trace } from '../../scripts/inspect.js';
+import { clickToResult } from '../../scripts/benchmark.js';
 
 test('T125 save, sign out, recover in a new zone, check and cancel', async ({ browser }, info) => {
   const cleanup: (() => Promise<void>)[] = [];
@@ -127,7 +128,8 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     if (String(url).startsWith('https://planner.invalid/')) {
       paid++;
       expect(String(init?.body)).not.toContain('Private question');
-      throw Error('Unknown completion');
+      if (paid===1) throw Error('Unknown completion');
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'{"action":"whole"}'}}]});
     }
     return real(url, init);
   };
@@ -163,20 +165,35 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await a.locator('#cs-req-start').fill('3');
     await a.locator('#cs-req-end').fill('11');
     await a.locator('#cs-req-instant').fill('7');
-    const choice = a.getByLabel(/Let planner.invalid/);
+    const choice = a.getByLabel(/Allow planner\.invalid/);
     await expect(choice).not.toBeChecked();
     const find = a.getByRole('button', { name: 'Find another view' });
+    await expect(find).toBeDisabled();
+    expect(paid).toBe(0);
+    await choice.check();
     await find.click();
+    await expect(a.locator('.cs-wish-list')).toContainText(/couldn’t confirm the planning charge/);
+    await expect(a.getByRole('button',{name:'Keep looking for 7 days'})).toHaveCount(0);
+    await expect(choice).not.toBeChecked();
+    expect(paid).toBe(1);
+    await choice.check();
+    const marker = 'Private question about this moment';
+    await a.locator('#cs-req-question').fill(marker);
+    const { paint, planningMs, wish } = await clickToResult(a, marker);
+    expect(paint.observed).toBe('miss');
+    expect(wish.state).toBe('miss');
+    expect(paint.elapsedMs).toBeGreaterThan(0);
+    expect(paint.renderMs).toBeGreaterThanOrEqual(0);
+    expect(planningMs).toBeGreaterThanOrEqual(0);
     await a.getByRole('button', { name: 'Finish here' }).click();
     await expect(a.locator('.cs-wish-list')).toContainText('Closed');
-    expect(paid).toBe(0);
+    expect(paid).toBe(2);
     await choice.check();
     await a.getByLabel(/Question for Jo/).fill('Private question');
     await find.click();
     await a.getByRole('button', { name: 'Keep looking for 7 days' }).click();
-    await expect(a.locator('.cs-wish-list')).toContainText(/charge is unconfirmed/);
     await expect(a.getByText(/Next check/)).toBeVisible();
-    expect(paid).toBe(1);
+    expect(paid).toBe(3);
     await a.close();
     await b.close();
     box.version = '4';
@@ -240,7 +257,7 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await expect(b.getByText(/Sound pattern removal is overdue/)).toHaveCount(0);
     expect(state.docs.size).toBe(0);
     await expect(a.getByLabel(/invitation/i)).toBeVisible();
-    expect(paid).toBe(1);
+    expect(paid).toBe(3);
     expect(box.downloads).toBe(2);
     expect(output.files.size).toBe(1);
   } finally {

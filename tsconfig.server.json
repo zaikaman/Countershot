@@ -3,11 +3,14 @@
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],
+    "allowJs": true,
     "types": ["node"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "rootDir": ".",
     "outDir": "dist",
+    "incremental": true,
+    "tsBuildInfoFile": "dist/.tsbuildinfo.server",
     "noEmit": false,
     "sourceMap": true
   },
@@ -15,6 +18,7 @@
     "shared/**/*.ts",
     "server/**/*.ts",
     "scripts/**/*.ts",
+    "scripts/benchmark-clock.mjs",
     "tests/unit/**/*.ts",
     "tests/contract/**/*.ts",
     "tests/integration/**/*.ts",

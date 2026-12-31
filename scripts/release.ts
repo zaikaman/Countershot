@@ -131,6 +131,11 @@ function prepare(root: string) {
       env.COUNTERSHOT_PORT = role === 'a' ? '4101' : '4102';
       env.COUNTERSHOT_PUBLIC_ORIGIN = url.origin;
     }
+    if (role === 'a' && cfg.plannerOrigin !== undefined) {
+      if (!/^https:\/\/countershot-planner-[a-z0-9]+\.sprites\.app$/.test(cfg.plannerOrigin))
+        throw Error('Expected the exact private planner origin');
+      env.COUNTERSHOT_PLANNER_URL = cfg.plannerOrigin;
+    }
     if (role === 'b') {
       for (const key of [
         'BOX_GATEWAY',
@@ -186,6 +191,7 @@ function prepare(root: string) {
       'dist/server/store/schema.sql',
       'dist/server/media/thresholds.json',
       'dist/scripts/inspect.js',
+      'dist/scripts/benchmark-proof.js',
       'dist/scripts/release.js',
       'dist/scripts/bootstrap.js',
       'package.json',

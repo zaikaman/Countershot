@@ -51,3 +51,26 @@ Evaluated frozen `spec-v3` + `cal-a4-s1500-r2` without retuning on the completel
 - **Accepted accuracy**: `0 ms` and `5 ms` error (`< 100 ms`).
 - **False accepts**: **0 / 3**.
 - **Full `SC-002` / `SC-003` / `SC-010` held-out evaluation** (`20` true overlaps + `20` hard negatives with sparse/dense/fused retrieval ablation) remains open at `T171`/`T176`.
+
+## 3. Blinded scoring protocol for the current candidate
+
+**Status on 30 December 2026.** The [reserve](recording-guide.md) is sealed. A reserve of clips is insufficient to establish independent timing or processing clearance. No final predictions or scores were produced. The local reference implementation ran synthetic audio tests with a delayed positive, a negative and silence. The scorer also rejects exactly 100 ms error. The earlier AMI proof and open development search tests are separate.
+
+### What counts
+
+Score the first proposed acoustic alignment before anyone previews or declines a cut. The same permitted selection, mark, candidates and dependencies apply to each method. A person rejecting a wrong proposal does not erase a false acceptance. A supported alignment that catches the wrong visual subject remains an acoustic result. Report subject visibility and the owner’s actual decision separately. Missing evidence, ambiguity, quiet input and incomplete work must remain visible.
+
+* A proposal must cover the selected instant and identify the correct recording. Compute absolute lag error in milliseconds on supported same-source proposals. The error must be strictly below 100 ms. A runner-up never rescues the first choice. A proposal outside coverage is incomplete and counts against the method.
+* Keep all negative trials. Count any proposed match on a negative as a false acceptance. A timeout or invalid prediction is incomplete and cannot establish a safe refusal.
+* Before expansion record the first 1, 5 and 20 hits for each ranking. Source recall needs the correct recording. Window recall also needs the true contributor instant in the half-open window, including its start and excluding its end. Track omissions after expansion separately. Freeze all source group dependencies so reused recordings remain visible.
+* Require at least 18 correct first choices among 20 positives, zero false accepts among 20 negatives, every supported error below 100 ms and at least 18 first-pass fused window hits in the top 20. Report raw counts, all failures, runner-up confusion, median and worst error for each method. Do not claim population accuracy.
+
+### Order of operations
+
+1. An independent curator validates rights, physical cues, selected times, subject labels, negatives against every candidate, and separation from proof, calibration and development events. Keep aliases opaque. Store a separate answers.json with the agreed SHA-256 in the private manifest. No independent answer file has been supplied for this release.
+2. Freeze revision and clean input digest, fixture and configuration hashes, actual durations, model and runtime versions, thresholds, projection, schema, scope, ranking, expansion, limits and this scoring rule. Freeze [SC-004](benchmark.md) separately. Compare the served identifiers for A, B, C and the sample using the [deployment procedure](deployment.md). Resolve discrepancies and repeat live checks **before** unsealing labels. This gate is open.
+3. Collect all blinded live predictions before scoring. Record scope, ranking, provider errors, elapsed stages, cost and decisions on the private service. Never send a manifest, path or answers to the service. Keep the sponsored route separate from the local reference. Its fresh matching release and provider processing rights are pending.
+4. Only after the preceding gates, run `npm run evaluate -- --manifest "$manifest" --freeze "$digest"` locally with a previously approved lowercase SHA-256. Use a private working directory outside Git for the inputs. The runner requires 40 held-out rows and verifies media digests. It writes predictions exclusively before reading and checking answers. It then requires 20 positives and 20 negatives. Preserve both outputs. If interrupted, retain the first evidence and reconcile it before attempting recovery.
+5. [The local runner](../scripts/evaluate.ts) compares nearest available capture time, envelope correlation, exhaustive landmark verification, sparse, dense and fused rankings. It preserves missing dates and records preparation and method timing. Its local ranking uses exhaustive rivals to decide when expansion is needed. It makes zero provider calls. This cannot establish Pinecone recall, paid cost or deployed latency. Inspect the [per-trial decisions](../scripts/evaluation-score.ts) and score live evidence separately. A successful process exit alone does not certify any threshold.
+
+Use new held-out events for any change made after seeing answers. Retain the original score and explain the change.
