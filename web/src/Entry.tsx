@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Wordmark, Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
@@ -108,6 +108,22 @@ export function Landing({
   setupOpen: boolean;
   demoOrigin?: string | undefined;
 }) {
+  const [availability, setAvailability] = useState(demoOrigin ? 'checking' : 'offline');
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!demoOrigin) return;
+    const controller = new AbortController();
+    fetch('/demo-status', { credentials: 'omit', redirect: 'error', signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (!controller.signal.aborted) setAvailability(data.availability);
+      })
+      .catch(() => { if (!controller.signal.aborted) setAvailability('unavailable'); });
+    return () => controller.abort();
+  }, [attempt, demoOrigin]);
+  const available = availability === 'available';
+  const canResume = ['full', 'cleaning', 'limited'].includes(availability);
   const canCreate = signup && (!restricted || setupOpen);
   const start = (
     <a className="cs-button cs-button--primary" href={canCreate ? '/signup' : '/login'}>
@@ -129,32 +145,54 @@ export function Landing({
               Sign in
             </a>
           )}
-          {(!demoOrigin || !canCreate || restricted) && start}
+          {(!canCreate || restricted) && start}
         </div>
       </header>
       <main>
         <section className="cover">
           <h1>
-            See what <em>they saw.</em>
+            See what <em>you missed.</em>
           </h1>
           <p>
-            Find the same moment in two recordings and watch both angles together. Start with your own
-            videos or ask a friend for their view.
+            Hear a laugh behind the camera? Find the reaction in another recording, or save a wish
+            and let Countershot keep looking while you’re away.
           </p>
           <div className="cover-actions">
-            {demoOrigin ? (
+            {demoOrigin && (available || canResume) ? (
               <a className="cs-button cs-button--primary" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
                 Try Countershot <Icon name="arrow" />
               </a>
-            ) : start}
-            {demoOrigin && canCreate && !restricted ? <a href="/signup">Create account</a> : <a href="#example">
-              <Icon name="play" />
-              Watch example
-            </a>}
+            ) : (
+              <button className="cs-button cs-button--primary" disabled>
+                {availability === 'checking' ? 'Checking sample…' : 'Try Countershot'}
+              </button>
+            )}
+            {canCreate && !restricted && <a href="/signup">Create account</a>}
           </div>
-          {demoOrigin && <small className="sample-note">Explore a sample library. No sign-up or uploads.</small>}
+          <div className="sample-note" role="status">
+            {available ? 'Explore a sample account. No sign-up or uploads.' :
+              availability === 'checking' ? 'Checking for an open sample…' :
+              canResume ? (
+                <>
+                  {availability === 'full' ? 'All sample spaces are in use.' :
+                    availability === 'cleaning' ? 'We’re clearing a sample space.' : 'New visits are paused.'}
+                  {' '}You can still reopen your visit.{' '}
+                  <button onClick={() => { setAvailability('checking'); retry(attempt + 1); }}>Check again</button>
+                </>
+              ) : (
+                <>
+                  The sample is unavailable.{' '}
+                  <button onClick={() => {
+                    if (!demoOrigin) return location.reload();
+                    setAvailability('checking');
+                    retry(attempt + 1);
+                  }}>Check again</button>
+                </>
+              )}
+          </div>
+          <a className="sample-example" href="#example"><Icon name="play" /> Watch example</a>
           <div className="prints" aria-hidden="true">
-            {[0, 2, 3, 1, 4, 5, 6].map((index, i) => (
+            {[0, 2, 1, 3, 4, 5, 6].map((index, i) => (
               <figure
                 key={index}
                 style={{

@@ -140,6 +140,7 @@ export async function openOwners(
         state: string;
         keepLooking: boolean;
       };
+      // Only the drawing is the prepared arrival source. Jo’s inputs must arrive via the queue.
       const initial = await json<State>(
         a(
           '/wishes',
@@ -168,7 +169,7 @@ export async function openOwners(
               ),
             )
           : initial;
-      need(saved.keepLooking && saved.state === 'waiting');
+      need(saved.wishId === initial.wishId && saved.keepLooking && saved.state === 'waiting');
       live();
       const at = clock();
       store.prepare('UPDATE demo_initial_wish SET wish=?,at=? WHERE id=1').run(saved.wishId, at);

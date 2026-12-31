@@ -48,7 +48,14 @@ export function demoListener(origin: string, app: RequestListener) {
 export async function probeDemo(origin: string, release: string, request = fetch) {
   demoOrigin(origin);
   if (!/^[a-f0-9]{64}$/.test(release)) throw Error('Expected the independent package fingerprint');
-  const signal = AbortSignal.timeout(30000);
+  return (await visitorAvailability(origin, release, request, 30000)) === 'available';
+}
+
+export async function visitorAvailability(origin: string, expected?: string, request = fetch, timeout = 5000) {
+  const local = /^http:\/\/localhost:[1-9]\d{0,4}$/.test(origin);
+  if (!local) demoOrigin(origin);
+  const signal = AbortSignal.timeout(timeout);
+  let release = expected;
   for (const route of ['health', 'ready']) {
     const response = await request(origin + '/' + route, { redirect: 'error', credentials: 'omit', signal });
     if (response.status !== 200 && response.status !== 503) {
@@ -56,11 +63,17 @@ export async function probeDemo(origin: string, release: string, request = fetch
       throw Error('Demo endpoint unreachable');
     }
     const status = (await boundedJson(response, 512)) as Record<string, unknown>;
-    if (status.release !== release || (route === 'health' && (status.demo !== true || !response.ok)))
+    if (!local && route === 'health' && !release && typeof status.release === 'string' &&
+        /^[a-f0-9]{64}$/.test(status.release)) release = status.release;
+    if ((!local && !release) || status.release !== release || (route === 'health' && (status.demo !== true || !response.ok)))
       throw Error('Check demo health and build');
     if (route === 'ready') {
-      if (status.ready !== response.ok) throw Error('Inconsistent admission response');
-      return status.ready;
+      const state = status.availability ?? (response.ok ? 'available' : 'unavailable');
+      if (status.ready !== response.ok || (!local && (state === 'available') !== response.ok))
+        throw Error('Inconsistent admission response');
+      if (state === 'available' || state === 'full' || state === 'limited' ||
+          state === 'cleaning' || state === 'unavailable') return state;
+      throw Error('Unknown admission state');
     }
   }
   throw Error('Missing admission response');

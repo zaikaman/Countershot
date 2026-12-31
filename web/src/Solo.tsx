@@ -12,7 +12,17 @@ import { People, usePeople } from './workspace';
 import './solo.css';
 import { MemoryFinder } from './MemoryFinder';
 
+export interface SampleMoment {
+  versionId: string;
+  startMs: number;
+  instantMs: number;
+  endMs: number;
+  question: string;
+  peaks: number[];
+}
+
 type Props = {
+  feature?: SampleMoment;
   prepared?: boolean;
   client: CountershotClient;
   page: string;
@@ -219,7 +229,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
   );
 }
 
-export function Solo({ client, page, recordings, selected, tracks, name, inbox, choose, prepared }: Props) {
+export function Solo({ client, page, recordings, selected, tracks, name, inbox, choose, prepared, feature }: Props) {
   const { searches } = usePeople();
   const [state, setState] = useState<SoloState | null>(null);
   const [message, setMessage] = useState('');
@@ -230,7 +240,9 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   const [answer, setResult] = useState<
     { selection: string } & ({ value: SoloResult } | { error: string }) | null
   >(null);
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(feature?.question ?? '');
+  const [listened, setListened] = useState(false);
+  const [playhead, setPlayhead] = useState(feature?.startMs ?? 0);
   const [allowed, allow] = useState<string>();
   const [cursor, setCursor] = useState<{ version: string; ms: number }>();
   const [manual, setManual] = useState<[string, string] | null>(null);
@@ -242,7 +254,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   // supply the initial seek of a newly selected recording.
   const at = target && target.version === selected?.versionId
     ? target.at
-    : cursor && cursor.version === selected?.versionId ? cursor.ms : initialMark(selected);
+    : cursor && cursor.version === selected?.versionId ? cursor.ms : feature?.instantMs ?? initialMark(selected);
   function setAt(ms: number) {
     if (selected) setCursor({ version: selected.versionId, ms });
   }
@@ -376,12 +388,14 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
     }
   }
   const duration = selected?.durationMs ?? 0;
-  const auto = Math.max(0, Math.min(at - 4000, duration - 8000));
+  const auto = feature && at >= feature.startMs && at < feature.endMs
+    ? feature.startMs : Math.max(0, Math.min(at - 4000, duration - 8000));
   const startMs = manual ? Math.round(Number(manual[0]) * 1000) : auto;
   const endMs = manual ? Math.round(Number(manual[1]) * 1000) : Math.min(auto + 8000, duration);
   const selection = JSON.stringify([revision, selected?.versionId, at, startMs, endMs, question]);
   const currentAnswer = state?.enabled && state.status !== 'collection' && answer?.selection === selection ? answer : null;
   const result = currentAnswer && 'value' in currentAnswer ? currentAnswer.value : null;
+  const matchedFeature = feature && result?.match;
   const valid =
     startMs >= 0 &&
     startMs <= at &&
@@ -390,7 +404,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
     endMs - startMs <= 10000 &&
     !manual?.includes('');
   const cues = selected ? (tracks[selected.versionId] ?? []) : [];
-  const caption = cues.find((c) => c.startMs <= at && c.endMs > at);
+  const captionTime = feature ? playhead : at;
+  const caption = cues.find((c) => c.startMs <= captionTime && c.endMs > captionTime);
   function mark(ms: number) {
     setTarget(undefined);
     source.current?.pause();
@@ -457,7 +472,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   const found = state?.wishes.filter((w) => w.status === 'found' && w.match) ?? [];
   const paused = state?.wishes.some((w) => w.status === 'found' && !w.match);
   const hits = state?.discoveries ?? [];
-  const title = home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
+  const title = feature ? 'Who’s laughing?' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
   if (prepared && page === 'wishes' && state && !state.wishes.length && !issue)
     return (
       <a className="demo-link" href="#discoveries">
@@ -475,7 +490,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
     </button>
   );
   return (
-    <div className="solo">
+    <div className={feature ? 'solo sample-moment' : 'solo'}>
       <div className="dash-head">
         {prepared && page === 'wishes' ? <h2>Private library wishes</h2> : <h1>{title}</h1>}
         {!prepared && (
@@ -485,6 +500,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
           </a>
         )}
       </div>
+      {feature && <p className="sample-setting">The camera caught the laughter. Everyone’s just out of frame.</p>}
       {home && inbox > 0 && (
         <a href="#inbox" className="solo-incoming">
           <Icon name="inbox" />
@@ -539,14 +555,14 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
       )}
       {state && page !== 'wishes' && (
         <>
-          {home && found.length > 0 && (
+          {home && !feature && found.length > 0 && (
             <div className="solo-arrival">
               <h2>Your wish came through</h2>
               {showWish(found[0]!)}
               <a href="#wishes">All wishes</a>
             </div>
           )}
-          {home && !found.length && pending.length > 0 && (
+          {home && !feature && !found.length && pending.length > 0 && (
             <a className="solo-incoming" href="#wishes">
               <Icon name="clock" />
                 {state.status === 'collection' ? 'Search paused' : 'Still looking'} · {pending[0]!.question || 'View waiting wishes'}
@@ -597,7 +613,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                     onLoadedMetadata={(e) => {
                       if (e.currentTarget !== source.current) return;
                       const ms = target?.version === selected.versionId ? target.at : at;
-                      e.currentTarget.currentTime = ms / 1000;
+                      e.currentTarget.currentTime = (feature?.startMs ?? ms) / 1000;
                       savePosition(ms);
                       setAt(ms);
                       setBroken(false);
@@ -611,6 +627,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       )
                         setTarget(undefined);
                     }}
+                    onPlay={() => setListened(true)}
                     onError={() => setBroken(true)}
                     onPause={(e) => {
                       if (source.current === e.currentTarget) savePosition(Math.round(e.currentTarget.currentTime * 1000));
@@ -626,10 +643,21 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         0,
                         Math.min(duration - 1, Math.round(e.currentTarget.currentTime * 1000)),
                       );
-                      setAt(pos);
+                      if (feature) setPlayhead(pos);
+                      else setAt(pos);
                     }}
                   />
-                  {caption && <p className="cs-caption-overlay">{caption.text}</p>}
+                  {feature && !listened && !broken && (
+                    <button type="button" className="cs-button sample-listen" onClick={() => {
+                      const video = source.current;
+                      if (!video) return;
+                      video.focus({ preventScroll: true });
+                      void video.play().catch(() => setMessage('Press Play on the video to listen.'));
+                    }}>
+                      <Icon name="play" /> Listen to the room
+                    </button>
+                  )}
+                  {caption && (!feature || listened) && <p className="cs-caption-overlay">{caption.text}</p>}
                 </div>
                 {broken && (
                   <p role="alert">
@@ -658,7 +686,14 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       }
                     }}
                   />
-                  <span className="cs-marker-range" />
+                  {feature ? (
+                    <svg className="sample-wave" aria-hidden="true" viewBox="0 0 480 100" preserveAspectRatio="none">
+                      {feature.peaks.map((height, i) => (
+                        <rect key={i} x={4 * i} y={(100 - height) / 2} width="2.6" height={height} rx="1"
+                          fill={i / feature.peaks.length < playhead / duration ? 'var(--blue)' : 'currentColor'} />
+                      ))}
+                    </svg>
+                  ) : <span className="cs-marker-range" />}
                   {valid && !selected.visualOnly && (
                     <span
                       className="cs-cut-range"
@@ -672,8 +707,13 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 </div>
                 <div className="solo-title">
                   <h2>{selected.perspectiveLabel}</h2>
+                  {feature && (
+                    <button className="cs-quiet" onClick={() => {
+                      if (source.current) mark(Math.min(duration - 1, Math.round(source.current.currentTime * 1000)));
+                    }}>Mark this frame</button>
+                  )}
                   <span className="cs-tabular">
-                    {sec(at)} / {sec(duration)}
+                    {feature ? 'Marked at ' + sec(at) : sec(at) + ' / ' + sec(duration)}
                   </span>
                 </div>
               </div>
@@ -697,14 +737,14 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                   </>
                 ) : (
                   <>
-                    <h2>
+                    {!feature && <h2>
                       {searches === 0 && !busy
                         ? result?.match
                           ? 'Another angle found'
                           : 'Your discoveries'
                         : 'Find the other angle'}
-                    </h2>
-                    {searches !== 0 && (
+                    </h2>}
+                    {!feature && searches !== 0 && (
                       <p>
                         {prepared && selected.perspectiveLabel === 'Beside the board'
                           ? 'The camera missed the table, but it caught the laughter. Did another camera see it?'
@@ -726,7 +766,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         }}
                       >
                         <label className="cs-field">
-                          Name your wish (optional)
+                          {feature ? 'Your question' : 'Name your wish (optional)'}
                           <input
                             className="cs-input"
                             value={question}
@@ -738,6 +778,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                             }}
                           />
                         </label>
+                        {feature && !matchedFeature && <p className="sample-method">We’ll look for the same sound in Alex’s other recordings.</p>}
                         <div className="window-summary">
                           <strong>
                             {sec(startMs)} – {sec(endMs)}
@@ -780,7 +821,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         {!valid && (
                           <p role="alert">Include the marked instant in a selection of up to ten seconds.</p>
                         )}
-                        {state.planner &&
+                        {!matchedFeature && state.planner &&
                           state.status !== 'interrupted' &&
                           state.status !== 'collection' &&
                           state.indexed >= withSound && (
@@ -791,7 +832,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                               change={(v) => allow(v ? state.planner : undefined)}
                             />
                           )}
-                        {state.status === 'collection' ? (
+                        {matchedFeature ? null : state.status === 'collection' ? (
                           <CollectionPause client={client} refresh={async () => { await load(); }} />
                         ) : state.status === 'interrupted' ? (
                           enable
@@ -821,13 +862,19 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         {currentAnswer.error}
                       </p>
                     )}
-                    {result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
-                    {result?.strategy && (
+                    {matchedFeature ? (
+                      <div role="status" className="sample-found">
+                        <h2>Another camera caught it.</h2>
+                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} of matching sound at your mark.</p>
+                      </div>
+                    ) : result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
+                    {result?.strategy && !matchedFeature && (
                       <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
                     )}
                     {result?.match && (
                       <button
                         className="cs-button cs-button--primary"
+                        autoFocus={!!matchedFeature}
                         onClick={() =>
                           watch(
                             result.match!,
@@ -841,13 +888,16 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         Show both sides
                       </button>
                     )}
+                    {matchedFeature && result?.strategy && (
+                      <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
+                    )}
                     {result?.wish && showWish(result.wish)}
                   </>
                 )}
               </div>
             </div>
           )}
-          {state.enabled && (
+          {state.enabled && !feature && (
             <section className="solo-find">
               <div className="row-title">
                 <h2>{home ? 'Found in your library' : 'Matching moments'}</h2>
@@ -882,7 +932,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       />
                       <div>
                         <h3>{item.perspectiveLabel}</h3>
-                        <p>{sec(m.instantMs)} · Two recordings line up</p>
+                        <p>{prepared && 'Prepared discovery · '}{sec(m.instantMs)} · Two recordings line up</p>
                       </div>
                       <button className="cs-button cs-button--secondary" onClick={() => watch(m)}>
                         Show both sides
@@ -893,7 +943,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
               )}
             </section>
           )}
-          {recordings.length > 1 && (
+          {!feature && recordings.length > 1 && (
             <section className="solo-find">
               <div className="row-title">
                 <h2>Choose a recording</h2>

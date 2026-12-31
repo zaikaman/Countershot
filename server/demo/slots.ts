@@ -72,12 +72,24 @@ export class Slots {
     if (!/^[a-f0-9-]{36}$/.test(generation) || !this.row(generation)) throw expired();
     return path.join(this.root, 'visit-' + generation);
   }
+  private recentStarts(now: number) {
+    return this.db.prepare('SELECT count(*) n, min(at) first FROM starts WHERE at>?').get(now - 3600000)!;
+  }
+  availability() {
+    if (this.disabled()) return 'unavailable';
+    const now = this.now();
+    if (Number(this.recentStarts(now).n) >= 12) return 'limited';
+    if (this.unused().length) return 'available';
+    if (this.db.prepare("SELECT 1 FROM slots WHERE status='open' AND expiry<=? OR status!='open' AND attempts=0").get(now))
+      return 'cleaning';
+    return this.db.prepare("SELECT 1 FROM slots WHERE status='open'").get() ? 'full' : 'unavailable';
+  }
   start() {
     return atomic(this.db, () => {
       const now = this.now();
       if (this.disabled()) throw expired();
       this.db.prepare('DELETE FROM starts WHERE at<=?').run(now - 3600000);
-      const starts = this.db.prepare('SELECT count(*) n, min(at) first FROM starts').get()!;
+      const starts = this.recentStarts(now);
       if (Number(starts.n) >= 12)
         throw new ApiError(
           'rate_limited',
@@ -91,7 +103,7 @@ export class Slots {
       if (slot < 0) {
         // A cleanup lease is a crash recovery deadline, never an estimate of
         // when a visitor can return. Keep the slot occupied until verification.
-        if (this.db.prepare("SELECT 1 FROM slots WHERE status!='open' AND attempts=0").get())
+        if (this.availability() === 'cleaning')
           throw new ApiError(
             'sample_cleaning',
             'We’re clearing a space for a fresh sample.',
@@ -99,7 +111,7 @@ export class Slots {
           );
         const first = this.db
           .prepare(
-            "SELECT min(CASE WHEN status='open' THEN expiry ELSE due END) at FROM slots WHERE attempts<4",
+            "SELECT min(expiry) at FROM slots WHERE status='open'",
           )
           .get()?.at;
         if (first == null)

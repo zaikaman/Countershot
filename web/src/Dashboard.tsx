@@ -1,5 +1,5 @@
 import { groupMoments, momentKey } from '@shared/moments';
-import { WorkspaceNav } from './WorkspaceNav';
+import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
 import { Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
@@ -36,11 +36,7 @@ export function Sidebar({
   const ask = !!profile || session.role === 'a',
     box = !ask && pair.boxSelected;
   const nav = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
-    <a href={'#' + id} aria-current={page === id ? 'page' : undefined}>
-      <Icon name={icon} />
-      <span>{title}</span>
-      {!!count && <small aria-hidden="true">{count}</small>}
-    </a>
+    <WorkspaceLink id={id} title={title} icon={icon} active={page === id} count={count} />
   );
   return (
     <WorkspaceNav

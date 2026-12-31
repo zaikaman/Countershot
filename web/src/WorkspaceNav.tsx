@@ -1,6 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, Wordmark } from './Identity';
 
+export function WorkspaceLink({ id, title, icon, active, count }: {
+  id: string;
+  title: string;
+  icon: Parameters<typeof Icon>[0]['name'];
+  active: boolean;
+  count?: number | undefined;
+}) {
+  return (
+    <a href={'#' + id} aria-current={active ? 'page' : undefined}>
+      <Icon name={icon} />
+      <span>{title}</span>
+      {!!count && <small aria-hidden="true">{count}</small>}
+    </a>
+  );
+}
+
 export function WorkspaceNav({
   page,
   children,

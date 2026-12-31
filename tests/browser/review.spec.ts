@@ -164,12 +164,34 @@ test('T088 two owners trim, confirm, recover a lost reply, watch, revoke, declin
         (res) => res.url().endsWith('/media') && res.url().includes('/wishes/'),
         { timeout: 8000 },
       ).catch(() => null);
+      await a.emulateMedia({ reducedMotion: 'reduce' });
       await play.click();
       await expect.poll(() => starts.length).toBe(2);
       expect(starts[0]).not.toBe(starts[1]);
       expect((await transfer)?.status()).toBe(206);
       await expect(a.getByRole('button', {name:'Play', exact:true})).toBeVisible();
-      await a.getByRole('button', {name:'Back to my video'}).click();
+      const theater = a.getByRole('dialog', { name: 'Both sides' });
+      await expect(theater.locator('video')).toHaveCount(2);
+      await expect(theater.locator('video').last()).toHaveJSProperty('muted', true);
+      const pictures = theater.locator('.cs-pictures');
+      expect(await pictures.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+      expect(await pictures.evaluate((el) => getComputedStyle(el.lastElementChild!).animationName)).toBe('none');
+      const sharedTime = theater.getByRole('slider', { name: 'Shared time' });
+      await sharedTime.press('Home');
+      await expect(sharedTime).toHaveValue('0');
+      await sharedTime.press('ArrowRight');
+      await expect(sharedTime).toHaveValue('100');
+      await theater.getByRole('button', { name: 'Jo', exact: true }).click();
+      await expect(theater.locator('video').first()).toBeHidden();
+      await expect(sharedTime).toHaveValue('100');
+      await theater.getByRole('button', { name: 'Both', exact: true }).click();
+      await expect(theater.locator('video').first()).toBeVisible();
+      expect(await pictures.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+      await theater.getByRole('button', { name: 'Replay', exact: true }).click();
+      await expect(theater.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+      await a.keyboard.press('Escape');
+      await expect(play).toBeFocused();
+      await a.emulateMedia({ reducedMotion: 'no-preference' });
       await a.unroute('**/playback', cold);
       const permission = a.waitForResponse((res) => res.url().endsWith('/playback'));
       await a.getByRole('button', { name: 'Show both sides' }).click();

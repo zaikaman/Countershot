@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { RecordingVersionRecord } from '../store/pairs.js';
 import { serializeRecording, sendOriginal } from '../http/recordings.js';
+import { extractPcmWindow } from '../media/audio.js';
 import { soloService } from '../solo.js';
 import { memoryFormat } from '../memory.js';
 import { eventService } from '../events.js';
@@ -13,13 +14,21 @@ import { digest } from '../store/fixtures.js';
 import type { clearedMedia } from './inputs.js';
 
 // A small owner catalog for the sample. Use the same index, jobs, decisions and player as personal uploads.
-export function preparedLibrary(
+export async function preparedLibrary(
   root: string,
   media: Awaited<ReturnType<typeof clearedMedia>>,
   expiry: number,
   clock = Date.now,
   model?: import('../agent/model.js').ModelSetup,
 ) {
+  const board = media.files.find((f) => path.basename(f.privatePath) === 'seat-02.mp4')!;
+  const { samples } = await extractPcmWindow(board.privatePath, 0, board.durationMs);
+  const peaks = Array.from({ length: 120 }, (_, i) => {
+    let high = 0;
+    for (const sample of samples.subarray(i * samples.length / 120, (i + 1) * samples.length / 120))
+      high = Math.max(high, Math.abs(sample));
+    return Math.round(100 * Math.sqrt(high));
+  });
   const dir = path.join(root, 'library');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(path.join(dir, 'personal.sqlite'));
@@ -29,6 +38,7 @@ export function preparedLibrary(
    CREATE TABLE IF NOT EXISTS caption_tracks(version_id TEXT PRIMARY KEY REFERENCES personal_videos(version_id) ON DELETE CASCADE,cues_json TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS access_tokens(token TEXT PRIMARY KEY,username TEXT NOT NULL,expiry INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS prepared(at TEXT NOT NULL);`);
+  const window = { startMs: 2000, instantMs: 7100, endMs: 10000 };
   const service = soloService(db, clock, (sha,cues)=>{
     if(!media.files.some(f=>f.sha256===sha))return;
     const file=path.resolve('dist/prepared-memory',sha+'.json');
@@ -37,7 +47,7 @@ export function preparedLibrary(
     if(!stat.isFile()||stat.size>2500000)throw Error('Invalid prepared evidence');
     const saved=JSON.parse(fs.readFileSync(file,'utf8'));
     if(saved.format===memoryFormat&&saved.sha256===sha&&JSON.stringify(saved.captions)===cues)return saved.rows;
-  }, undefined, model);
+  }, undefined, model, undefined, { sourceDigest: board.sha256, window });
   if (!db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='name'").get())
     db.exec("ALTER TABLE accounts ADD COLUMN name TEXT NOT NULL DEFAULT ''");
   db.exec('CREATE TABLE IF NOT EXISTS prepared_event(id TEXT PRIMARY KEY,created INTEGER NOT NULL)');
@@ -64,7 +74,7 @@ export function preparedLibrary(
       if (db.prepare('SELECT 1 FROM prepared').get()) return;
       const createdAt = new Date(clock()).toISOString();
       for (const user of ['a', 'b']) {
-        const names = user === 'a' ? ['seat-02', 'room-02', 'room-03'] : ['room-03', 'seat-02', 'room-02'];
+        const names = user === 'a' ? ['seat-02', 'room-02', 'room-01'] : ['room-02', 'room-03'];
         for (const name of names) {
           const file = media.files.find((f) => path.basename(f.privatePath, '.mp4') === name)!;
           const bytes = fs.readFileSync(file.privatePath);
@@ -107,12 +117,11 @@ export function preparedLibrary(
     atomic(db, () => {
       if (db.prepare('SELECT 1 FROM prepared_event').get()) return;
       const records = list('a');
-      const asset = media.files.find((f) => path.basename(f.privatePath, '.mp4') === 'seat-02')!;
-      const video = records.find((v) => v.sha256 === asset.sha256)!;
+      const video = records.find((v) => v.sha256 === board.sha256)!;
       const id = events.prepareExample('a', 'b', {
         recordingId: video.recordingId,
         instantMs: 14400,
-        question: 'What was happening around the table?',
+        question: 'Who laughed when they said he didn’t look smart?',
       });
       db.prepare('INSERT INTO prepared_event VALUES(?,?)').run(id, clock());
     });
@@ -138,6 +147,12 @@ export function preparedLibrary(
       catalog(user: string) {
         const all = list(user);
         return {
+          feature: user === 'a' ? {
+            versionId: all.find((v) => v.sha256 === board.sha256)!.versionId,
+            question: 'Who laughed at the table?',
+            peaks,
+            ...window,
+          } : undefined,
           recordings: all.map(serializeRecording),
           tracks: Object.fromEntries(
             all.map((r) => [r.versionId, media.files.find((f) => f.sha256 === r.sha256)!.cues]),

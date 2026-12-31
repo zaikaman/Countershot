@@ -237,3 +237,72 @@
     width: 100%;
   }
 }
+
+.demo .sample-moment .dash-head { margin-bottom: .55rem; }
+.sample-setting {
+  color: var(--muted);
+  font-size: 1.1rem;
+  margin: 0 0 1.6rem;
+  text-wrap: pretty;
+}
+.sample-moment .solo-title { align-items: center; }
+.sample-moment .solo-title h2 { margin-right: auto; }
+.sample-moment .solo-panel { padding: clamp(1.25rem, 2.6cqi, 2rem); }
+.sample-moment .solo-panel .cs-field { font-size: 1.1rem; }
+.sample-moment .cs-checkbox-row { line-height: 1.45; font-size: .95rem; }
+.sample-moment .sample-method { margin-top: .85rem; text-wrap: pretty; }
+.sample-moment .solo-panel .window-summary { margin-top: .1rem; }
+.sample-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.6rem;
+  margin-top: 1.5rem;
+}
+.sample-shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: #173fbf;
+  font-weight: 620;
+  min-height: 44px;
+}
+.sample-shortcuts a:hover { text-decoration: underline; }
+.demo footer .demo-link { margin: 0 0 .6rem; }
+@media (max-width: 600px) {
+  .demo .sample-moment .dash-head h1 { font-size: clamp(2rem, 9vw, 2.6rem); }
+  .sample-setting { margin-bottom: .85rem; font-size: 1rem; }
+  .sample-moment .solo-edit { gap: .8rem; }
+  .sample-moment .solo-title { gap: .2rem .6rem; }
+  .sample-moment .solo-title h2 { font-size: 1rem; }
+  .sample-moment .solo-title .cs-tabular { order: 2; }
+  .sample-moment .solo-title button { order: 3; }
+  .sample-moment .solo-edit .cs-marker-bar { margin-block: .7rem .3rem; }
+  .sample-moment .solo-panel { padding: 1rem; }
+  .sample-moment .cs-checkbox-row { margin-bottom: .85rem; }
+}
+
+.demo .sample-listen {
+  position: absolute;
+  top: 40%;
+  transform: translateY(-50%);
+  color: white;
+  background: #161613;
+  font-size: 1.05rem;
+  padding: 1rem 1.45rem;
+}
+.demo .sample-listen:hover { background: #214de4; }
+.demo .sample-listen:active { transform: translateY(-50%) scale(.97); }
+.sample-wave { width: 100%; height: 100%; color: #797c86; }
+.sample-moment .cs-cut-range { border-color: #25262a; background: #214de410; height: 2.1rem; }
+.sample-found h2 { margin-bottom: .55rem; }
+.sample-moment .solo-panel .cs-hint { margin: 0; }
+.sample-moment .solo-panel .cs-button:disabled { background: #566594; color: white; opacity: 1; }
+.desk .sample-shortcuts a { text-decoration: none; }
+.desk .sample-shortcuts a:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .sample-moment .solo-title h2 { display: none; }
+  .sample-moment .solo-edit .cs-video { max-height: 29svh; }
+  .sample-moment .solo-panel .window-summary { padding: 0; border: 0; margin-block: .2rem; }
+  .sample-moment .cs-checkbox-row { font-size: .925rem; line-height: 1.35; }
+  .sample-moment .sample-method { margin-top: .5rem; }
+}

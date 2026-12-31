@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ClientApiError, CountershotClient, type RequestOptions } from './client';
-import { WorkspaceNav } from './WorkspaceNav';
+import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
 import { Icon, Wordmark } from './Identity';
 import { People } from './workspace';
 import type { RecordingItem } from './Library';
 import type { CaptionCue } from './Captions';
-import { Solo } from './Solo';
+import { Solo, type SampleMoment } from './Solo';
 import { resumeVersion } from './discovery-position';
 import { Events } from './Events';
 import { useEvents } from './useEvents';
@@ -22,6 +22,7 @@ interface Sample {
   initial?: { id: string; at: number };
   prepared: { id: string; created: number };
   live: boolean;
+  accountOrigin?: string;
   role: 'a' | 'b';
   csrf: string;
   revision: number;
@@ -29,7 +30,7 @@ interface Sample {
   pairAlias: string;
   attribution: string;
   staging: string;
-  catalog: { recordings: RecordingItem[]; tracks: Record<string, CaptionCue[]> };
+  catalog: { feature?: SampleMoment; recordings: RecordingItem[]; tracks: Record<string, CaptionCue[]> };
   event: (RecordingItem & { cues: CaptionCue[] })[];
   choices: { id: string; label: string; preview: string }[];
 }
@@ -151,13 +152,26 @@ export function Demo() {
           )}
         </div>
         {issue && (
-          <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
-            Try again
-          </button>
+          <>
+            <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
+              Try again
+            </button>
+            <ReturnLink />
+          </>
         )}
       </main>
     );
   return <Visit data={entry} client={client} writing={writing} />;
+}
+
+function ReturnLink({ local }: { local?: string | undefined }) {
+  const account = location.hostname.endsWith('.sprites.app') ? 'https://countershot.fly.dev' :
+    local && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(local) ? local : null;
+  if (account)
+    return <a className="demo-link" href={account} rel="noreferrer">Back to Countershot</a>;
+  return history.length > 1 ? (
+    <button className="demo-link" onClick={() => history.back()}>Go back</button>
+  ) : null;
 }
 
 function Visit({ data, client, writing }: { data: Sample; client: CountershotClient; writing: boolean }) {
@@ -172,7 +186,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const activePage = eventRoute || drawing ? 'events' : page;
   const events = useEvents(client, !closed, eventRoute || ['events', 'inbox', 'wishes'].includes(page));
   const group = events.home?.events.find((e) => e.id === data.prepared.id);
-  const workshopPending = group?.reviews.some((c) => c.state === 'pending');
+  const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
   const workshop = '#events/' + data.prepared.id;
   const [checks, setChecks] = useState<Check[]>(data.checks);
   const [searches, setSearches] = useState(data.searches);
@@ -183,6 +197,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     return id && data.catalog.recordings.find((item) => item.versionId === id);
   }, [data.catalog.recordings]);
   const [selected, choose] = useState(() => resume() || data.catalog.recordings[0]);
+  const opening = data.catalog.feature;
+  const board = data.catalog.recordings.find((item) => item.versionId === opening?.versionId);
   const [position, setPosition] = useState<PlaybackPosition>({ timeMs: 11000, volume: 1, muted: true });
   const original = useRef<HTMLVideoElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -292,6 +308,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
         <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
           Open sample
         </button>
+        <ReturnLink local={data.accountOrigin} />
       </main>
     );
   const switcher = (
@@ -424,20 +441,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
         <WorkspaceNav page={activePage} footer={<small>Sample ends at {time(data.expiry)}</small>}>
           {' '}
           {pages.map(([id, title, icon]) => (
-            <a key={id} href={'#' + id} aria-current={activePage === id ? 'page' : undefined}>
-              <Icon name={icon} />
-              <span>{title}</span>
-              {id === 'inbox' && workshopPending && (
-                <small role="img" aria-label="Workshop review waiting" title="Workshop review waiting">●</small>
-              )}
-            </a>
+            <WorkspaceLink key={id} id={id} title={title} icon={icon} active={activePage === id}
+              count={id === 'inbox' ? workshopPending : id === 'recordings' ? data.catalog.recordings.length : undefined} />
           ))}
         </WorkspaceNav>
         <main tabIndex={-1} ref={main}>
           <div className="demo-bar">
-            <span>
-              {data.live ? 'Sample' : 'Local test'} · {person}
-            </span>
+            <span>{data.live ? 'Sample' : 'Local test'} · {person}</span>
             {switcher}
             <button className="cs-quiet" onClick={() => setConfirm(!confirm)} aria-label="Reset sample"
               aria-expanded={confirm} aria-controls={confirm ? 'demo-reset' : undefined}>
@@ -578,6 +588,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           {page === 'inbox' && group && (
             <section className="demo-event">
               <h2>Design workshop</h2>
+              <p className="cs-hint">Prepared sample event · Alex and Jo</p>
               {group.reviews.map((c) => {
                 const v = data.catalog.recordings.find((r) => r.recordingId === c.recordingId);
                 return (
@@ -625,10 +636,21 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               </a>
             </section>
           )}
-          {(page === 'home' || drawing) &&
+          {page === 'home' && ask && opening && board && (
+            <>
+              <Solo prepared {...data.catalog} feature={opening} selected={board} choose={choose}
+                client={client} page="home" name={person} inbox={0} />
+              <div className="sample-shortcuts">
+                <a href="#discoveries"><Icon name="discover" /> Discoveries</a>
+                <a href="#wishes"><Icon name="clock" /> Saved wishes</a>
+                <a href={workshop}><Icon name="events" /> The design workshop</a>
+              </div>
+            </>
+          )}
+          {((page === 'home' && !ask) || drawing) &&
             (ask ? (
               <>
-                <h1>{page === 'home' ? 'Who’s laughing?' : 'The drawing'}</h1>
+                <h1>The drawing</h1>
                 <p className="demo-intro">Drag the marker to match 8 seconds of sound.</p>
                 {request}
                 <a className="demo-link" href="#discoveries">
@@ -673,7 +695,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               )}
               <Solo
                 prepared
-                {...data.catalog}
+                recordings={data.catalog.recordings}
+                tracks={data.catalog.tracks}
                 selected={selected}
                 choose={choose}
                 client={client}
@@ -693,7 +716,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               </>
             ))}
           <footer>
-            {!data.live && <p>Local test with simulated Box and Pinecone.</p>}
+            <ReturnLink local={data.accountOrigin} />
+            {!data.live && <p>Local test with simulated Box, Pinecone and planning.</p>}
             <p>
               {data.staging} {data.attribution}.
             </p>

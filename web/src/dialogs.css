@@ -63,14 +63,14 @@ dialog.cs-theater[data-opening=true] {
   height: 2rem;
 }
 @media (prefers-reduced-motion:no-preference) {
-  .cs-pictures[data-ready=true][data-angle=Both] { animation: reveal .48s var(--ease); }
-  .cs-pictures[data-ready=true][data-angle=Both] figure+figure { animation: enter-camera .42s var(--ease); }
+  .cs-pictures[data-ready=true][data-angle=Both]:not([data-focused=true]) { animation: reveal .48s var(--ease); }
+  .cs-pictures[data-ready=true][data-angle=Both]:not([data-focused=true]) figure+figure { animation: enter-camera .42s var(--ease); }
   @keyframes reveal { from { grid-template-columns:minmax(0,2fr) minmax(0,.25fr) } }
-  @keyframes enter-camera { 0%,32% {opacity:0} 100% {opacity:1} }
+  @keyframes enter-camera { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
   @media(max-width:640px){
-    .cs-pictures[data-ready=true][data-angle=Both] { animation:none }
-    .cs-pictures[data-ready=true][data-angle=Both] figure+figure {animation: stack-camera .36s var(--ease)}
-    @keyframes stack-camera {from {opacity:0;transform:translateY(-.8rem)}}
+    .cs-pictures[data-ready=true][data-angle=Both]:not([data-focused=true]) { animation:none }
+    .cs-pictures[data-ready=true][data-angle=Both]:not([data-focused=true]) figure+figure {animation: stack-camera .36s var(--ease)}
+    @keyframes stack-camera {from {clip-path:inset(0 0 100% 0)} to {clip-path:inset(0)}}
   }
 }
 .cs-pictures figure { min-width: 0; position: relative; display: grid; background: #10100f; }
@@ -209,4 +209,39 @@ dialog.cs-theater[data-opening=true] {
 .moment-pin:hover::after,
 .moment-pin:focus-visible::after {
   transform: rotate(45deg) scale(1.24);
+}
+
+/* Keep the film and the transport on one dark surface in both orientations. */
+dialog.cs-duet {
+  color: #faf9f6;
+  background: #141413;
+  color-scheme: dark;
+  --focus: #a7c1ff;
+}
+.cs-duet .cs-angles, .cs-duet .cs-button:not(.cs-button--primary) {
+  background: #2b2b29;
+  color: #faf9f6;
+}
+.cs-duet .cs-button[aria-pressed=true], .cs-duet .cs-button:not(.cs-button--primary):hover {
+  color: #161614;
+  background: #faf9f6;
+}
+.cs-duet .cs-player-status, .cs-duet .cs-muted, .cs-duet > div > .cs-quiet {
+  color: #d3d2cd;
+}
+.cs-duet > div > .cs-quiet { background: transparent; border-color: #66655f; }
+.cs-duet > div > .cs-quiet:hover { background: #2b2b29; }
+.cs-duet[data-opening=true] .cs-player-status { color: inherit; }
+.cs-duet .cs-pictures { border-radius: 1rem; background: #080808; }
+.cs-duet .cs-pictures figure { background: #080808; }
+.cs-duet .cs-transport input { accent-color: #f8f8f6; }
+.cs-duet .moment-pin::after { background: #ff7454; }
+.cs-duet .cs-evidence { color-scheme: light; }
+.cs-duet .cs-evidence .cs-button { color: var(--ink); background: var(--wash); }
+@media (max-width: 640px) and (orientation: portrait) {
+  .cs-duet .cs-shared-caption { font-size: 1.06rem; line-height: 1.24; min-height: 2.48em; }
+  .cs-duet .cs-pictures:not([data-angle=Both]) video { height: clamp(16rem, 42dvh + .35rem, 36rem); }
+  .cs-duet .cs-transport-row { gap: .35rem; }
+  .cs-duet .cs-transport-row input { height: 32px; }
+  .cs-duet .cs-transport-row { margin-bottom: .2rem; }
 }

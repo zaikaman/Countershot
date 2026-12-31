@@ -47,8 +47,10 @@ export function usePlayback(session: Session, volume: number) {
     let suspended = false;
     let rejected = false;
     const interrupted = 'We couldn’t confirm access. Check your connection and open the view again.';
-    let elapsed = 0;
     const angles = [session, ...(session.others ?? [])];
+    const startA = Math.max(...angles.map((t) => t.view.startA));
+    const endA = Math.min(...angles.map((t) => t.view.endA));
+    let elapsed = session.current >= startA && session.current < endA ? session.current - startA : 0;
     const clips = [b, ...angles.slice(1).map((_, i) => extras.current.get(i)!)];
     const tracks: Track[] = angles.map(({ client, base, view, tag, cut }, i) => ({
       b: clips[i]!,
@@ -105,7 +107,6 @@ export function usePlayback(session: Session, volume: number) {
         return reply.data;
       },
     }));
-    const startA = Math.max(...angles.map((t) => t.view.startA));
     const player = new Playback({
       a,
       followAudioClock: true,
@@ -115,7 +116,7 @@ export function usePlayback(session: Session, volume: number) {
         !session.protectedSource && !session.leadGrant && !session.personal && !session.cut && !session.others?.length,
       now: () => performance.now(),
       update: (next, stop) => {
-        elapsed = next.elapsed;
+        if (next.phase !== 'checking') elapsed = next.elapsed;
         if (next.phase !== 'playing') frames.forEach((frame) => frame.reset());
         if (stop) {
           // Available to a local PerformanceObserver only during the check.

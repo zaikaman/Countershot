@@ -47,6 +47,7 @@ export function soloService(
   complete = (_user: string) => true,
   model?: ModelSetup,
   pausedVersions = (_user: string) => new Set<string>(),
+  preparedScan?: { sourceDigest: string; window: { startMs: number; instantMs: number; endMs: number } },
 ) {
   if (model) {
     if (!model.provider || !model.relay || model.mode !== 'relay' || !model.model)
@@ -281,7 +282,17 @@ export function soloService(
         position = 0,
         budget = 6;
       let done = true;
-      if (views.length > 1) {
+      if (preparedScan) {
+        // The sample supplies a starting question and interval only. Search every eligible
+        // camera through the same private index and acceptance checks as a fresh selection.
+        const source = entries.find((entry) => entry.video.sha256 === preparedScan.sourceDigest);
+        if (source) {
+          const result = await findAngle(source, candidates(source), preparedScan.window, guard, clock);
+          guard();
+          if (result.status === 'incomplete') throw busy();
+          if (result.match) matches.push(result.match);
+        }
+      } else if (views.length > 1) {
         scan: for (const source of views) {
           const duration = source.video.durationMs;
           const read = ownerScanReader(source.video.privatePath, duration, guard);

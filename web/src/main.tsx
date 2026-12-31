@@ -478,7 +478,12 @@ function App() {
         if (!active) return;
         const enabled = !!data.registration;
         setSignup(enabled);
-        setDemoOrigin(data.demoOrigin);
+        // Keep the visitor navigation separate even on a malformed health response.
+        const visitor = data.demoOrigin;
+        if (visitor && visitor !== location.origin &&
+            (location.protocol === 'https:'
+              ? /^https:\/\/countershot-demo-[a-z0-9]+\.sprites\.app$/.test(visitor)
+              : /^http:\/\/localhost:[1-9]\d{0,4}$/.test(visitor))) setDemoOrigin(visitor);
         setGuestAccess(!!data.guestAccess);
         setBoxDiscovery(!!data.boxDiscovery);
         setBoxFilms(!!data.boxFilms);

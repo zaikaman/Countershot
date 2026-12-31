@@ -20,6 +20,7 @@ export function BothSides({
 
   const dialog = useRef<HTMLDialogElement>(null);
   const [angle, setAngle] = useState('Both');
+  const [focused, setFocused] = useState(false);
   const [captions, setCaptions] = useState(true);
   const [muted, setMuted] = useState(original?.muted ?? false);
   const [volume, setVolume] = useState(original?.volume ?? 1);
@@ -33,14 +34,15 @@ export function BothSides({
 
   const back = () => {
     controller.current?.dispose();
-    session.returnToOriginal(state.elapsed, muted, volume);
+    // Closing during the initial permission check must leave the source where it was.
+    if (revealed) session.returnToOriginal(state.elapsed, muted, volume);
     close();
   };
   const show = revealed;
   return (
     <dialog
       ref={dialog}
-      className="cs-theater"
+      className="cs-theater cs-duet"
       data-opening={!show}
       aria-label="Both sides"
       onCancel={(e) => {
@@ -59,14 +61,17 @@ export function BothSides({
               key={name}
               className="cs-button"
               aria-pressed={angle === name}
-              onClick={() => setAngle(name)}
+              onClick={() => {
+                setFocused(true);
+                setAngle(name);
+              }}
             >
               {name === 'Alex' ? a : name === 'Jo' ? b : name}
             </button>
           ))}
         </div>
       </div>
-      <div className="cs-pictures" data-angle={angle} data-ready={show}>
+      <div className="cs-pictures" data-angle={angle} data-ready={show} data-focused={focused}>
         <figure aria-hidden={angle === 'Jo'}>
           <figcaption>
             {a} · {view.sourceLabel}
@@ -135,7 +140,7 @@ export function BothSides({
           <Evidence
             view={view}
             personal={session.personal?.match}
-              plan={session.personal?.plan}
+            plan={session.personal?.plan}
             chosenMs={selectedMs - view.startA}
             pause={() => controller.current?.pause()}
           />

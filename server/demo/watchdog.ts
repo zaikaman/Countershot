@@ -56,7 +56,9 @@ export function demoWatchdog(verify: () => string, now = Date.now) {
       worker = now();
     },
     inspect() {
-      if (!fault && now() - verified >= 60000) {
+      const current = now();
+      if (current < verified || current < worker) fault = true;
+      if (!fault && current - verified >= 60000) {
         try {
           if (verify() !== release) throw Error('Release changed');
           verified = now();
@@ -67,7 +69,7 @@ export function demoWatchdog(verify: () => string, now = Date.now) {
       return {
         release,
         intact: !fault,
-        responsive: now() - worker < 120000 && now() >= worker,
+        responsive: !fault && current - worker < 120000,
       };
     },
   };

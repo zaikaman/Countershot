@@ -40,6 +40,7 @@ const service = createWorkspaces(
   box,
   planner.setup,
   process.env.COUNTERSHOT_DEMO_URL,
+  hosted && process.env.COUNTERSHOT_DEMO_URL ? process.env.COUNTERSHOT_DEMO_SHA256 : undefined,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),

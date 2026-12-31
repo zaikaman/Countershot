@@ -75,6 +75,21 @@ test('hosted demo accepts the configured host and rejects authorization credenti
   assert.equal(await call({ host, authorization: 'Bearer invalid' }), 403);
   assert.equal(calls, 1);
 });
+test('admission rejects inconsistent readiness and a stale worker', async () => {
+  await assert.rejects(probeDemo(origin, release, async (url) =>
+    Response.json(String(url).endsWith('/health') ? { demo: true, release } :
+      { ready: true, availability: 'full', release })));
+  const { demoWatchdog } = await import('../../server/demo/watchdog.js');
+  let now = 1000;
+  const guard = demoWatchdog(() => release, () => now);
+  now += 120000;
+  assert.equal(guard.inspect().responsive, false);
+  guard.heartbeat();
+  assert.equal(guard.inspect().responsive, true);
+  now -= 1;
+  assert.equal(guard.inspect().responsive, false);
+});
+
 test('external demo check distinguishes an unavailable slot from wrong builds and outages', async () => {
   const routes: string[] = [];
   const probe = (ready: boolean, expected = release) =>

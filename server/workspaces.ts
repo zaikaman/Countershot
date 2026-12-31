@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { visitorAvailability } from './demo/host.js';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import express, { type Request, type Response } from 'express';
@@ -51,6 +52,7 @@ export function createWorkspaces(
   boxConfig?: OwnerBoxConfig,
   model?:ModelSetup,
   demoOrigin?: string,
+  demoRelease?: string,
 ) {
   const address = new URL(origin);
   if (
@@ -66,6 +68,8 @@ export function createWorkspaces(
     !(hosted ? /^https:\/\/countershot-demo-[a-z0-9]+\.sprites\.app$/.test(demoOrigin)
              : /^http:\/\/localhost:[1-9]\d{0,4}$/.test(demoOrigin))
   )) throw Error('Configure a separate Countershot sample origin.');
+  if (demoRelease !== undefined && !/^[a-f0-9]{64}$/.test(demoRelease))
+    throw Error('Invalid Countershot sample fingerprint.');
   const setupHash = typeof access === 'string' ? access : undefined;
   if (
     (hosted || setupHash !== undefined) &&
@@ -206,13 +210,23 @@ export function createWorkspaces(
     res.json({
       status: 'ok',
       registration: true,
-        ...(demoOrigin && {demoOrigin}),
+      ...(demoOrigin && { demoOrigin }),
       ...(mail && { guestAccess: true }),
       ...(box && { boxDiscovery: true }),
       ...(films && { boxFilms: true }),
       privateSetup: !!setupHash,
       setupOpen: !!setupHash && !claimed(),
     });
+  });
+
+  // A slow visitor host must never block account boot, registration or sign-in.
+  let probing: ReturnType<typeof visitorAvailability> | undefined;
+  app.get('/demo-status', async (_req, res) => {
+    if (!demoOrigin) return res.json({ availability: 'unavailable' });
+    probing ??= visitorAvailability(demoOrigin, demoRelease)
+      .catch(() => 'unavailable' as const)
+      .finally(() => { probing = undefined; });
+    res.json({ availability: await probing });
   });
 
   const sessionFor = (cluster: LocalCluster, a: Seat) =>

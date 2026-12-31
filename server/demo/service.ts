@@ -65,7 +65,10 @@ export async function demoApplication(
   testModel?: ModelSetup,
   meter?: VisitMeter,
   watchdog?: ReturnType<typeof demoWatchdog>,
+  localAccountOrigin?: string,
 ) {
+  if (localAccountOrigin && (mode === live || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(localAccountOrigin) ||
+      new URL(localAccountOrigin).origin !== localAccountOrigin)) throw unavailable();
   const { boxes, index } = gateways;
   if (!index || !boxes.length) throw unavailable();
   root = assertSafeBootstrapRoot(root);
@@ -77,6 +80,7 @@ export async function demoApplication(
     clock,
   );
   const secure = origin.startsWith('https:');
+  const supervised = origin === 'https://127.0.0.1:4397';
   const intakeClosed = () => slots.disabled() || (mode === live && stopAt - clock() < 5 * 60000);
   try {
     for (const slot of slots.unused()) await requireEmptyInput(boxes[slot]!);
@@ -110,7 +114,7 @@ export async function demoApplication(
       const pairAlias = await owner.prepare();
       const initial = await owner.prepareWish(pairAlias, v.expiry);
       live();
-      const library = preparedLibrary(folder, media, v.expiry, clock, model);
+      const library = await preparedLibrary(folder, media, v.expiry, clock, model);
       return { owner, library, pairAlias, initial };
     } catch (error) {
       await owner.cluster.stop();
@@ -218,24 +222,23 @@ export async function demoApplication(
     const ok = !slots.disabled() && (!status || (status.intact && status.responsive));
     return res.status(ok ? 200 : 503).json({ demo: true, ...(status && { release: status.release }) });
   });
-  // Admission and liveness differ. A full demo can keep serving current visitors.
+  // A full demo can still serve current visitors. Local trials never assert live readiness.
+  function intake() {
+    const status = watchdog?.inspect();
+    if (intakeClosed() || (status && (!status.intact || !status.responsive)) ||
+        (mode === live && !supervised && (!status || !meter || !boxes.every((box) => box.cleanup))))
+      return 'unavailable';
+    const capacity = meter?.capacity();
+    if (capacity && (capacity.uncertain || capacity.free < 4)) return 'limited';
+    return slots.availability();
+  }
   app.get('/ready', (_req, res) => {
     const status = watchdog?.inspect();
-    const budget = meter?.capacity();
-    const available = slots.unused();
-    const ready =
-      !intakeClosed() &&
-      status?.intact &&
-      status.responsive &&
-      mode === live &&
-      budget &&
-      !budget.uncertain &&
-      budget.free >= 4 &&
-      available.length > 0 &&
-      available.every((i) => boxes[i]?.cleanup);
+    const availability = intake();
+    const ready = mode === live && !supervised && availability === 'available';
     return res
       .status(ready ? 200 : 503)
-      .json({ ready: Boolean(ready), ...(status && { release: status.release }) });
+      .json({ ready, availability, ...(status && { release: status.release }) });
   });
   app.use((_req, _res, next) => {
     if (watchdog && !watchdog.inspect().intact) throw unavailable();
@@ -260,10 +263,9 @@ export async function demoApplication(
         /* expired */
       }
       if (!prior) {
-        if (intakeClosed()) throw unavailable();
-        if (watchdog && !watchdog.inspect().responsive) throw unavailable();
-        const capacity = meter?.capacity();
-        if (capacity && (capacity.uncertain || capacity.free < 4))
+        const admission = intake();
+        if (admission === 'unavailable') throw unavailable();
+        if (admission === 'limited' && slots.availability() !== 'limited')
           throw new ApiError(
             'service_unavailable',
             'All sample searches are spoken for.',
@@ -322,7 +324,14 @@ export async function demoApplication(
       release();
     });
     try {
-      const { owner, library, pairAlias, initial } = await handle(v);
+      const { owner, library, pairAlias, initial } = await handle(v).catch((error) => {
+        // A failed first boot must not consume a slot for the entire visit.
+        if (req.path === '/demo/start' && secret !== raw) {
+          slots.retire(v);
+          setImmediate(tick);
+        }
+        throw error;
+      });
       slots.assert(v);
       const role = v.role;
       const visibleChecks = () => {
@@ -334,6 +343,7 @@ export async function demoApplication(
         return res.json({
           role,
           live: mode === live,
+          accountOrigin: localAccountOrigin,
           checks: visibleChecks(),
           searches: meter?.remaining(v.generation),
           csrf,

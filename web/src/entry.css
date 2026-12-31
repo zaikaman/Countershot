@@ -120,7 +120,7 @@
   border-radius: 1vw;
 }
 .prints figure:nth-child(4) img {
-  object-position: center 65%;
+  object-position: center 50%;
 }
 .prints figure:nth-child(3) img {
   object-position: center 63%;
@@ -547,4 +547,25 @@
   .guest-access main { padding-block: 1.25rem; }
   .guest-access form > p:first-of-type { margin-block: 0.75rem 1.25rem; }
   .guest-access form > .cs-alert { margin-block: 0.75rem 0; }
+}
+
+.cover-actions { flex-wrap: wrap; padding-inline: 1rem; }
+.cover-actions .cs-button { min-height: 54px; padding-inline: 1.65rem; font-size: 1.1rem; }
+.cover .sample-note button { color: #173fbf; font-weight: 650; min-height: 44px; }
+.cover .sample-example {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 600;
+  min-height: 44px;
+  margin-top: .3rem;
+}
+.sample-example .cs-icon { width: .9rem; }
+@media (min-width: 901px) {
+  .cover .sample-example { display: none; }
+}
+@media (max-width: 720px) {
+  .cover-actions { margin-top: 1.3rem; }
+  .cover .sample-note { margin-top: .1rem; }
+  .cover .prints { padding-top: 1.75rem; }
 }

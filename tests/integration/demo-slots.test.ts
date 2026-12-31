@@ -1,4 +1,9 @@
 import test from 'node:test';
+import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { demoApplication } from '../../server/demo/service.js';
+import type { EventHome } from '../../shared/events.js';
+import type { SoloState } from '../../shared/solo.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,6 +58,41 @@ test('role, reset, capacity, quarantine, expiry and emergency stop persist acros
   assert.equal(slots.counts().length, 0);
 });
 
+test('failed cleanup stays quarantined after four tries and hourly admission survives restart', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slot-limit-'));
+  let now = Date.now();
+  const open = () => new Slots(root, ['a', 'b'], now + 7200000, () => now);
+  let slots = open();
+  t.after(() => {
+    slots.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  slots.retire(slots.start().visit);
+  let failures = 0;
+  for (let i = 0; i < 5; i++) {
+    await slots.sweep(async () => { failures++; throw Error('denied'); });
+    now += 610000;
+  }
+  assert.equal(failures, 4);
+  for (let i = 0; i < 11; i++) {
+    const next = slots.start();
+    assert.equal(next.visit.slot, 1);
+    slots.retire(next.visit);
+    await slots.sweep(async () => {});
+  }
+  slots.close();
+  slots = open();
+  assert.throws(() => slots.start(), { status: 429 });
+  assert.equal(slots.availability(), 'limited');
+  now += 3600000;
+  assert.equal(slots.availability(), 'available');
+  const survivor = slots.start();
+  assert.equal(slots.availability(), 'full');
+  now = survivor.visit.expiry;
+  assert.equal(slots.availability(), 'cleaning');
+  assert.throws(() => slots.get(survivor.secret), { status: 401 });
+});
+
 test('prepared owner pair resumes a queued arrival on restart and verifies removal in both gateways', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-owner-'));
   const { box, flags, data } = testFolder(),
@@ -94,4 +134,86 @@ test('prepared owner pair resumes a queued arrival on restart and verifies remov
   await owner.clear();
   assert.equal(state.docs.size, 0);
   assert.equal(data.size, 0);
+});
+
+test('opposite workshop decisions and a reset leave the other approval intact', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slot-decisions-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const bound = server.address();
+  assert.ok(bound && typeof bound !== 'string');
+  const origin = 'http://127.0.0.1:' + bound.port;
+  const app = await demoApplication(root, origin, {
+    boxes: [testFolder('205').box, testFolder('206').box], index: fakeIndex().index,
+  }, Date.now() + 3600000);
+  server.on('request', app.app);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await app.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  async function visit() {
+    let cookie = '', csrf = '';
+    const call = (route: string, body?: object) => fetch(origin + '/api/' + route, {
+      headers: { origin, cookie, 'content-type': 'application/json', 'x-csrf-token': csrf },
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
+    const start = async () => {
+      const res = await call('demo/start', {});
+      assert.equal(res.status, 200);
+      cookie = res.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+      const data = await res.json() as { csrf: string; catalog: { feature?: { peaks: number[] }; recordings: { perspectiveLabel: string }[] } };
+      if (!csrf) {
+        const peaks = data.catalog.feature!.peaks;
+        assert.equal(peaks.length, 120);
+        assert.ok(new Set(peaks).size > 10 && peaks.every((p) => p >= 0 && p <= 100));
+      } else assert.equal(data.catalog.feature, undefined);
+      csrf = data.csrf;
+      return data.catalog.recordings.map((v) => v.perspectiveLabel);
+    };
+    const alex = await start();
+    let state: SoloState;
+    for (let i = 0; ; i++) {
+      state = await (await call('solo')).json() as SoloState;
+      if (state.status === 'ready' || i > 90) break;
+      await delay(200);
+    }
+    assert.equal(state.discoveries.length, 1);
+    assert.equal(state.discoveries[0]!.instantMs, 7100);
+    assert.ok(Math.abs(state.discoveries[0]!.offsetMs + 2000) < 100);
+    assert.equal((await call('demo/role', { role: 'b' })).status, 200);
+    assert.equal((await call('solo')).status, 401);
+    const jo = await start();
+    assert.ok(!jo.includes('Beside the board') && alex.includes('Beside the board'));
+    assert.ok(!jo.includes('Across the table'));
+    const read = async () => ((await (await call('events')).json()) as EventHome).events[0]!;
+    for (let i = 0; i < 90 && !(await read()).reviews.length; i++) await delay(200);
+    const event = await read();
+    const clip = event.reviews[0]!;
+    assert.ok(Math.abs(clip.instantMs - 12400) < 100);
+    return { call, read, clip };
+  }
+  const [left, right] = await Promise.all([visit(), visit()]);
+  const decline = { action: 'decline', clipId: left.clip.id, revision: left.clip.revision };
+  assert.equal((await right.call('events', decline)).status, 404);
+  assert.equal((await left.call('events', decline)).status, 200);
+  const c = right.clip;
+  assert.equal((await right.call('events', {
+    action: 'prepare', clipId: c.id, revision: c.revision, startMs: c.startMs, endMs: c.endMs,
+  })).status, 200);
+  const event = await right.read();
+  const cut = event.reviews[0]!;
+  const preview = 'events/' + cut.id + '/preview?revision=' + cut.revision;
+  assert.equal((await left.call(preview)).status, 404);
+  assert.ok((await (await right.call(preview)).arrayBuffer()).byteLength > 1000);
+  assert.equal((await right.call('events', {
+    action: 'approve', clipId: cut.id, revision: cut.revision, eventRevision: event.revision,
+    viewers: ['a'], confirmed: true,
+  })).status, 200);
+  assert.equal((await left.read()).reviews.length, 0);
+  assert.equal((await left.call('demo/reset', {})).status, 200);
+  await app.tick();
+  assert.equal((await left.call('events')).status, 401);
+  assert.equal((await right.read()).reviews[0]!.state, 'approved');
 });
