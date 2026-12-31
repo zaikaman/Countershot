@@ -453,9 +453,9 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
-      {data.choices.toSorted((a, b) => a.label.localeCompare(b.label)).map((c, index) => {
+      {data.choices.toSorted((a, b) => a.label.localeCompare(b.label)).map((c) => {
         const job = checks.find((j) => j.choice === c.id);
-        const primary = !sentToReview && !inProgress && (index === 0 || checks.length > 0);
+        const primary = !sentToReview && !inProgress;
         return (
           <article className="solo-line" key={c.id} aria-labelledby={'arrival-' + c.id}>
             <video

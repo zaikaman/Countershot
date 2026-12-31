@@ -377,7 +377,10 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(wishes.getByText('How did he react when he turned around?')).toBeVisible();
     await expect(wishes.getByRole('button', { name: /Saved wishes/ })).toHaveCount(0);
     await switchRole.click();
-    await expect(fresh.getByRole('button', { name: 'Add to Box' })).toHaveCount(2);
+    const addButtons = fresh.getByRole('button', { name: 'Add to Box' });
+    await expect(addButtons).toHaveCount(2);
+    await expect(addButtons.nth(0)).toHaveClass(/\bcs-button--primary\b/);
+    await expect(addButtons.nth(1)).toHaveClass(/\bcs-button--primary\b/);
     await fresh.screenshot({ path: info.outputPath('returned-visit.jpg'), scale: 'css', fullPage: true });
     let releaseInbox!: () => void;
     const held = new Promise<void>((resolve) => { releaseInbox = resolve; });
