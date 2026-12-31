@@ -1,20 +1,29 @@
 # Countershot
 
-Find the same moment in two private videos. One person chooses an instant. The person with the other camera reviews the match and decides which seconds to share.
+You filmed the drawing. Someone else filmed the reaction. **[Try Countershot](https://countershot.fly.dev/)** to find out what happened on the other side of the table. No account or uploads needed.
+
+## Try it in two minutes
+
+1. Choose **Try Countershot**. Play the Christmas clue. When you hear “Spring?”, move the mark, edit the question and review the planning permission. Select **Search my library** and **Show both sides**. Watch the guesser’s face with the original soundtrack. Try **Balloon round** in Library for a different take that should miss.
+2. Open **Wishes**. Alex’s drawing question is still waiting. **Switch to Jo** and add **Beside the board** to Box. Wait for the check to finish. Then add **Across the table** and close the tab. Come back in the same browser within the hour. Check **Events → The drawing** for the two outcomes.
+3. In Jo’s **Inbox**, open **Inspect privately**. Trim to 4–10 seconds, play the preview and decide whether to share. Switch to Alex and open **Wishes → Show both sides**. Return to Jo’s Inbox to **Revoke access**. Alex keeps the history and loses playback.
+
+Alex and Jo are fictional roles inside one private visit. Five visits can run at once. If full, use the displayed retry time. The [older exercise](https://countershot-sample.fly.dev/sample/) runs separately with local ranking. It has no live connectors.
 
 ## What the personal agent does
 
-Mark the moment you want to see from another camera. With your permission the agent asks a language model which part of the sound to check first. Countershot measures the timing, compares alternative matches and asks the owner to review the proposed cut. If no recording matches yet, save the request. The agent can check again when a new recording arrives, even with the browser closed.
+A Fly Sprite keeps the question and checks new recordings even after the tab closes. The CheapKeyAI connector sends a small set of timing and sound categories for planning. A planning outage stops a new search. Countershot compares sound patterns and competing offsets before proposing a cut. Only the owner can share it.
 
-The private competition build runs the agent on a Fly Sprite. It uses Sprites connectors for Box, Pinecone and the planning provider. Fly holds the provider keys. A model outage stops a new search. Only the owner can approve footage. The [combined trial](docs/release-audit.md#two-live-visitors-on-30-december) exercised all three connectors with two visitors. The listener has since been stopped. The public workspace and isolated sample still serve earlier builds.
+| Service | Where it helps | Boundary |
+| --- | --- | --- |
+| Box | Jo adds a recording to the drawing challenge through the Sprite’s Box connector. | Only the two offered meeting clips can arrive. Cleanup uses a separate grant. Owners use their own OAuth for imports and separate permission for exports. |
+| Pinecone | A custom Sprite connector retrieves candidate sound windows from the demo index. | Candidate retrieval cannot establish timing or permission. Each visit has a separate scope. |
+| Deepgram | An account owner can opt in to find a spoken phrase and preview timed captions. | The account server sends stripped mono audio directly. Words never align the cameras. |
+| WorkOS | A returning member can sign in with AuthKit. Owners can check delivery of approval and withdrawal records. | Direct account calls. Sign-in grants no event access. Each invitation and cut requires a decision. |
 
-## Three ways to try the story
+Neither sample calls Deepgram or WorkOS. See the [hosted checks](specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks), [release audit](docs/release-audit.md), [privacy notes](docs/privacy.md), [operating limits](docs/operations.md) and [active feature plan](specs/002-restore-discovery/plan.md).
 
-1. **See the other angle.** Open the [isolated sample](https://countershot-sample.fly.dev/sample/). Alex and Jo are simulated roles. Choose The drawing at ten seconds, request another view and switch to Jo. Preview and approve the cut. Switch back and play both sides.
-2. **Say no.** Repeat in another browser profile. Decline the proposal. Only the first profile can play the approved cut. The exercise uses local ranking and has no live provider access.
-3. **Wait for a new recording.** In the [private visitor workflow](docs/entry-draft.md#judge-instructions-for-the-combined-build), save the wish before the other angle arrives. Add Beside the board and then Across the table. Only the matching recording should trigger a new private review. This workflow needs an authorized visitor service. See the [timed walkthrough](docs/demo.md) for what was tested.
-
-The December 26–30, 2026 work uses the [AMI Meeting Corpus and caption credits](docs/release.md) for the staged workshop. See [architecture](docs/architecture.md), [permissions](docs/privacy.md), [costs and recovery](docs/operations.md), [reproducible setup and proof](specs/001-find-another-view/quickstart.md), [scoring](docs/evaluation.md) and [results and limitations](docs/release-audit.md#functional-and-measured-gates).
+The Christmas clue and Balloon round use [The Balance Corpus](https://doi.org/10.5281/zenodo.19853626) by Jiahao Eric Yang, Mingtong Li, Susanne Fuchs and Suzanne Aussems (2026). We cropped and captioned the video and paired it with normalized lapel audio. The staged workshop uses the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) from the University of Edinburgh, Idiap and TNO. We trimmed and captioned the recordings and amplified the separate microphones. Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [game edits and credits](fixtures/visitor/manifest.json) and [meeting credits](docs/release.md).
 
 ## Use the hosted workspace
 

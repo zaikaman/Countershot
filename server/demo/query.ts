@@ -46,6 +46,21 @@ export function verifyQueryFiles(root: string, expected: Record<string, string>)
   check(remaining.size === 0);
 }
 
+// Bind each prepared index to its packaged recording. Alex and Jo share
+// room-02, while the withheld Box arrival has no personal index.
+export function verifyPreparedIndexes(files: Record<string, string>) {
+  const sources = [
+    'cleared/room-01', 'cleared/room-02', 'cleared/room-03', 'cleared/seat-02',
+    'visitor/clue', 'visitor/guess', 'visitor/balloon',
+  ];
+  const indexes = new Set(Object.keys(files).filter(name => name.startsWith('dist/prepared-memory/')));
+  for (const source of sources) {
+    const hash = files['fixtures/' + source + '.mp4'];
+    check(hash && /^[a-f0-9]{64}$/.test(hash) && indexes.delete('dist/prepared-memory/' + hash + '.json'));
+  }
+  check(indexes.size === 0);
+}
+
 // Called once after the app package has been verified, before provider
 // discovery. Never use an operator's ambient Python or private model path.
 export async function startDemoQuery(expected: string) {
@@ -59,7 +74,7 @@ export async function startDemoQuery(expected: string) {
   const runtime = fs.readFileSync(name);
   check(createHash('sha256').update(runtime).digest('hex') === files[name]);
   check(Object.hasOwn(files, 'scripts/memory-models.py'));
-  check(Object.keys(files).filter(f => /^dist\/prepared-memory\/[a-f0-9]{64}\.json$/.test(f)).length === 3);
+  verifyPreparedIndexes(files);
   const root = path.resolve('query');
   const installed = JSON.parse(runtime.toString('utf8'));
   verifyQueryFiles(root, installed);

@@ -1,6 +1,6 @@
 # Hack-mas 2026 Event Confirmation
 
-Last checked **2026-12-30 UTC** against the [official event page](https://fly.io/hackmas/) and [entry form](https://docs.google.com/forms/d/e/1FAIpQLSfyfa0GMCBakU0rt54H54aFKYaVroS7R0yL96fNtbItREuRxg/viewform).
+Last checked **2026-12-31 UTC** against the [official event page](https://fly.io/hackmas/) and [entry form](https://docs.google.com/forms/d/e/1FAIpQLSfyfa0GMCBakU0rt54H54aFKYaVroS7R0yL96fNtbItREuRxg/viewform).
 
 > Recheck this page **daily through submission (January 1, 2027)** because partner challenges and judging announcements update during the event.
 
@@ -39,4 +39,4 @@ The [two-visitor trial](release-audit.md#two-live-visitors-on-30-december) verif
 | 2026-12-27 | `https://fly.io/hackmas/` | Dates, midnight PST Jan 1 deadline, Sprite + ≥1 connector rule, multiple-project FAQ, prize list, Google Form link and `@flydotio` social requirement confirmed. Inline daily challenge prompts not present. | Check official announcements / X feed daily for featured partner challenges through 2027-01-01 |
 | 2026-12-29 | [Official event page](https://fly.io/hackmas/) | January 1 deadline and requirement for a Sprite and at least one connector still listed. A separate daily Box prompt remains unconfirmed. | No December 28 check is recorded. |
 | 2026-12-30 | Official event page and linked form | The form specifies 11:59 PM Pacific on January 1. Repository creation and first local commit both date to December 26. A public repository already exists, but it lacks the current work. | Check the final release and entrant eligibility independently. No submission or post. Rechecked both sources at 09:59 UTC. The same two build conditions and three public link fields remain. The [second private run](release-audit.md#repeat-with-cold-playback-and-reset) verified the working agent and connectors. |
-| _Pending_ | Daily check 2026-12-31 through 2027-01-01 | — | Record any rule, form, or partner-challenge updates |
+| 2026-12-31 | Official page and linked form, signed out | Both returned 200. Sprite plus one connector, event dates, 11:59 PM Pacific deadline and three public links unchanged. Four partners named. No individual daily prompt on the page. | Recheck eligibility and rules before sending. No post or submission. |

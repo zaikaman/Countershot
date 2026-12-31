@@ -92,9 +92,12 @@ try {
       hit.at >= 6500 && hit.at < 9000 && hit.reasons.some(reason => reason.kind === 'caption')));
     const workers = queryWorkers();
     assert.equal(workers.length, 1);
-    const detail = (await lookup('someone talking about a dolphin’s tail'))[0];
-    assert.ok(detail && detail.at === 7250 && detail.reasons.some(reason =>
-      reason.kind === 'caption' && /tail/i.test(reason.text)));
+    // The tail remark belongs to Jo's room-03. Alex has the drawing in room-01.
+    const detail = await lookup('Who mentioned a dolphin?');
+    assert.ok(detail.some(hit => hit.at >= 7000 && hit.at < 8800 &&
+      hit.reasons.some(reason => reason.kind === 'caption' && /dolphin/i.test(reason.text))));
+    assert.ok((await lookup('someone talking about a dolphin’s tail')).every(hit =>
+      hit.reasons.every(reason => reason.kind !== 'caption' || !/its tail/i.test(reason.text))));
     assert.ok((await lookup('the people at the conference table')).some(hit =>
       hit.reasons.some(reason => reason.kind === 'visual')));
     const laughter = await lookup('people chuckling together');

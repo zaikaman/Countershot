@@ -797,7 +797,9 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await first.goto(origin);
     await expect(first.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
     await visit(first, 'Wishes');
-    await expect(first.getByText('Waiting for a recording from Jo')).toBeVisible();
+    const drawing = first.getByRole('region', { name: 'The drawing' });
+    await expect(drawing.getByText('Waiting for Jo’s recording. Switch to Jo to add a take.')).toBeVisible();
+    await expect(drawing.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
     await first.close();
     server.off('request', demo.app);

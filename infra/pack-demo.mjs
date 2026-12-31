@@ -59,6 +59,7 @@ files.add(visitorDir + 'manifest.json');
   // Bundle prepared features, never evaluation cases or expected answers.
   const { memoryFormat } = await import('../dist/server/memory.js');
   const evidence = {
+    'room-01': 'cc5b00a1345a30dc1908625d9f0d14068d616af3b9df3d1624f08ecf4d552df0',
     'room-02': 'd5a32daeaede2df017bbc369d51ce41da7322b4fcb04fa2fbe64afcd6539a3c8',
     'room-03': '112279117854632da19f0154f04bd4c59636c97dce2c7728efe73437938fa5b3',
     'seat-02': 'f3c6c2918c8eea8f8619523eccc2e97a159c9885db385f79d8755ab7f9dbc4a8',

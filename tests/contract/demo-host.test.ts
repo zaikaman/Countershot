@@ -4,6 +4,30 @@ import { request } from 'node:http';
 import { demoOrigin, demoListener, probeDemo, visitorWindow } from '../../server/demo/host.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
+import { verifyPreparedIndexes } from '../../server/demo/query.js';
+
+test('visitor startup requires both personal catalogs and excludes the withheld arrival', () => {
+  const files: Record<string, string> = {};
+  const sources = ['cleared/room-01', 'cleared/room-02', 'cleared/room-03', 'cleared/seat-02',
+    'visitor/clue', 'visitor/guess', 'visitor/balloon'];
+  const indexes = sources.map((source, i) => {
+    const hash = String(i).repeat(64);
+    files['fixtures/' + source + '.mp4'] = hash;
+    const index = 'dist/prepared-memory/' + hash + '.json';
+    files[index] = 'a'.repeat(64);
+    return index;
+  });
+  files['fixtures/cleared/seat-01.mp4'] = 'f'.repeat(64);
+  verifyPreparedIndexes(files);
+  const withheld = 'dist/prepared-memory/' + 'f'.repeat(64) + '.json';
+  assert.throws(() => verifyPreparedIndexes({ ...files, [withheld]: 'b'.repeat(64) }));
+  for (const name of indexes) {
+    const missing = { ...files };
+    delete missing[name];
+    assert.throws(() => verifyPreparedIndexes(missing));
+    assert.throws(() => verifyPreparedIndexes({ ...missing, [withheld]: 'b'.repeat(64) }));
+  }
+});
 
 const origin = 'https://countershot-demo-abcdef.sprites.app';
 const release = 'a'.repeat(64);
