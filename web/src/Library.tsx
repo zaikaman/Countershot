@@ -236,7 +236,7 @@ export function Library({
             : !file.size
               ? 'This file is empty.'
               : !/\.mp4$/i.test(file.name) && file.type !== 'video/mp4'
-                ? local ? 'Choose an H.264 MP4. Use AAC if it has sound.' : 'Choose an MP4 with H.264 video and AAC audio.'
+                ? 'Unsupported format. Only H.264 MP4 videos under 30 MiB are supported.'
                 : '';
         const title = local
           ? Array.from(file.name.replace(/\.mp4$/i, ''))
@@ -365,9 +365,11 @@ export function Library({
         {local ? 'Your library' : 'Your recordings'}
       </h2>
       <p className="cs-hint">
-        {profile?.guest ? 'Only you can watch your originals. You choose which clips to share.' : local
-          ? 'Your originals stay private. You choose which partners can request clips.'
-          : 'Choose a normal-speed MP4 under 30 MiB with H.264 video and AAC audio. Your original stays private.'}
+        {profile?.guest
+          ? 'Only the videos you select enter your event library. Supported format: H.264 MP4 under 30 MiB (AAC for sound). Other formats such as MOV/HEVC are not supported yet. Only you can watch your originals.'
+          : local
+            ? 'Your originals stay private. You choose which partners can request clips.'
+            : 'Choose a normal-speed MP4 under 30 MiB with H.264 video and AAC audio. Your original stays private.'}
       </p>
 
       {local && eventCount!==0 && <p className="cs-hint">Event searches include videos with sound. <a href="#events">View events</a></p>}
@@ -429,7 +431,13 @@ export function Library({
                 ? 'Choose videos'
                 : 'Choose a video'}
           </strong>
-          {!rows.length && <span>{local ? 'H.264 MP4 under 30 MiB each · AAC for sound' : 'H.264 and AAC · MP4 under 30 MiB'}</span>}
+          {!rows.length && (
+            <span>
+              {local
+                ? 'H.264 MP4 under 30 MiB each · AAC for sound · selected files only'
+                : 'H.264 and AAC · MP4 under 30 MiB'}
+            </span>
+          )}
           <input
             ref={fileRef}
             type="file"
@@ -562,7 +570,7 @@ export function Library({
                 </div>
               </>
             )}
-            {count === rows.length && (
+            {!uploading && count > 0 && ready.length === 0 && (
               <a className="cs-button cs-button--primary" href={profile?.guest?'#events':'#discoveries'}>
                 {profile?.guest?'View events':'Explore discoveries'}
               </a>

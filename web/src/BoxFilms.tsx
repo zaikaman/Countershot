@@ -296,7 +296,7 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
             .find((m) => m.id === clip.momentId)
             ?.angles.find(
               (a) =>
-                a.owner.username === clip.requester.username &&
+                (!clip.requester || a.owner.username === clip.requester.username) &&
                 a.owner.username !== me &&
                 clip.viewers.includes(a.owner.username),
             );

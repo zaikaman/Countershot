@@ -825,7 +825,7 @@ test('private event survives restart and only the confirmed audience can watch u
    await signup(p,name);
    await button(p,'Review event invitation').click();
    await expect(p.getByText(/Hosted by Alice/)).toBeVisible();
-   const consent=p.getByRole('checkbox',{name:/Allow sound searches/});
+   const consent=p.getByRole('checkbox',{name:/Allow automatic sound comparisons/});
    await expect(consent).not.toBeChecked();
    await consent.check();
    await button(p,'Join event').click();
@@ -840,7 +840,7 @@ test('private event survives restart and only the confirmed audience can watch u
    await visit(a,'Events');
    await link(a,'Create event').click();
    await a.getByLabel('Event name').fill('The December workshop');
-   await a.getByRole('checkbox',{name:/Allow sound searches/}).check();
+   await a.getByRole('checkbox',{name:/Allow automatic sound comparisons/}).check();
    await button(a,'Create event').click();
    await button(a,'Create invitation link').click();
    const url=await a.getByLabel('Invitation link',{exact:true}).inputValue();
@@ -879,7 +879,7 @@ test('private event survives restart and only the confirmed audience can watch u
    await visit(b,'Events');
    await b.getByRole('link',{name:/Ready for review/}).click({timeout:25000});
    await expect(b.getByText(/Who was laughing/)).toHaveCount(0);
-   await b.getByRole('link',{name:/Only you can see this/}).click();
+   await b.getByRole('link',{name:/Alice’s moment/}).click();
    await b.getByLabel('Start (seconds)').fill('10');
    await b.getByLabel('End (seconds)').fill('14');
    await button(b,'Prepare preview').click();
@@ -990,7 +990,7 @@ test('a newer scan can reopen a private event draft but a membership revision ca
     await visit(page, 'Events');
     await page.getByRole('link', { name: 'Create event' }).click();
     await page.getByLabel('Event name').fill('Drawing the remote');
-    await page.getByRole('checkbox', { name: /Allow sound searches/ }).check();
+    await page.getByRole('checkbox', { name: /Allow automatic sound comparisons/ }).check();
     await button(page, 'Create event').click();
     await page.getByRole('link', { name: 'Open event' }).click();
     await page.getByRole('link', { name: 'Find another angle' }).click();
@@ -1203,7 +1203,7 @@ test('guest can retry a rejected email, join explicitly and return through a fre
     await visit(host, 'Events');
     await host.getByRole('link', { name: 'Create event', exact: true }).last().click();
     await host.getByLabel('Event name').fill('Sunday walk');
-    await host.getByRole('checkbox', { name: /Allow sound searches/ }).check();
+    await host.getByRole('checkbox', { name: /Allow automatic sound comparisons/ }).check();
     await button(host, 'Create event').click();
     await button(host, 'Create invitation link').click();
     await page.goto(await host.getByLabel('Invitation link', { exact: true }).inputValue());
@@ -1221,7 +1221,7 @@ test('guest can retry a rejected email, join explicitly and return through a fre
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeFocused();
     await openLetter(page, 1);
     await expect(page.getByText(/Hosted by Olive/)).toBeVisible();
-    const consent = page.getByRole('checkbox', { name: /Allow sound searches/ });
+    const consent = page.getByRole('checkbox', { name: /Allow automatic sound comparisons/ });
     await expect(consent).not.toBeChecked();
     await consent.check();
     await button(page, 'Join event').click();

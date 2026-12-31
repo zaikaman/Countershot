@@ -32,8 +32,8 @@ function Consent() {
     <label className="ev-consent">
       <input type="checkbox" required />
       <span>
-        Allow sound searches across my current and future Library videos with audio for this event. Only I can review
-        my matches and choose who can watch.
+        Allow automatic sound comparisons across my current and future Library videos with audio for this
+        event. Original videos stay private; only I can review my matches and choose who can watch.
       </span>
     </label>
   );
@@ -257,8 +257,8 @@ function Index({ feed, route, recordings, client, guest }: Props) {
           <div>
             <h2>Who else was filming?</h2>
             <p>
-              Bring everyone’s cameras together. Pick one moment and we’ll listen for it in your friends’
-              videos. Each person chooses what to share.
+              Bring everyone’s cameras together. We’ll automatically listen for matching sounds across
+              members’ videos — or pick a moment yourself. Each person chooses what to share.
             </p>
             <a className={primary} href="#events/new">
               <Icon name="plus" />
@@ -657,7 +657,13 @@ function DetailPage(props: Detail) {
             </span>
           )}
           <span>
-            <strong>{c.original ? 'Your angle' : c.requester.name + '’s moment'}</strong>
+            <strong>
+              {c.original
+                ? 'Your angle'
+                : c.origin === 'discovery'
+                  ? 'Automatic discovery'
+                  : c.requester!.name + '’s moment'}
+            </strong>
             <small>
               {rec?.perspectiveLabel} · {seconds(c.endMs - c.startMs)} ·{' '}
               {c.state === 'pending'
@@ -767,6 +773,21 @@ function DetailPage(props: Detail) {
               </button>
             )}
           </details>
+          {!props.sample && g.discoveryStatus === 'scanning' && (
+            <p role="status" className="cs-hint">
+              Checking event videos for matching sound automatically…
+            </p>
+          )}
+          {!props.sample && g.discoveryStatus === 'incomplete' && (
+            <p role="status" className="cs-hint">
+              Automatic checks will finish when everyone’s library is available.
+            </p>
+          )}
+          {!props.sample && g.discoveryStatus === 'interrupted' && (
+            <p role="status" className="cs-hint">
+              Automatic checks paused after an interruption and will retry automatically.
+            </p>
+          )}
           {viewing && !shared.some(m => m.id === viewing) && (
             <PlaybackEnded dismiss={() => {
               setViewing(undefined);
@@ -813,10 +834,10 @@ function DetailPage(props: Detail) {
           {!g.wishes.length && !g.reviews.length && !shared.length && (
             <section className="ev-empty ev-guidance">
               <div>
-                <h2>{recordings.length ? 'Pick a moment you remember.' : 'What did your camera catch?'}</h2>
+                <h2>{recordings.length ? 'Automatic discovery is on.' : 'What did your camera catch?'}</h2>
                 <p>
                   {recordings.length
-                    ? 'Pause on a laugh, a cheer or a few words. You can save the search even before friends add their videos.'
+                    ? 'Matching sounds across members’ videos appear here for private review with no request needed. You can also pause on a specific moment to search for it.'
                     : 'Add your videos once in Library. We’ll listen for sounds you captured together and bring each match here for you to review.'}
                 </p>
               </div>

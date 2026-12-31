@@ -47,7 +47,7 @@ export function guestAccess(
     CREATE TEMP VIEW eligible_notice AS
       SELECT g.username,g.email,c.id AS clip FROM guests g JOIN event_members m ON m.username=g.username
       JOIN event_clips c ON c.member=m.id JOIN event_wishes w ON w.id=c.wish
-      WHERE g.notices=1 AND c.state='pending' AND c.member<>w.member AND w.expiry>unixepoch()*1000
+      WHERE g.notices=1 AND c.state='pending' AND (w.member IS NULL OR c.member<>w.member) AND w.expiry>unixepoch()*1000
       UNION
       SELECT g.username,g.email,c.id FROM guests g JOIN event_members m ON m.username=g.username
       JOIN event_audience a ON a.member=m.id JOIN event_clips c ON c.id=a.clip JOIN event_wishes w ON w.id=c.wish

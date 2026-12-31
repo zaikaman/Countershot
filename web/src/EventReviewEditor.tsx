@@ -214,10 +214,20 @@ export function EventReviewEditor(props: Props) {
       <div className="ev-box ev-stack">
         <p className="ev-kicker">
           <Icon name="lock" />
-          {approved ? 'Playback access' : 'Only you can see this'}
+          {approved
+            ? 'Playback access'
+            : c.origin === 'discovery'
+              ? 'Only you can see this · Automatic discovery'
+              : 'Only you can see this · Event request'}
         </p>
         <h2>
-          {approved ? 'Your shared clip' : c.original ? 'Offer your angle' : c.requester.name + '’s moment'}
+          {approved
+            ? 'Your shared clip'
+            : c.original
+              ? 'Offer your angle'
+              : c.origin === 'discovery'
+                ? 'Automatic discovery'
+                : c.requester!.name + '’s moment'}
         </h2>
         {approved ? (
           <>
@@ -243,9 +253,11 @@ export function EventReviewEditor(props: Props) {
             <p>
               {c.original
                 ? 'Choose which seconds to offer.'
-                : 'Your video captured the same sound as ' +
-                  (props.sample ? c.requester.name : '@' + c.requester.username) +
-                  '’s recording.'}{' '}
+                : c.origin === 'discovery'
+                  ? 'Your video captured the same sound as another recording in this event. No wish was needed.'
+                  : 'Your video captured the same sound as ' +
+                    (props.sample ? c.requester!.name : '@' + c.requester!.username) +
+                    '’s recording.'}{' '}
               Check the picture and sound before sharing.
             </p>
             <button

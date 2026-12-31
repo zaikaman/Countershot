@@ -92,6 +92,35 @@ function legacyAccount(root: string) {
       DELETE FROM last_open WHERE username='alex';
       DELETE FROM members WHERE username='alex';
       DELETE FROM credentials WHERE username='alex';`);
+    // Downgrade event_wishes back to v1 schema (without event/origin columns or event_scans).
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.exec(`
+        DROP TABLE IF EXISTS event_scans;
+        CREATE TABLE event_wishes_v1(
+          id TEXT PRIMARY KEY,
+          member TEXT NOT NULL REFERENCES event_members(id) ON DELETE CASCADE,
+          version TEXT NOT NULL REFERENCES personal_videos(version_id) ON DELETE CASCADE,
+          data TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          expiry INTEGER NOT NULL,
+          due INTEGER,
+          corpus TEXT NOT NULL DEFAULT '',
+          attempts INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO event_wishes_v1(id,member,version,data,revision,expiry,due,corpus,attempts)
+          SELECT id,member,version,data,revision,expiry,due,corpus,attempts FROM event_wishes WHERE origin='wish' AND member IS NOT NULL;
+        DELETE FROM event_clips WHERE wish NOT IN (SELECT id FROM event_wishes_v1);
+        DROP TABLE event_wishes;
+        ALTER TABLE event_wishes_v1 RENAME TO event_wishes;
+        CREATE INDEX IF NOT EXISTS event_due ON event_wishes(due);
+        DROP TABLE IF EXISTS event_schema;
+        CREATE TABLE event_schema(version INTEGER PRIMARY KEY CHECK(version=1));
+        INSERT INTO event_schema VALUES(1);
+      `);
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
   });
 }
 
@@ -189,20 +218,22 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
   await alex.events({ action: 'keep', wishId: miss.id, revision: miss.revision });
   await alex.waitFor((e) => e.wishes[0]?.status === 'waiting');
   await jo.upload('seat-01');
-  const review = (await jo.waitFor((e) => e.reviews.length === 1)).reviews[0]!;
+  const review = (await jo.waitFor((e) => e.reviews.some((r) => r.origin === 'wish'))).reviews.find(
+    (r) => r.origin === 'wish',
+  )!;
   const ready = (await jo.events({ action: 'prepare', clipId: review.id, revision: review.revision,
-    startMs: 10000, endMs: 16000 })).events[0]!.reviews[0]!;
+    startMs: 10000, endMs: 16000 })).events[0]!.reviews.find((r) => r.id === review.id)!;
   const preview = await call(`events/${ready.id}/preview?revision=${ready.revision}`, undefined, jo.auth);
   const bytes = Buffer.from(await preview.arrayBuffer());
   assert.ok(bytes.length > 1000);
   await jo.events({ action: 'approve', clipId: ready.id, revision: ready.revision,
     eventRevision: (await jo.read()).revision, viewers: [alex.username], confirmed: true });
-  const angle = (await alex.read()).moments[0]!.angles[0]!;
+  const angle = (await alex.read()).moments.find((m) => m.origin === 'wish')!.angles[0]!;
   assert.equal(angle.durationMs, 6000);
   await alex.events({ ...request, question: 'Before the guess?', instantMs: 5200 });
-  const privateView = await jo.waitFor((e) => e.reviews.some((r) => r.state === 'pending'));
-  const pending = privateView.reviews.find((r) => r.state === 'pending')!;
-  const approved = privateView.reviews.find((r) => r.state === 'approved')!;
+  const privateView = await jo.waitFor((e) => e.reviews.some((r) => r.origin === 'wish' && r.state === 'pending'));
+  const pending = privateView.reviews.find((r) => r.origin === 'wish' && r.state === 'pending')!;
+  const approved = privateView.reviews.find((r) => r.origin === 'wish' && r.state === 'approved')!;
   assert.deepEqual(approved.viewers, [alex.username]);
   assert.deepEqual([approved.startMs, approved.endMs], [10000, 16000]);
   const before = await alex.read();
@@ -222,7 +253,9 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
       }
       assert.equal(db.prepare('SELECT count(*) AS n FROM credentials JOIN guests USING(username)').get()!.n, 0);
       if (upgraded) assert.equal(db.prepare('SELECT version FROM wake_schema').get()!.version, 1);
+      if (upgraded) assert.equal(db.prepare('SELECT max(version) v FROM event_schema').get()!.v, 2);
       assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('wake_runs','wake_work')").get()!.n, upgraded ? 2 : 0);
+      assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='event_scans'").get()!.n, upgraded ? 1 : 0);
       assert.equal(db.prepare('SELECT count(*) AS n FROM event_audience').get()!.n, 1);
     });
   }
@@ -239,7 +272,7 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
     start(true);
     const owner = await enter('session', { username: 'alex', password });
     const camera = await enter('session', contributor);
-    assert.deepEqual((await camera.read()).reviews, privateView.reviews);
+    assert.deepEqual((await camera.read()).reviews.filter((r) => r.origin === 'wish'), privateView.reviews.filter((r) => r.origin === 'wish'));
     const returning = await guest();
     assert.equal(returning.username, member.username);
     const visible = await owner.read();
@@ -286,7 +319,7 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
     assert.equal(preserved.history.filter((h) => h.trigger === 'scheduled').length, 1);
     assert.equal(preserved.status, 'shared');
     assert.deepEqual(after.moments, before.moments);
-    assert.deepEqual((await camera.read()).reviews, privateView.reviews);
+    assert.deepEqual((await camera.read()).reviews.filter((r) => r.origin === 'wish'), privateView.reviews.filter((r) => r.origin === 'wish'));
     await stop();
     checkStore(true);
   }

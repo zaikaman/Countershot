@@ -530,13 +530,13 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await visit(a, 'Events');
     await link(a, 'Create event').click();
     await a.getByLabel('Event name').fill('Drawing workshop');
-    await a.getByLabel(/Allow sound searches/).check();
+    await a.getByLabel(/Allow automatic sound comparisons/).check();
     await btn(a, 'Create event').click();
     await btn(a, 'Create invitation link').click();
     await b.goto(await a.getByLabel('Invitation link', { exact: true }).inputValue());
     await signup(b, 'Jon');
     await btn(b, 'Review event invitation').click();
-    await b.getByLabel(/Allow sound searches/).check();
+    await b.getByLabel(/Allow automatic sound comparisons/).check();
     await btn(b, 'Join event').click();
     await link(b, 'Add videos').click();
     await b.route('https://account.box.com/**', async (r) => {
@@ -563,7 +563,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await btn(a, 'Search this event').click();
     await btn(a, 'Keep looking').click();
     await expect(a.getByText(/Watching for new recordings/)).toBeVisible();
-    const wish = read('SELECT id FROM event_wishes')[0]!.id;
+    const wish = read("SELECT id FROM event_wishes WHERE origin='wish'")[0]!.id;
     await a.screenshot({ path: info.outputPath('waiting.png'), fullPage: true, scale: 'css' });
     await Promise.all([a.close(), b.close()]);
     await stop();
@@ -591,7 +591,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     } else if (!natural) {
       expect(receipt.deferred).toBe(2);
       expect(read('SELECT wish FROM event_clips')).toHaveLength(0);
-      expect(JSON.parse(String(read('SELECT data FROM event_wishes')[0]!.data)).status).toBe('interrupted');
+      expect(JSON.parse(String(read("SELECT data FROM event_wishes WHERE origin='wish'")[0]!.data)).status).toBe('interrupted');
       await stop();
       advance += 901000;
       receipt = JSON.parse(
@@ -603,8 +603,8 @@ test('US2 an independent account wake cold starts after the event pages close', 
         ).stdout,
       );
     }
-    const clips = read("SELECT wish FROM event_clips WHERE state='pending'");
-    const result = JSON.parse(String(read('SELECT data FROM event_wishes')[0]!.data));
+    const clips = read("SELECT c.wish FROM event_clips c JOIN event_wishes w ON w.id=c.wish WHERE c.state='pending' AND w.origin='wish'");
+    const result = JSON.parse(String(read("SELECT data FROM event_wishes WHERE origin='wish'")[0]!.data));
     console.log('US2 cold receipt', {
       receipt,
       reviews: clips.length,
@@ -658,7 +658,8 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await signIn(owner, 'jon', 'local disposable password');
     await visit(owner, 'Events');
     await owner.getByRole('link', { name: /Ready for review/ }).click();
-    await expect(owner.getByRole('link', { name: /Only you can see this/ })).toHaveCount(1);
+    await expect(owner.getByRole('link', { name: /Alice’s moment/ })).toHaveCount(1);
+    await expect(owner.getByRole('link', { name: /Automatic discovery/ })).toHaveCount(1);
     await expect(owner.getByText(/Who caught the drawing/)).toHaveCount(0);
   } finally {
     for (const c of contexts) await c.close();

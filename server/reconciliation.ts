@@ -86,7 +86,7 @@ export function reconciliation(db: DatabaseSync, source: string, clock = Date.no
         AND NOT EXISTS (SELECT 1 FROM wake_work w WHERE w.kind=d.kind AND w.subject=d.subject
           AND w.run=? AND w.owner IS NULL)
         ORDER BY coalesce(finished,0)/900000, CASE kind WHEN 'box' THEN 0 WHEN 'event' THEN 1
-          WHEN 'solo' THEN 2 ELSE 3 END, finished, ready, subject LIMIT 1`,
+          WHEN 'event_scan' THEN 1 WHEN 'solo' THEN 2 ELSE 3 END, finished, ready, subject LIMIT 1`,
         )
         .get(clock(), runId);
       if (!item) return;

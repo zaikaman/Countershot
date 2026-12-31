@@ -69,15 +69,15 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     const recordingId = ((await uploaded.json()) as { recordingId: string }).recordingId;
     const read = async () => (await event()).events[0]!;
     async function approve(startMs: number, endMs: number, viewer: string) {
-      let r = (await read()).reviews[0];
+      let r = (await read()).reviews.find((x) => x.origin === 'wish');
       for (let i = 0; !r && i < 120; i++) {
         await wait(150);
-        r = (await read()).reviews[0];
+        r = (await read()).reviews.find((x) => x.origin === 'wish');
       }
       assert.ok(r);
       const g = (await event({ action: 'prepare', clipId: r.id, revision: r.revision, startMs, endMs }))
         .events[0]!;
-      const cut = g.reviews[0]!;
+      const cut = g.reviews.find((x) => x.id === r!.id)!;
       const bytes = Buffer.from(
         await (await call('events/' + r.id + '/preview?revision=' + cut.revision)).arrayBuffer(),
       );
@@ -91,7 +91,7 @@ test('event exports bind separate decisions to one private folder, exact bytes a
           viewers: [viewer],
         })
       ).events[0]!;
-      return { ...result.reviews[0]!, bytes };
+      return { ...result.reviews.find((x) => x.id === r!.id)!, bytes };
     }
     async function decision(r: EventCopy, action: string, status = 200) {
       return (

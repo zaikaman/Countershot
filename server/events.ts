@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request } from 'express';
 import type { EventAction, EventHome, EventReview, EventWish, PrivateEvent } from '../shared/events.js';
+import type { SoloMatch } from '../shared/solo.js';
 import { validateSelection } from '../shared/timing.js';
 import { ApiError, assertExactKeys } from './http/errors.js';
 import { parseAction, serveCut } from './http/grants.js';
+import { ownerScanReader } from './media/audio.js';
 import { pictureBounds, renderCut } from './media/cut.js';
 import { verifyCut } from './media/verify-cut.js';
-import { findAngle, indexVideo } from './personal-match.js';
+import { coalesceDiscoveries, findAngle, indexVideo, type IndexedVideo } from './personal-match.js';
 import { atomic } from './store/database.js';
 import { recordingIsIntact, type RecordingVersionRecord as Video } from './store/pairs.js';
 import { digest } from './store/fixtures.js';
@@ -22,14 +24,23 @@ type Member = { id: string; event: string; username: string };
 type Gathering = { id: string; title: string; host: string; revision: number; until: number | null };
 type Wish = {
   id: string;
-  member: string;
-  version: string;
+  event: string;
+  member: string | null;
+  version: string | null;
+  origin: 'wish' | 'auto';
   data: string;
   revision: number;
   expiry: number;
   due: number | null;
   corpus: string;
   attempts: number;
+};
+type EventScan = {
+  event: string;
+  corpus: string;
+  due: number | null;
+  attempts: number;
+  status: 'ready' | 'scanning' | 'incomplete' | 'interrupted';
 };
 type Clip = {
   id: string;
@@ -99,14 +110,69 @@ export function eventService(
   const dir = path.join(root, 'event-cuts');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(dir).isDirectory()) throw Error('Unsafe event storage');
-  atomic(db, () =>
-    db.exec(`
- CREATE TABLE IF NOT EXISTS event_schema(version INTEGER PRIMARY KEY CHECK(version=1));
- INSERT OR IGNORE INTO event_schema VALUES(1);
+  const hasEventWishes = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='event_wishes'").get();
+  const hasEventColumn =
+    hasEventWishes &&
+    db.prepare('PRAGMA table_info(event_wishes)').all().some((c) => c.name === 'event');
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='event_schema'").get()) {
+    const maxVersion = Number(
+      (db.prepare('SELECT max(version) AS v FROM event_schema').get() as { v: number | null } | undefined)?.v ?? 0,
+    );
+    if (maxVersion > 2) throw Error('Incompatible event schema version');
+  }
+  if (hasEventWishes && !hasEventColumn) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      atomic(db, () => {
+        db.exec(`
+ CREATE TABLE event_wishes_v2(
+   id TEXT PRIMARY KEY,
+   event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+   member TEXT REFERENCES event_members(id) ON DELETE CASCADE,
+   version TEXT REFERENCES personal_videos(version_id) ON DELETE CASCADE,
+   origin TEXT NOT NULL DEFAULT 'wish' CHECK(origin IN ('wish','auto')),
+   data TEXT NOT NULL,
+   revision INTEGER NOT NULL,
+   expiry INTEGER NOT NULL,
+   due INTEGER,
+   corpus TEXT NOT NULL DEFAULT '',
+   attempts INTEGER NOT NULL DEFAULT 0
+ );
+ INSERT INTO event_wishes_v2(id,event,member,version,origin,data,revision,expiry,due,corpus,attempts)
+ SELECT w.id,m.event,w.member,w.version,'wish',w.data,w.revision,w.expiry,w.due,w.corpus,w.attempts
+ FROM event_wishes w JOIN event_members m ON m.id=w.member;
+ DROP TABLE event_wishes;
+ ALTER TABLE event_wishes_v2 RENAME TO event_wishes;
+ CREATE INDEX IF NOT EXISTS event_due ON event_wishes(due);
+ CREATE INDEX IF NOT EXISTS event_wishes_event ON event_wishes(event);
+ DROP TABLE IF EXISTS event_schema;
+ CREATE TABLE event_schema(version INTEGER PRIMARY KEY CHECK(version IN (1,2)));
+ INSERT INTO event_schema VALUES(2);
+ CREATE TABLE IF NOT EXISTS event_scans(
+   event TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+   corpus TEXT NOT NULL DEFAULT '',
+   due INTEGER,
+   attempts INTEGER NOT NULL DEFAULT 0,
+   status TEXT NOT NULL DEFAULT 'ready'
+ );
+ CREATE INDEX IF NOT EXISTS event_scans_due ON event_scans(due);
+        `);
+        const broken = db.prepare('PRAGMA foreign_key_check').all();
+        if (broken.length > 0) throw Error('Event migration foreign key violation');
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  } else {
+    atomic(db, () =>
+      db.exec(`
+ CREATE TABLE IF NOT EXISTS event_schema(version INTEGER PRIMARY KEY CHECK(version IN (1,2)));
+ INSERT OR IGNORE INTO event_schema VALUES(2);
  CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,title TEXT NOT NULL,host TEXT NOT NULL REFERENCES accounts(username),revision INTEGER NOT NULL DEFAULT 1,invite TEXT UNIQUE,until INTEGER);
  CREATE TABLE IF NOT EXISTS event_members(id TEXT PRIMARY KEY,event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,username TEXT NOT NULL REFERENCES accounts(username),consented INTEGER NOT NULL, UNIQUE(event,username));
- CREATE TABLE IF NOT EXISTS event_wishes(id TEXT PRIMARY KEY,member TEXT NOT NULL REFERENCES event_members(id) ON DELETE CASCADE,version TEXT NOT NULL REFERENCES personal_videos(version_id) ON DELETE CASCADE,
- data TEXT NOT NULL,revision INTEGER NOT NULL,expiry INTEGER NOT NULL,due INTEGER,corpus TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS event_wishes(id TEXT PRIMARY KEY,event TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,member TEXT REFERENCES event_members(id) ON DELETE CASCADE,version TEXT REFERENCES personal_videos(version_id) ON DELETE CASCADE,
+ origin TEXT NOT NULL DEFAULT 'wish' CHECK(origin IN ('wish','auto')),data TEXT NOT NULL,revision INTEGER NOT NULL,expiry INTEGER NOT NULL,due INTEGER,corpus TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS event_scans(event TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,corpus TEXT NOT NULL DEFAULT '',due INTEGER,attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'ready');
  CREATE TABLE IF NOT EXISTS event_clips(id TEXT PRIMARY KEY,wish TEXT NOT NULL REFERENCES event_wishes(id) ON DELETE CASCADE,member TEXT NOT NULL REFERENCES event_members(id) ON DELETE CASCADE,
  version TEXT NOT NULL REFERENCES personal_videos(version_id) ON DELETE CASCADE,revision INTEGER NOT NULL DEFAULT 1,instant INTEGER NOT NULL,lo INTEGER NOT NULL,hi INTEGER NOT NULL,start INTEGER NOT NULL,end INTEGER NOT NULL,
  file TEXT UNIQUE,hash TEXT,state TEXT NOT NULL DEFAULT 'pending',approved INTEGER,UNIQUE(wish,member));
@@ -115,9 +181,12 @@ export function eventService(
  CREATE TRIGGER IF NOT EXISTS event_retire AFTER DELETE ON event_clips WHEN OLD.file IS NOT NULL BEGIN INSERT OR IGNORE INTO event_erasure VALUES(OLD.file); END;
  CREATE TRIGGER IF NOT EXISTS event_replace AFTER UPDATE OF file ON event_clips WHEN OLD.file IS NOT NULL AND OLD.file IS NOT NEW.file BEGIN INSERT OR IGNORE INTO event_erasure VALUES(OLD.file); END;
  CREATE INDEX IF NOT EXISTS event_due ON event_wishes(due);
+ CREATE INDEX IF NOT EXISTS event_wishes_event ON event_wishes(event);
+ CREATE INDEX IF NOT EXISTS event_scans_due ON event_scans(due);
  CREATE INDEX IF NOT EXISTS event_member_user ON event_members(username);
  `),
-  );
+    );
+  }
   const many = <T>(sql: string, ...args: (number | string)[]) =>
     db.prepare(sql).all(...args) as unknown as T[];
   const one = <T>(sql: string, ...args: (number | string)[]) => many<T>(sql, ...args)[0];
@@ -125,9 +194,30 @@ export function eventService(
   const members = (id: string) =>
     many<Member>('SELECT * FROM event_members WHERE event=? ORDER BY rowid', id);
   const group = (id: string) => one<Gathering>('SELECT * FROM events WHERE id=?', id);
+  const scanState = (eventId: string) => one<EventScan>('SELECT * FROM event_scans WHERE event=?', eventId);
   const wish = (id: string) => one<Wish>('SELECT * FROM event_wishes WHERE id=? AND expiry>?', id, clock());
   const clip = (id: string) => one<Clip>('SELECT * FROM event_clips WHERE id=?', id);
   const clips = (id: string) => many<Clip>('SELECT * FROM event_clips WHERE wish=?', id);
+  const indexCache = new Map<string, IndexedVideo>();
+  async function getIndexed(video: Video, guard: () => void): Promise<IndexedVideo> {
+    const cacheKey = `${video.versionId}:${video.sha256}`;
+    const hit = indexCache.get(cacheKey);
+    if (hit && (await recordingIsIntact(video))) {
+      guard();
+      indexCache.delete(cacheKey);
+      indexCache.set(cacheKey, hit);
+      return { ...hit, video };
+    }
+    if (hit) indexCache.delete(cacheKey);
+    const built = await indexVideo(video, guard);
+    guard();
+    if (indexCache.size >= 64) {
+      const oldest = indexCache.keys().next().value;
+      if (oldest !== undefined) indexCache.delete(oldest);
+    }
+    indexCache.set(cacheKey, built);
+    return built;
+  }
   const person = (username: string) => ({
     username,
     name: String(db.prepare('SELECT name FROM accounts WHERE username=?').get(username)!.name),
@@ -153,6 +243,9 @@ export function eventService(
   let stopped = false;
   function cleanup() {
     db.prepare('DELETE FROM event_wishes WHERE expiry<=?').run(clock());
+    db.prepare(`DELETE FROM event_wishes WHERE origin='auto'
+      AND (SELECT count(*) FROM event_clips WHERE wish=event_wishes.id) < 2
+      AND NOT EXISTS (SELECT 1 FROM event_clips WHERE wish=event_wishes.id AND state='approved')`).run();
     for (const { file } of many<{ file: string }>('SELECT file FROM event_erasure')) {
       try {
         fs.rmSync(filePath(file), { force: true });
@@ -192,6 +285,12 @@ export function eventService(
     const events: PrivateEvent[] = [];
     for (const me of many<Member>('SELECT * FROM event_members WHERE username=? ORDER BY rowid DESC', user)) {
       const event = group(me.event)!;
+      const scanRow = !sampleExpiry ? scanState(event.id) : undefined;
+      const discoveryStatus = scanRow
+        ? scanRow.due !== null && scanRow.status === 'ready'
+          ? 'scanning'
+          : scanRow.status
+        : undefined;
       const view: PrivateEvent = {
         id: event.id,
         name: event.title,
@@ -199,22 +298,30 @@ export function eventService(
         members: members(event.id).map((m) => person(m.username)),
         revision: event.revision,
         inviteExpires: event.host === user && event.until && event.until > clock() ? event.until : null,
+        ...(discoveryStatus && discoveryStatus !== 'ready' ? { discoveryStatus } : {}),
         wishes: [],
         reviews: [],
         moments: [],
       };
       for (const w of many<Wish>(
-        'SELECT w.* FROM event_wishes w JOIN event_members m ON m.id=w.member WHERE m.event=? AND w.expiry>? ORDER BY w.rowid DESC',
+        'SELECT * FROM event_wishes WHERE event=? AND expiry>? ORDER BY rowid DESC',
         event.id,
         clock(),
       )) {
-        const mine = w.member === me.id,
-          details = data(w),
+        const isWish = w.origin === 'wish' && w.member !== null;
+        const mine = isWish && w.member === me.id,
+          rawDetails = JSON.parse(w.data) as { created: number } & Partial<EventWish>,
           all = clips(w.id);
         const available = all.filter((c) => canSee(c, me));
-        if (sampleExpiry && !mine && (details.status === 'searching' || details.status === 'interrupted'))
-          view.sampleCheck = details.status;
+        if (
+          sampleExpiry &&
+          isWish &&
+          !mine &&
+          (rawDetails.status === 'searching' || rawDetails.status === 'interrupted')
+        )
+          view.sampleCheck = rawDetails.status;
         if (mine) {
+          const details = rawDetails as EventWish;
           const shared = available.some((c) => c.member !== me.id);
           view.wishes.push({
             ...details,
@@ -231,8 +338,9 @@ export function eventService(
             view.reviews.push({
               id: own.id,
               momentId: w.id,
+              origin: isWish ? 'wish' : 'discovery',
               revision: own.revision,
-              requester: person(member(w.member)!.username),
+              ...(isWish ? { requester: person(member(w.member!)!.username) } : {}),
               original: mine,
               recordingId: video.recordingId,
               instantMs: own.instant,
@@ -243,20 +351,21 @@ export function eventService(
               state: own.state as EventReview['state'],
               prepared: !!own.file,
               viewers: audience(own.id).map((m) => m.username),
-              created: details.created,
+              created: rawDetails.created,
               expiry: w.expiry,
             });
         }
         if (available.length)
           view.moments.push({
             id: w.id,
+            origin: isWish ? 'wish' : 'discovery',
             expiry: w.expiry,
             ...(mine
               ? {
                   source: {
-                    recordingId: details.recordingId,
-                    instantMs: details.instantMs,
-                    question: details.question,
+                    recordingId: (rawDetails as EventWish).recordingId,
+                    instantMs: (rawDetails as EventWish).instantMs,
+                    question: (rawDetails as EventWish).question,
                   },
                 }
               : {}),
@@ -312,6 +421,7 @@ export function eventService(
     );
   const nextAutomatic = () => (externalWake ? nextWake(clock()) : clock() + 30000);
   async function scan(w: Wish, lease?: Lease) {
+    if (w.origin !== 'wish' || !w.member || !w.version) return lease?.commit('retired');
     const trigger = lease ? 'scheduled' : w.attempts ? 'retry' : 'immediate';
     const finish = (outcome: Outcome, write: () => void) =>
       lease ? lease.commit(outcome, write) : atomic(db, write);
@@ -353,7 +463,7 @@ export function eventService(
     try {
       const source = videos(requester.username).find((v) => v.versionId === w.version);
       current(source);
-      const from = await indexVideo(source, guard);
+      const from = await getIndexed(source, guard);
       let focus = { startMs: d.startMs, endMs: d.endMs, instantMs: d.instantMs };
       if (model || d.planner) {
         try {
@@ -390,7 +500,7 @@ export function eventService(
       for (const m of available) {
         if (clips(w.id).some((c) => c.member === m.id)) continue;
         const pool = [];
-        for (const v of videos(m.username)) pool.push(await indexVideo(v, guard));
+        for (const v of videos(m.username)) pool.push(await getIndexed(v, guard));
         let result = await findAngle(from, pool, focus, guard, clock);
         guard();
         if (
@@ -461,13 +571,246 @@ export function eventService(
       }
     }
   }
+  async function scanEvent(eventId: string, lease?: Lease) {
+    if (sampleExpiry || !group(eventId)) return lease?.commit('retired');
+    const row = scanState(eventId);
+    if (!row) return lease?.commit('retired');
+    const finish = (outcome: Outcome, write: () => void) =>
+      lease ? lease.commit(outcome, write) : atomic(db, write);
+    const signature = snapshot(eventId);
+    const allMembers = members(eventId);
+    const guard = () => {
+      lease?.check();
+      current(!stopped && !!group(eventId) && snapshot(eventId) === signature);
+    };
+    const available = allMembers.filter((m) => complete(m.username));
+    const incomplete = available.length !== allMembers.length;
+    if (allMembers.length < 2) {
+      return finish('complete', () => {
+        guard();
+        db.prepare("UPDATE event_scans SET corpus=?,due=NULL,attempts=0,status='ready' WHERE event=?").run(
+          signature,
+          eventId,
+        );
+      });
+    }
+    if (available.length < 2) {
+      return finish(incomplete ? 'deferred' : 'complete', () => {
+        guard();
+        if (incomplete)
+          db.prepare("UPDATE event_scans SET due=?,status='incomplete' WHERE event=?").run(
+            nextAutomatic(),
+            eventId,
+          );
+        else
+          db.prepare("UPDATE event_scans SET corpus=?,due=NULL,attempts=0,status='ready' WHERE event=?").run(
+            signature,
+            eventId,
+          );
+      });
+    }
+    if (row.corpus === signature && row.attempts === 0 && !incomplete) {
+      return finish('complete', () => {
+        guard();
+        db.prepare("UPDATE event_scans SET due=NULL,status='ready' WHERE event=?").run(eventId);
+      });
+    }
+    try {
+      const pools = new Map<string, IndexedVideo[]>();
+      for (const m of available) {
+        const list: IndexedVideo[] = [];
+        for (const v of videos(m.username)) list.push(await getIndexed(v, guard));
+        pools.set(m.id, list);
+      }
+      type AutoProposal = {
+        mA: Member;
+        videoA: Video;
+        instantA: number;
+        loA: number;
+        hiA: number;
+        mB: Member;
+        videoB: Video;
+        instantB: number;
+        loB: number;
+        hiB: number;
+        offsetMs: number;
+      };
+      const proposals: AutoProposal[] = [];
+      for (let i = 0; i < available.length; i++) {
+        const mA = available[i]!;
+        const poolA = pools.get(mA.id)!;
+        if (!poolA.length) continue;
+        for (let j = i + 1; j < available.length; j++) {
+          const mB = available[j]!;
+          const poolB = pools.get(mB.id)!;
+          if (!poolB.length) continue;
+          const rawMatches: SoloMatch[] = [];
+          for (const src of poolA) {
+            const duration = src.video.durationMs;
+            const read = ownerScanReader(src.video.privatePath, duration, guard);
+            const last = Math.max(0, duration - 8000);
+            for (let start = 0; ; start = Math.min(start + 4000, last)) {
+              const endMs = Math.min(duration, start + 8000);
+              const result = await findAngle(
+                src,
+                poolB,
+                { startMs: start, endMs, instantMs: Math.floor((start + endMs) / 2) },
+                guard,
+                clock,
+                read,
+              );
+              guard();
+              if (result.status === 'incomplete') throw conflict();
+              if (result.match) rawMatches.push(result.match);
+              if (start === last) break;
+            }
+          }
+          for (const m of coalesceDiscoveries(rawMatches)) {
+            const srcEntry = poolA.find((e) => e.video.versionId === m.sourceVersionId);
+            const dstEntry = poolB.find((e) => e.video.versionId === m.targetVersionId);
+            const flipped = !srcEntry || !dstEntry;
+            const entryA = flipped
+              ? poolA.find((e) => e.video.versionId === m.targetVersionId)
+              : srcEntry;
+            const entryB = flipped
+              ? poolB.find((e) => e.video.versionId === m.sourceVersionId)
+              : dstEntry;
+            if (!entryA || !entryB) continue;
+            const offsetMs = Math.round(flipped ? -m.offsetMs : m.offsetMs);
+            const rawInstantA = Math.round(flipped ? m.instantMs + m.offsetMs : m.instantMs);
+            const durA = entryA.video.durationMs;
+            const durB = entryB.video.durationMs;
+            const loA = Math.max(0, -offsetMs, rawInstantA - 4000);
+            const hiA = Math.min(durA, durB - offsetMs, loA + 8000);
+            if (hiA - loA < 40) continue;
+            const instantA = Math.max(loA, Math.min(hiA - 1, rawInstantA));
+            const loB = loA + offsetMs;
+            const hiB = hiA + offsetMs;
+            const instantB = instantA + offsetMs;
+            if (loB < 0 || hiB > durB || instantB < loB || instantB >= hiB || hiB - loB > 10000) continue;
+            proposals.push({
+              mA,
+              videoA: entryA.video,
+              instantA,
+              loA,
+              hiA,
+              mB,
+              videoB: entryB.video,
+              instantB,
+              loB,
+              hiB,
+              offsetMs,
+            });
+          }
+        }
+      }
+      finish(incomplete ? 'deferred' : 'complete', () => {
+        guard();
+        const now = clock();
+        for (const p of proposals) {
+          const existingParent = one<Wish>(
+            `SELECT DISTINCT w.* FROM event_wishes w
+             JOIN event_clips c ON c.wish=w.id
+             WHERE w.event=? AND w.origin='auto' AND w.expiry>?
+               AND ((c.member=? AND c.version=? AND c.lo<=? AND c.hi>=?)
+                 OR (c.member=? AND c.version=? AND c.lo<=? AND c.hi>=?))
+             ORDER BY w.rowid LIMIT 1`,
+            eventId,
+            now,
+            p.mA.id,
+            p.videoA.versionId,
+            p.hiA,
+            p.loA,
+            p.mB.id,
+            p.videoB.versionId,
+            p.hiB,
+            p.loB,
+          );
+          if (existingParent) {
+            const parentClips = clips(existingParent.id);
+            const clipA = parentClips.find((c) => c.member === p.mA.id);
+            const clipB = parentClips.find((c) => c.member === p.mB.id);
+            if (clipA && !clipB) {
+              const loB = Math.max(0, clipA.lo + p.offsetMs);
+              const hiB = Math.min(p.videoB.durationMs, clipA.hi + p.offsetMs);
+              const instantB = Math.max(loB, Math.min(hiB - 1, clipA.instant + p.offsetMs));
+              if (hiB - loB >= 40 && hiB - loB <= 10000 && loB <= instantB && instantB < hiB)
+                propose(existingParent, p.mB, p.videoB, instantB, loB, hiB);
+            } else if (clipB && !clipA) {
+              const loA = Math.max(0, clipB.lo - p.offsetMs);
+              const hiA = Math.min(p.videoA.durationMs, clipB.hi - p.offsetMs);
+              const instantA = Math.max(loA, Math.min(hiA - 1, clipB.instant - p.offsetMs));
+              if (hiA - loA >= 40 && hiA - loA <= 10000 && loA <= instantA && instantA < hiA)
+                propose(existingParent, p.mA, p.videoA, instantA, loA, hiA);
+            }
+          } else {
+            const parentId = randomUUID();
+            const expiry = now + 7 * day;
+            db.prepare(
+              "INSERT INTO event_wishes(id,event,member,version,origin,data,revision,expiry,due) VALUES(?,?,NULL,NULL,'auto',?,1,?,NULL)",
+            ).run(parentId, eventId, JSON.stringify({ created: now }), expiry);
+            const parent = wish(parentId)!;
+            propose(parent, p.mA, p.videoA, p.instantA, p.loA, p.hiA);
+            propose(parent, p.mB, p.videoB, p.instantB, p.loB, p.hiB);
+          }
+        }
+        if (incomplete)
+          db.prepare("UPDATE event_scans SET corpus=?,due=?,attempts=0,status='incomplete' WHERE event=?").run(
+            signature,
+            nextAutomatic(),
+            eventId,
+          );
+        else
+          db.prepare("UPDATE event_scans SET corpus=?,due=NULL,attempts=0,status='ready' WHERE event=?").run(
+            signature,
+            eventId,
+          );
+      });
+    } catch {
+      lease?.check();
+      if (!stopped && group(eventId)) {
+        if (snapshot(eventId) !== signature) {
+          db.prepare("UPDATE event_scans SET due=?,attempts=0,status='scanning' WHERE event=?").run(
+            clock(),
+            eventId,
+          );
+          if (!lease) again = true;
+          return;
+        }
+        const tries = row.attempts + 1;
+        const retry =
+          tries < 3 ? (externalWake ? nextAutomatic() : clock() + 15000 * 2 ** (tries - 1)) : null;
+        finish('deferred', () =>
+          db.prepare("UPDATE event_scans SET due=?,attempts=?,status='interrupted' WHERE event=?").run(
+            retry,
+            tries,
+            eventId,
+          ),
+        );
+      }
+    }
+  }
   let pending: Promise<void> | undefined;
   let again = false;
   const scheduled = new Set<string>();
   async function reconcile(lease: Lease) {
     cleanup();
+    if (lease.kind === 'event_scan') {
+      if (sampleExpiry || !group(lease.subject)) return lease.commit('retired');
+      const s = scanState(lease.subject);
+      if (!s) return lease.commit('retired');
+      const key = 'scan:' + lease.subject;
+      if (pending || scheduled.has(key) || s.due === null || s.due > clock()) return;
+      scheduled.add(key);
+      try {
+        await scanEvent(lease.subject, lease);
+      } finally {
+        scheduled.delete(key);
+      }
+      return;
+    }
     const w = wish(lease.subject);
-    if (!w) return lease.commit('retired');
+    if (!w || w.origin !== 'wish') return lease.commit('retired');
     if (pending || scheduled.has(w.id) || w.due === null || w.due > clock()) return;
     scheduled.add(w.id);
     try {
@@ -479,14 +822,22 @@ export function eventService(
   async function drain() {
     cleanup();
     const jobs = many<Wish>(
-      'SELECT * FROM event_wishes WHERE due IS NOT NULL AND due<=? ORDER BY due LIMIT 4',
+      "SELECT * FROM event_wishes WHERE origin='wish' AND due IS NOT NULL AND due<=? ORDER BY due LIMIT 4",
       clock(),
     );
     for (const job of jobs) {
       if (stopped) break;
       if (!scheduled.has(job.id) && wish(job.id)?.revision === job.revision) await scan(job);
     }
-    if (jobs.length === 4 && !scheduled.size) again = true;
+    const scans = !sampleExpiry
+      ? many<EventScan>('SELECT * FROM event_scans WHERE due IS NOT NULL AND due<=? ORDER BY due LIMIT 4', clock())
+      : [];
+    for (const s of scans) {
+      if (stopped) break;
+      const key = 'scan:' + s.event;
+      if (!scheduled.has(key) && group(s.event)) await scanEvent(s.event);
+    }
+    if ((jobs.length === 4 || scans.length === 4) && !scheduled.size) again = true;
   }
   function queue() {
     if (stopped) return;
@@ -506,9 +857,23 @@ export function eventService(
     return pending;
   }
   function changed(immediate = true, username?:string) {
-    db.prepare(`UPDATE event_wishes SET due=? WHERE due IS NOT NULL AND attempts=0
-      AND (? IS NULL OR member IN (SELECT id FROM event_members WHERE event IN
-        (SELECT event FROM event_members WHERE username=?)))`).run(clock(),username ?? null,username ?? null);
+    const now = clock();
+    db.prepare(`UPDATE event_wishes SET due=? WHERE origin='wish' AND due IS NOT NULL AND attempts=0
+      AND (? IS NULL OR event IN (SELECT event FROM event_members WHERE username=?))`).run(
+      now,
+      username ?? null,
+      username ?? null,
+    );
+    if (!sampleExpiry)
+      db.prepare(`INSERT INTO event_scans(event,due,attempts,status)
+        SELECT e.id,?,0,'scanning' FROM events e
+        WHERE (SELECT count(*) FROM event_members WHERE event=e.id) >= 2
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM event_members WHERE event=e.id AND username=?))
+        ON CONFLICT(event) DO UPDATE SET due=excluded.due,attempts=0,status='scanning'`).run(
+        now,
+        username ?? null,
+        username ?? null,
+      );
     if (immediate) setImmediate(queue);
   }
   const timer = setInterval(externalWake ? cleanup : queue, 15000);
@@ -605,8 +970,8 @@ export function eventService(
           history: [{ at: now, trigger: 'manual', message: 'Looking for the same sound.' }],
         };
         db.prepare(
-          'INSERT INTO event_wishes(id,member,version,data,revision,expiry,due) VALUES(?,?,?,?,1,?,?)',
-        ).run(d.id, me.id, v.versionId, JSON.stringify(d), d.expiry, now);
+          "INSERT INTO event_wishes(id,event,member,version,origin,data,revision,expiry,due) VALUES(?,?,?,?,'wish',?,1,?,?)",
+        ).run(d.id, id, me.id, v.versionId, JSON.stringify(d), d.expiry, now);
         setImmediate(queue);
       } else {
         current(a.revision === g.revision);
@@ -629,7 +994,7 @@ export function eventService(
       }
     } else if ('wishId' in a) {
       const w = wish(text(a.wishId, 64));
-      if (!w || member(w.member)?.username !== user) throw denied();
+      if (!w || w.origin !== 'wish' || !w.member || member(w.member)?.username !== user) throw denied();
       current(a.revision === w.revision);
       const d = data(w);
       if (a.action === 'offer') {
@@ -791,7 +1156,10 @@ export function eventService(
     if (p.action === 'start') {
       if (p.sequence !== 1) throw denied();
       const v = videos(member(c.member)!.username).find((v) => v.versionId === c.version);
-      const source = videos(member(w.member)!.username).find((v) => v.versionId === w.version);
+      const source =
+        w.origin === 'wish' && w.member && w.version
+          ? videos(member(w.member)!.username).find((v) => v.versionId === w.version)
+          : v;
       if (
         !v ||
         !source ||
@@ -872,7 +1240,7 @@ export function eventService(
       const context = { event: e.id, revision: e.revision, expiry: w.expiry, own };
       if (!other) return { ...context, partner: null };
       const b = clip(other);
-      if (!b || b.wish !== c.wish || b.member !== w.member || b.member === c.member ||
+      if (!b || b.wish !== c.wish || b.member === c.member || (w.member && b.member !== w.member) ||
           !canSee(b, m) || !canSee(c, member(b.member)!)) throw denied();
       return { ...context, partner: cut(b) };
     },

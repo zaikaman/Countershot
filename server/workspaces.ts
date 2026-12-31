@@ -134,6 +134,7 @@ export function createWorkspaces(
     `
     ${box || savedBox ? "SELECT 'box' kind, username subject, due FROM box_sync UNION ALL" : ''}
     SELECT 'event' kind, id subject, due FROM event_wishes
+    UNION ALL SELECT 'event_scan', event, due FROM event_scans
     UNION ALL SELECT 'solo', username, CASE WHEN failures<3 AND (done=0 OR EXISTS(
       SELECT 1 FROM solo_wishes w WHERE w.username=solo_jobs.username AND json_extract(value,'$.deadlineAt')>strftime('%Y-%m-%dT%H:%M:%fZ','now')
       AND json_extract(value,'$.status')='waiting')) THEN due END FROM solo_jobs
@@ -145,6 +146,7 @@ export function createWorkspaces(
       case 'box':
         return box?.reconcile(lease);
       case 'event':
+      case 'event_scan':
         return events.reconcile(lease);
       case 'solo':
         return solo.reconcile(lease);

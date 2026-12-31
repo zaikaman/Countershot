@@ -1,10 +1,22 @@
 # Discovery handoff • 31 December 2026 UTC
 
-**US3 personal discovery, T026–T032 only.** Local main from `b44156e`, implementation `12c1500`. See [tasks](tasks.md) and [V3 evidence](evidence.md#us3--t026t032--personal-discovery-and-v3). No push, deployment, cloud file change, hosted visitor run or paid model call. T033 and later work remains outside this pass.
+**Agent 5 — Event discovery and mobile essentials, T072–T075 only.** Local `main` from `dbf2ede`. See [tasks](tasks.md) and [Agent 5 evidence](evidence.md#agent-5--event-discovery-and-mobile-essentials-t072t075). No push, deployment, cloud file change, hosted visitor run or paid model call.
 
 ## Hackathon routing
 
-Start with the first unfinished pass in [tasks.md](tasks.md). Agent 5 → 5.5 → 6 → 7. Agent 5.5 owns T084–T088 and [V8](quickstart.md) for Deepgram and WorkOS on real accounts. Visitor access stays separate. Keep provider approvals, modes and any remaining live checks explicit.
+**Next pass: Agent 5.5 (T084–T088)** in [tasks.md](tasks.md) for opt-in Deepgram and optional WorkOS on real accounts ([partner contract](contracts/partners.md), [V8](quickstart.md)). Keep both providers off in the visitor sample and legacy sample.
+
+## Agent 5 → Agent 5.5 summary
+
+- **Proactive zero-wish event discovery:** `event_schema` v1 → v2 migration (with `PRAGMA foreign_key_check` rollback guard) adds `event`, nullable `member`/`version`, `origin ('wish'|'auto')` on `event_wishes`, and `event_scans` wired into `server/workspaces.ts` + `server/reconciliation.ts` (`event_scan`, priority `1`). Gated by `!sampleExpiry` so the visitor sample keeps its exact three prepared activities.
+- **Privacy & revocation:** Automatic discoveries run zero planner calls, omit `requester` so unapproved peers stay hidden, suppress duplicates and declines (`UNIQUE(wish, member)`) across restarts and scheduled wakes, keep owner-only preview `404` checks, enforce `eventRevision` `409` on late joiners, and stop playback within `< 2000 ms` on withdrawal (verified in both `Show both sides` multi-angle theater and single-angle playback) while surviving angles remain playable.
+- **Guest return & mobile mixed-batch uploads:** QR/link entry, verified email return via controlled loopback TLS inbox, explicit per-file `.mov`/unsupported format rejection without uploading unsupported files, selected-only intake, and primary **`View events`** button after mixed-batch completion (`!uploading && count > 0 && ready.length === 0`) all pass on desktop (`1280×800`) and emulated phone (`390×844`). `eligible_notice` includes automatic discoveries (`w.member IS NULL`).
+- **Preserved authentication boundaries for WorkOS (T086):** `server/workspace-accounts.ts`, password/session middleware, and `server/guest-access.ts` claim/link verification are unchanged. Signing in through `/guest` or `/signup#event=...` remains strictly separate from joining an event or consenting to sound comparisons. `web/src/GuestAccess.tsx` and `web/src/Account.tsx` are clean starting points for optional AuthKit Magic Auth.
+- **Open limits:** No physical handset test, no live SMTP/Box/Deepgram/WorkOS calls, and MOV/HEVC transcoding remains deferred (T044, T048). Minor polish note for Agent 6: corrupt MP4 server rejection in `server/media/process.ts` surfaces raw `"ffprobe exited with status 1..."` text.
+
+---
+
+**Prior US3 handoff (T026–T032):** Local `main` from `b44156e`, implementation `12c1500`. See [V3 evidence](evidence.md#us3--t026t032--personal-discovery-and-v3).
 
 ## Personal discovery
 

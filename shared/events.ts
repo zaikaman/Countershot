@@ -24,8 +24,9 @@ export interface EventReview {
   id: string;
   revision: number;
   momentId: string;
-  /** Name of the person who owns the first recording. Never their original or query. */
-  requester: EventPerson;
+  origin: 'wish' | 'discovery';
+  /** Name of the person who owns the first recording when origin is 'wish'. Never their original or query. */
+  requester?: EventPerson;
   /** True when offering your own original to others. Optional and independent. */
   original: boolean;
   recordingId: string;
@@ -51,6 +52,7 @@ export interface EventAngle {
 }
 export interface EventMoment {
   id: string;
+  origin?: 'wish' | 'discovery';
   expiry: number;
   /** Only when the current viewer owns the original. */
   source?: { recordingId: string; instantMs: number; question: string };
@@ -63,6 +65,7 @@ export interface PrivateEvent {
   members: EventPerson[];
   revision: number;
   inviteExpires: number | null;
+  discoveryStatus?: 'ready' | 'scanning' | 'incomplete' | 'interrupted';
   sampleCheck?: 'searching' | 'interrupted';
   wishes: EventWish[];
   reviews: EventReview[];

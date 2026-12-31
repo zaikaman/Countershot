@@ -615,7 +615,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                       />
                     )}
                     <span>
-                      <strong>{c.original ? 'Your angle' : c.requester.name + '’s moment'}</strong>
+                      <strong>
+                        {c.original
+                          ? 'Your angle'
+                          : c.origin === 'discovery'
+                            ? 'Automatic discovery'
+                            : c.requester!.name + '’s moment'}
+                      </strong>
                       <small>
                         {c.state === 'pending' ? 'Review your clip' : 'Manage shared clip'} ·{' '}
                         {time(c.created)}
