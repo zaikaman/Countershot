@@ -25,6 +25,8 @@ export interface PairRecord {
 }
 
 export interface RecordingVersionRecord {
+  /** Owner library only. Legacy versions always have a sound track. */
+  visualOnly?: true;
   versionId: string;
   recordingId: string;
   collectionAlias: string;

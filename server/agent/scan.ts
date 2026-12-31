@@ -215,12 +215,13 @@ export async function runScan(
         )
           throw Error('Inactive');
       };
-      const record = (outcome: 'waiting' | 'review') => {
+      const record = (outcome: 'waiting' | 'review' | 'incomplete') => {
         valid();
         db.prepare('INSERT OR IGNORE INTO search_effects VALUES(?,?,?,?,?)').run(...args, outcome);
         db.prepare('INSERT OR IGNORE INTO scan_results VALUES(?,?,?)').run(id, w.wishAlias, corpus);
         notify(ctx, scan, w, outcome);
       };
+      let tied = previous?.outcome === 'incomplete';
       if (!previous) {
         const result = await executeSearchOnB(db, clock, peer, {
           ...w,
@@ -230,9 +231,12 @@ export async function runScan(
           onReview: () => record('review'),
         });
         if (result.state === 'review') continue;
-        if (result.state !== 'miss') throw Error('Check incomplete');
+        // A tie leaves the wish unresolved, but the inventory itself finished.
+        // Close this scan so the next arrival can supply new evidence.
+        tied = result.state === 'tied';
+        if (!tied && result.state !== 'miss' && result.state !== 'weak') throw Error('Check incomplete');
       }
-      if (await active(w)) atomic(db, () => record('waiting'));
+      if (await active(w)) atomic(db, () => record(tied ? 'incomplete' : 'waiting'));
     }
     atomic(db, () => {
       verifySnapshot();

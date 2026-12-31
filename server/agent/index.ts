@@ -44,6 +44,23 @@ export async function indexRecording(
 ) {
   const cached = getLocalIndexOnB(db, rec.versionId, EXTRACTOR_VERSION);
   if (cached) return cached;
+  const landmarks = await recordingLandmarks(rec, guard);
+  const entry = { versionId: rec.versionId, durationMs: rec.durationMs, landmarks };
+  atomic(db, () => {
+    guard();
+    upsertLocalIndexOnB(db, clock(), {
+      ...entry,
+      collectionAlias: rec.collectionAlias,
+      extractorVersion: EXTRACTOR_VERSION,
+    });
+  });
+  return entry;
+}
+
+export async function recordingLandmarks(
+  rec: Pick<RecordingVersionRecord, 'durationMs' | 'privatePath'>,
+  guard: () => void,
+) {
   const landmarks: { hash: number; tMs: number }[] = [];
   for (let start = 0; start < rec.durationMs; start += 28000) {
     guard();
@@ -61,16 +78,7 @@ export async function indexRecording(
     }
     if (end === rec.durationMs) break;
   }
-  const entry = { versionId: rec.versionId, durationMs: rec.durationMs, landmarks };
-  atomic(db, () => {
-    guard();
-    upsertLocalIndexOnB(db, clock(), {
-      ...entry,
-      collectionAlias: rec.collectionAlias,
-      extractorVersion: EXTRACTOR_VERSION,
-    });
-  });
-  return entry;
+  return landmarks;
 }
 
 export async function indexObserved(

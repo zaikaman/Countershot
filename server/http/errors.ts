@@ -14,6 +14,7 @@ export const ERROR_STATUS_CODES: Readonly<Record<ErrorCode, number>> = Object.fr
   payload_too_large: 413,
   unprocessable_entity: 422,
   rate_limited: 429,
+  sample_cleaning: 503,
   service_unavailable: 503,
 });
 

@@ -1,5 +1,6 @@
 import { recoverFollowUp, stageWish, queueManual } from '../agent/enroll.js';
 import type { ModelSetup } from '../agent/model.js';
+import { plannerVersion, strategies, type Strategy } from '../agent/planner.js';
 import { atomic } from '../store/database.js';
 import { acceptPlay, approvedView, currentPlay, nextStart, sessionReference } from '../store/grants.js';
 import { getPairByAlias, getRecordingVersion, recordingIsIntact } from '../store/pairs.js';
@@ -38,7 +39,9 @@ export function serializeWishForA(db: DatabaseSync, w: WishRecord, now: number) 
     .all(w.wishId);
   const paused = w.keepLooking && w.state === 'incomplete' && history[0]?.outcome === 'paused';
   const unavailable = w.state === 'ready' && !release;
+  const strategy = db.prepare("SELECT action FROM model_decisions WHERE wish=? AND decision=? AND outcome='completed'").get(w.wishId,plannerVersion)?.action;
   return {
+    ...(strategies.includes(strategy as Strategy) ? {strategy} : {}),
     wishId: w.wishId,
     pairAlias: w.pairAlias,
     sourceVersionId: w.sourceVersionId,
@@ -167,7 +170,12 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
           body.modelConsent !== undefined &&
           (!options.model?.provider || body.modelConsent !== options.model.provider)
         )
-          throw new ApiError('conflict', 'Planning provider changed.', 'Review the provider or use local planning.');
+          throw new ApiError('conflict', 'Planning provider changed.', 'Reload and review the new provider.');
+        const model=options.model;
+        if(model && model.mode!=='policy' && (!model.provider || !model.model || !(model.relay || model.endpoint)))
+          throw new ApiError('service_unavailable','The search agent is unavailable.','Try again later.');
+        if(model && model.mode!=='policy' && body.modelConsent!==model.provider)
+          throw new ApiError('forbidden','The search agent needs permission.','Review the planning provider before searching.');
         let wish: WishRecord;
         try {
           wish = await startWishSearchOnA(options.db, options.clock, options.peer, {
@@ -177,7 +185,8 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
             selectedMs,
             endMs,
             confirmedQuestion: question,
-            model: body.modelConsent ? options.model : undefined,
+            model: model?.mode === 'policy' ? undefined : model,
+            onPlan: ms => res.setHeader('Server-Timing', 'planning;dur=' + ms.toFixed(3)),
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -332,7 +341,8 @@ function mountPlayback(api: Router, { db, clock, requireSession, requireCsrf, pe
           return deny('conflict');
         acceptPlay(db, scope.sessionRef, p, clock(), until);
       });
-      res.json({ ...data, validForMs: until - clock(), expiresAt: new Date(until).toISOString() });
+      // The player measures from request start on its own monotonic clock.
+      res.json({ ...data, validForMs: until - start, expiresAt: new Date(until).toISOString() });
     } finally {
       if (inFlight.get(key) === ticket) inFlight.delete(key);
     }

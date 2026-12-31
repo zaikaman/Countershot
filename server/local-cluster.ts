@@ -34,6 +34,7 @@ export interface LocalCluster {
   stores: { a: RoleDatabaseHandle; b: RoleDatabaseHandle; c: RoleDatabaseHandle };
   apps: Record<'a' | 'b', import('express').Express>;
   maintain(scan: boolean): Promise<void>;
+  checkArrival(): Promise<boolean>;
   stop(): Promise<void>;
 }
 
@@ -58,7 +59,7 @@ function closeServer(server: http.Server): Promise<void> {
 
 export async function startLocalCluster(options: {
   dataRoot: string;
-  box?: BoxSource;
+  box?: BoxSource | ((store: RoleDatabaseHandle) => BoxSource);
   index?: Pinecone | undefined;
   model?: ModelSetup;
   origin?: string;
@@ -157,7 +158,7 @@ export async function startLocalCluster(options: {
     });
 
     bindIndex(storeB.db, options.index ?? 'fixture');
-    peerB.searchPeer.box = options.box;
+    peerB.searchPeer.box = typeof options.box === 'function' ? options.box(storeB) : options.box;
     const srvBExchange = http.createServer(
       createPeerListenerApp({
         role: 'b',
@@ -236,6 +237,9 @@ export async function startLocalCluster(options: {
       role: 'b',
       db: storeB.db,
       allowedOrigin: bUrl,
+      ...(options.workspace && options.model?.provider
+        ? {model:{mode:options.model.mode,provider:options.model.provider}}
+        : {}),
       buildId: 'local-cluster',
       mediaDir: path.join(options.dataRoot, 'b', 'media'),
       webDistDir,
@@ -265,6 +269,10 @@ export async function startLocalCluster(options: {
       peerSecrets: secrets,
       stores: { a: storeA, b: storeB, c: storeC },
       apps: { a: appA, b: appB },
+      checkArrival: () => runScan(
+        { db: storeB.db, clock, peer: peerB.searchPeer, consentPeer: peerB.consentPeer },
+        'arrival',
+      ),
       async maintain(scan) {
         expireScopes(storeA.db, clock);
         expireScopes(storeB.db, clock);

@@ -8,8 +8,9 @@ import { MediaError } from '../media/limits.js';
 import { storeQueryOnA } from '../store/features.js';
 import { getPairByAlias, getRecordingVersion, recordingIsIntact } from '../store/pairs.js';
 import { createWishOnA, getWishOnA, updateWishProgressOnA, type WishRecord } from '../store/wishes.js';
-import { planWindows, type ModelSetup } from './model.js';
-import { orderRemainingWindows, decideNextAction, rankAuthorizedWindows } from './policy.js';
+import type { ModelSetup } from './model.js';
+import { planSearch } from './planner.js';
+import { decideNextAction, rankAuthorizedWindows } from './policy.js';
 
 export interface WishPeerClient {
   followUp?(target: 'b' | 'c', route: string, payload: Record<string, unknown>): Promise<void>;
@@ -42,6 +43,7 @@ export async function startWishSearchOnA(
     endMs: number;
     confirmedQuestion: string;
     model?: ModelSetup | undefined;
+    onPlan?: (elapsedMs: number) => void;
   },
 ): Promise<WishRecord> {
   const nowMs = clock();
@@ -110,27 +112,24 @@ export async function startWishSearchOnA(
         getRecordingVersion(db, input.versionId)?.isCurrent
       );
     };
-    let suggestion: string | null = null;
-    let planning = !!input.model && windows.length === 3;
-    const canPlan = () => planning && db.isOpen && !!current();
-    if (input.model && planning) {
-      void planWindows(
-        db,
-        input.model,
-        wish.wishId,
-        wish.scopeRevision,
-        JSON.stringify(windows.slice(1).map((w) => [w.startMs, w.endMs])),
-        true,
-        canPlan,
-      )
-        .then((action) => {
-          if (planning) suggestion = action;
-        })
-        .catch(() => {
-          /* Policy remains active. */
-        });
+    let ordered = windows;
+    if (input.model) {
+      try {
+        const began = performance.now();
+        ordered = await planSearch(db, input.model, wish.wishId, wish.scopeRevision,
+          wish.confirmedQuestion, windows, () => db.isOpen && !!current());
+        input.onPlan?.(performance.now() - began);
+      } catch {
+        if (!current()) return getWishOnA(db, wish.wishId)!;
+        return updateWishProgressOnA(db, clock(), wish.wishId, {
+          state: 'incomplete',
+          attemptsUsed: 0,
+          statusMessage: 'The search agent is unavailable',
+          safeAction: 'No comparison ran. Try a new search when the agent is back.',
+        })!;
+      }
     }
-    for (const [index, window] of windows.entries()) {
+    for (const [index, window] of ordered.entries()) {
       if (!current()) break;
       const attempt = index + 1;
       if (index > 0) {
@@ -224,6 +223,8 @@ export async function startWishSearchOnA(
         })!;
       }
 
+      // A narrower first tool cannot establish a miss for the entire selection.
+      if (index === 0 && window !== windows[0] && outcome.state === 'miss') continue;
       const decision = decideNextAction({
         signal: outcome.state === 'tied' ? 'tied' : outcome.state === 'weak' ? 'weak' : 'miss',
         attemptsUsed: attempt,
@@ -231,10 +232,6 @@ export async function startWishSearchOnA(
         remainingWindows: windows.length - attempt,
       });
       if (decision.action === 'retry_window') {
-        if (index === 0) {
-          planning = false;
-          orderRemainingWindows(windows, suggestion);
-        }
         continue;
       }
       if (decision.action === 'completed_miss') {

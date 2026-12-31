@@ -263,7 +263,7 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
             'retry',
           ]);
           if (
-            (trigger !== 'manual' && trigger !== 'scheduled') ||
+            (trigger !== 'manual' && trigger !== 'scheduled' && trigger !== 'arrival') ||
             typeof at !== 'string' ||
             !Number.isFinite(Date.parse(at)) ||
             (retry !== null && (typeof retry !== 'string' || !Number.isFinite(Date.parse(retry)))) ||

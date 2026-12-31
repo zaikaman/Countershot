@@ -9,6 +9,7 @@ export function fakeIndex() {
     mode: 'connected',
     fail: '',
     stale: false,
+    behind: 0,
     noSequence: false,
     partial: false,
     wrongSchema: false,
@@ -75,9 +76,11 @@ export function fakeIndex() {
           : ranked && body.top_k <= state.omit
             ? []
             : hits.slice(0, body.top_k).map((d) => ({ _id: d._id }));
+      const behind = state.behind > 0;
+      if (behind) state.behind--;
       return Response.json(
         { matches },
-        { headers: state.noSequence ? {} : { 'x-pinecone-max-indexed-lsn': String(state.stale ? 0 : state.lsn) } },
+        { headers: state.noSequence ? {} : { 'x-pinecone-max-indexed-lsn': String(state.stale || behind ? 0 : state.lsn) } },
       );
     },
   });

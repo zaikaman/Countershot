@@ -1,5 +1,7 @@
 import { recoverFollowUp } from './agent/enroll.js';
+import { closeDefaultAnalysisWorkerPool } from './media/analysis-worker.js';
 import { modelSetup } from './agent/model.js';
+import { requesterPlanner } from './agent/hosted.js';
 import { recoverSaves } from './http/saves.js';
 import { configuredBox } from './integrations/box.js';
 import { configuredIndex } from './integrations/pinecone.js';
@@ -54,6 +56,9 @@ export async function startRoleService(
   try {
     recoverExpiredLeases(store.db, clock);
     if (config.role === 'a') {
+      const planning = config.deployed
+        ? config.plannerOrigin ? requesterPlanner(config.plannerOrigin).setup : { mode: 'unavailable' as const }
+        : modelSetup(config);
       recoverBilling(store.db);
       const peerA = createPeerClientForA({
         bExchangeUrl: config.peerUrls.bExchange,
@@ -74,7 +79,8 @@ export async function startRoleService(
         webDistDir: options?.webDistDir,
         clock,
         consentPeer: peerA.consentPeer,
-        model: modelSetup(config),
+        // Keep revocation and playback available during an outage. Refuse new AI searches.
+        model: planning,
         wishPeer: peerA.wishPeer,
       });
       if (config.webPort !== null) {
@@ -253,7 +259,7 @@ if (isDirectCli()) {
   void startRoleService(cfg, { webDistDir })
     .then((svc) => {
       const shutdown = () => {
-        void svc.close().then(() => process.exit(0));
+        void svc.close().finally(closeDefaultAnalysisWorkerPool).then(() => process.exit(0));
       };
       process.once('SIGINT', shutdown);
       process.once('SIGTERM', shutdown);

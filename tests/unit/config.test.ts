@@ -40,6 +40,18 @@ describe('server/config (T026)', () => {
     };
   }
 
+  it('restricts planning access to deployed A and refuses direct secrets in a role environment', () => {
+    const grant = { COUNTERSHOT_PLANNER_URL: 'https://countershot-planner-test.sprites.app' };
+    const deployed = { COUNTERSHOT_DEPLOYED: '1', ...grant };
+    assert.equal(loadRoleConfig(baseEnv(deployed)).plannerOrigin, grant.COUNTERSHOT_PLANNER_URL);
+    assert.throws(() => validateSampleConfig(grant));
+    assert.throws(() => validateSampleConfig({ COUNTERSHOT_PLANNER_TOKEN: 'token' }));
+    for (const invalid of [grant, { ...deployed, AI_API_KEY: 'no' },
+      { ...deployed, COUNTERSHOT_PLANNER_URL: grant.COUNTERSHOT_PLANNER_URL + '.invalid' },
+      { ...deployed, COUNTERSHOT_PLANNER_TOKEN: 'no' }, { ...deployed, COUNTERSHOT_AI_MODE: 'gateway' }])
+      assert.throws(() => loadRoleConfig(baseEnv(invalid)), ConfigError);
+  });
+
   it('loads valid role config and redacts all secrets', () => {
     const cfg = loadRoleConfig(baseEnv({ AI_MODEL: 'm', AI_API_KEY: 'sk-fake-999', AI_BASE_URL: 'https://api.example.com/v1', COUNTERSHOT_AI_MODE: 'direct' }));
     assert.equal(cfg.role, 'a');

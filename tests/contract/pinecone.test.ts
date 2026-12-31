@@ -24,6 +24,18 @@ const docs = [randomUUID(), randomUUID()].map((_id) => ({
   sparse: q.sparse,
 }));
 const ids = docs.map((d) => d._id);
+test('a lagging search replica is rechecked after insert and removal without repeating writes', async () => {
+  const { index, state } = fakeIndex();
+  const lsn = await index.upsert(ns, docs);
+  state.behind = 1;
+  await index.visible(ns, docs, lsn);
+  state.behind = 1;
+  await index.remove(ns, ids);
+  await index.checkInventory(ns, []);
+  assert.equal(state.calls.filter(c => c.name === 'search').length, 4);
+  assert.equal(state.calls.filter(c => c.name === 'delete').length, 1);
+  assert.equal(state.calls.filter(c => c.name === 'upsert').length, 1);
+});
 test('T149 headerless gateway requires scoped batch hits, read-back and retirement inventory', async () => {
   const { index, state } = fakeIndex();
   state.noSequence = true;

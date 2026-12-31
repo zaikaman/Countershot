@@ -31,6 +31,7 @@ export type ErrorCode =
   | 'payload_too_large'
   | 'unprocessable_entity'
   | 'rate_limited'
+  | 'sample_cleaning'
   | 'service_unavailable';
 
 export interface ApiErrorBody {

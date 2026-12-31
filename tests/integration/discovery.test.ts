@@ -45,6 +45,9 @@ test('T199 two eligible originals tie even when the first shortlist hides one', 
   assert.equal((await check()).state, 'incomplete');
   assert.equal(box.downloads, 2);
   assert.equal(state.docs.size, 4);
+  assert.equal(db.prepare('SELECT count(*) n FROM scans WHERE finished IS NULL').get()?.n, 0);
+  assert.equal((await check()).state, 'incomplete');
+  assert.equal(box.downloads, 2);
   assert.equal(
     db.prepare("SELECT count(*) n FROM retrieval_attempts WHERE expanded=1 AND outcome='ambiguous'").get()?.n,
     1,

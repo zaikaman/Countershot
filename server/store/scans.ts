@@ -26,7 +26,7 @@ export interface Scan {
   id: string;
   pair: string;
   revision: number;
-  trigger: 'manual' | 'scheduled';
+  trigger: 'manual' | 'scheduled' | 'arrival';
   started: string;
   marker: string | null;
   listed: number;

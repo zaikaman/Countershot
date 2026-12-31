@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { startTestCluster, type TestCluster } from '../support/cluster.js';
+import { cachedSyntheticMp4 } from '../support/release.js';
 import { startWishSearchOnA } from '../../server/agent/wishes.js';
 import { DISCLOSURE_VERSION } from '../../server/store/pairs.js';
 
@@ -36,14 +37,16 @@ function makeRichToneExpr(shiftSec: number): string {
 }
 
 function renderClip(outPath: string, expr: string, durationSec = 14): void {
-  execFileSync('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-y',
-    '-f', 'lavfi', '-i', `testsrc=duration=${durationSec}:size=160x120:rate=15`,
-    '-f', 'lavfi', '-i', `aevalsrc=${expr}:s=16000:d=${durationSec}`,
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast',
-    '-c:a', 'aac', '-ar', '48000', '-ac', '1',
-    outPath,
-  ]);
+  cachedSyntheticMp4({ kind: 'search-clip', expr, durationSec }, outPath, (out) => {
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', `testsrc=duration=${durationSec}:size=160x120:rate=15`,
+      '-f', 'lavfi', '-i', `aevalsrc=${expr}:s=16000:d=${durationSec}`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast',
+      '-c:a', 'aac', '-ar', '48000', '-ac', '1',
+      out,
+    ]);
+  });
 }
 
 describe('US1 end-to-end search flow across A, B and C (T056)', () => {

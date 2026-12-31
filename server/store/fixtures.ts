@@ -20,6 +20,18 @@ export interface ClearedFixture {
 }
 export const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
+const verifiedProbeCache = new Map<string, Awaited<ReturnType<typeof probeMediaFile>>>();
+
+function fixtureProbeCacheKey(sha256: string, limits: MediaLimits): string {
+  return [
+    sha256,
+    limits.inputMaxBytes,
+    limits.mediaMemoryMiB,
+    limits.probeTimeoutMs,
+    limits.stderrMaxBytes,
+  ].join(':');
+}
+
 export async function readFixtures(root: string, limits: MediaLimits) {
   const { schemaVersion, status, items, staging, attribution } = JSON.parse(
     fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'),
@@ -54,7 +66,12 @@ export async function readFixtures(root: string, limits: MediaLimits) {
       if (!stat.isFile() || stat.size >= limits.inputMaxBytes || digest(fs.readFileSync(file)) !== hash)
         throw Error('Changed sample');
     }
-    const probe = await probeMediaFile(privatePath, limits);
+    const cacheKey = fixtureProbeCacheKey(sha256, limits);
+    let probe = verifiedProbeCache.get(cacheKey);
+    if (!probe) {
+      probe = await probeMediaFile(privatePath, limits);
+      verifiedProbeCache.set(cacheKey, probe);
+    }
     const captions = validateCaptionCues(JSON.parse(fs.readFileSync(track, 'utf8')), durationMs);
     if (
       !captions.ok ||

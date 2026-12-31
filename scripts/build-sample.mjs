@@ -16,6 +16,9 @@ const bundle = await rolldown({
         const name = id.replaceAll('\\', '/');
         if (name.endsWith('/agent/model.js'))
           return 'export function planWindows(){throw Error("Local ranking only")}';
+        if (name.endsWith('/agent/planner.js'))
+          return `export const plannerVersion='isolated',strategies=[];
+            export function planSearch(){throw Error("Agent unavailable in the isolated exercise")}`;
         if (name.endsWith('/integrations/box-download.js'))
           return "export function downloadVersion(){throw Error('Local recordings only')}";
         if (name.endsWith('/integrations/box.js'))

@@ -39,6 +39,8 @@ export async function retrieve(
   verify: () => Promise<boolean>,
 ) {
   const { index, gen, guard, rows } = p;
+  const began = performance.now();
+  let retrievalMs = 0;
   const mapped = new Map(rows.map((r) => [r.id, r.version]));
   const live = async () => {
     if (!(await verify())) throw new DiscoveryFailure();
@@ -46,6 +48,7 @@ export async function retrieve(
   };
   const versionIds = (ids: string[]) => new Set(ids.map((id) => mapped.get(id)!));
   const rank = async (k: number) => {
+    const started = performance.now();
     if (!rows.some((w) => !dismissed.has(w.version))) return [];
     await live();
     if (index !== 'fixture') {
@@ -60,17 +63,21 @@ export async function retrieve(
       index === 'fixture' ? fixtureRanking(p, q, k) : await index.search(gen.id, q, k, 'fused', maxSequence(rows));
     await live();
     if (ids.some((id) => !mapped.has(id))) throw new DiscoveryFailure();
+    retrievalMs += performance.now() - started;
     return ids.filter((id) => !dismissed.has(mapped.get(id)!));
   };
   const firstHits = await rank(20);
   const shortlist = versionIds(firstHits);
   const ranking = (index === 'fixture' ? 'fixture' : 'pinecone') + '-rrf60-' + PROJECTION;
-  const record = (expandedHits: string[] | null, outcome: string, result?: MergedMatchDecision) => {
+  const record = (expandedHits: string[] | null, outcome: string, result?: MergedMatchDecision, compared = 0) => {
     const attempt: RetrievalAttempt = { ...scope, corpus: gen.corpus, ranking, firstHits, expandedHits, outcome };
     const evidence = {
       pairRevision: scope.pairRevision,
       extractor: scope.extractorVersion,
       deadline: scope.deadlineAt,
+      retrievalMs,
+      comparisonMs: Math.max(0, performance.now() - began - retrievalMs),
+      compared,
       complete: !!result && result.status !== 'incomplete' && outcome !== 'omitted',
       ...(result
         ? {
@@ -105,7 +112,7 @@ export async function retrieve(
   return {
     shortlist,
     guard,
-    finish: async (result: MergedMatchDecision) => {
+    finish: async (result: MergedMatchDecision, comparedVersions: number) => {
       await live();
       const t = loadThresholds();
       const omitted = result.alternatives.some(
@@ -134,7 +141,7 @@ export async function retrieve(
             r.binCount >= t.minBins,
         );
       guard();
-      record(expanded, blocked ? 'omitted' : result.status, result);
+      record(expanded, blocked ? 'omitted' : result.status, result, comparedVersions);
       return !blocked;
     },
   };

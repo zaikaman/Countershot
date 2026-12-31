@@ -74,6 +74,7 @@ export interface RoleConfig {
   pineconeGateway?: string | undefined;
   pineconeIndex?: string | undefined;
   aiConnector?: string | undefined;
+  plannerOrigin?: string | undefined;
   boxAccount?: string | undefined;
   boxOutputFolder?: string | undefined;
   boxFolder?: string | undefined;
@@ -116,6 +117,8 @@ const SAMPLE_FORBIDDEN_KEYS = [
   'COUNTERSHOT_BOX_OUTPUT_FOLDER',
   'COUNTERSHOT_BOX_GATEWAY',
   'COUNTERSHOT_AI_CONNECTOR',
+  'COUNTERSHOT_PLANNER_URL',
+  'COUNTERSHOT_PLANNER_TOKEN',
   'COUNTERSHOT_BOX_INPUT_ALIAS',
   'COUNTERSHOT_BOX_OUTPUT_ALIAS',
 ];
@@ -539,6 +542,12 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     throw new ConfigError('invalid_ai_config', `Invalid COUNTERSHOT_AI_MODE "${aiRaw}".`);
   }
   const aiMode: AiMode = aiRaw;
+  const plannerOrigin = env.COUNTERSHOT_PLANNER_URL;
+  if (
+    env.COUNTERSHOT_PLANNER_TOKEN ||
+    (deployed && (aiMode !== 'policy' || env.AI_API_KEY || env.AI_BASE_URL || env.AI_MODEL || env.COUNTERSHOT_AI_CONNECTOR)) ||
+    (plannerOrigin && (role !== 'a' || !deployed || !/^https:\/\/countershot-planner-[a-z0-9]+\.sprites\.app$/.test(plannerOrigin)))
+  ) throw new ConfigError('invalid_ai_config', 'A deployed requester uses only its private planning service.');
   if (
     (aiMode === 'gateway' && (env.AI_API_KEY?.trim() || env.AI_BASE_URL?.trim())) ||
     (aiMode === 'direct' && env.COUNTERSHOT_AI_CONNECTOR?.trim())
@@ -592,6 +601,7 @@ export function loadRoleConfig(env: NodeJS.ProcessEnv, options?: LoadConfigOptio
     pineconeIndex,
     aiMode,
     aiConnector: env.COUNTERSHOT_AI_CONNECTOR?.trim() || undefined,
+    plannerOrigin,
     boxAccount: env.COUNTERSHOT_BOX_ACCOUNT?.trim() || undefined,
     boxOutputFolder: env.COUNTERSHOT_BOX_OUTPUT_FOLDER?.trim() || undefined,
     boxFolder: env.COUNTERSHOT_BOX_FOLDER?.trim() || undefined,

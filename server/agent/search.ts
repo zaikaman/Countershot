@@ -125,7 +125,9 @@ export async function executeSearchOnB(
       (prior.attempt === input.attempt && prior.queryAlias !== input.queryAlias)
     )
       return { state: 'needs_input' };
-    if (prior.state === 'review' || (prior.state === 'miss' && !input.saved)) return { state: prior.state };
+    // A focused tool may have missed. Reuse only the same attempt's receipt.
+    if (prior.state === 'review' || (prior.state === 'miss' && !input.saved && prior.attempt === input.attempt))
+      return { state: prior.state };
   }
   const nowMs = clock();
   upsertWishInstructionOnB(db, nowMs, {
@@ -314,7 +316,8 @@ export async function executeSearchOnB(
   const thresholds = loadThresholds();
   const merged = mergeCandidateBatches(batchResults, thresholds, dismissed);
   try {
-    if (!(await retrieval.finish(merged))) return { state: 'incomplete', reasonCode: 'unretrieved_contender' };
+    if (!(await retrieval.finish(merged, new Set(indexed.map(r => r.versionId)).size)))
+      return { state: 'incomplete', reasonCode: 'unretrieved_contender' };
   } catch (error) {
     if (input.corpus) throw error;
     return { state: 'incomplete' };

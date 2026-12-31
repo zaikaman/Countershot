@@ -7,7 +7,7 @@ import { BoxFailure, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } 
 type Output = Pick<Save, 'destination' | 'bytes' | 'digest' | 'id'>;
 const numeric = (s: unknown): s is string => typeof s === 'string' && /^[1-9]\d{0,31}$/.test(s);
 const privacy = 'has_collaborations,is_externally_owned,is_accessible_via_shared_link,shared_link';
-function privateItem(f: Record<string, unknown>) {
+export function privateItem(f: Record<string, unknown>) {
   return (
     f.shared_link === null &&
     f.has_collaborations === false &&
@@ -62,9 +62,15 @@ export async function checkDestination(box: BoxSource, s: Output) {
 const reserved = (s: Output) => 'countershot-' + s.id + '.mp4';
 export function uploadOnce(box: BoxSource, s: Output, bytes: Buffer, signal: AbortSignal) {
   exactBytes(bytes, s.digest, s.bytes);
-  const name = reserved(s),
-    boundary = randomUUID();
-  const attributes = JSON.stringify({ name, parent: { id: s.destination!.folder } });
+  return sendMultipart(box, s.destination!.folder, reserved(s), bytes, signal);
+}
+
+/** Input and keepsake destinations have separate authorization and reconciliation. */
+export function multipart(folder: string, name: string, bytes: Buffer) {
+  if (!numeric(folder) || !/^(?:arrival|countershot)-[a-f0-9-]{36}\.mp4$/.test(name))
+    throw new BoxFailure('invalid');
+  const boundary = randomUUID();
+  const attributes = JSON.stringify({ name, parent: { id: folder } });
   const body = Buffer.concat([
     Buffer.from(
       `--${boundary}\r\nContent-Disposition: form-data; name="attributes"\r\n\r\n${attributes}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: video/mp4\r\n\r\n`,
@@ -73,6 +79,10 @@ export function uploadOnce(box: BoxSource, s: Output, bytes: Buffer, signal: Abo
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]);
   if (body.length > SAVE_MAX_MULTIPART_BYTES) throw new BoxFailure('invalid');
+  return { body, boundary };
+}
+export function sendMultipart(box: BoxSource, folder: string, name: string, bytes: Buffer, signal: AbortSignal) {
+  const { body, boundary } = multipart(folder, name, bytes);
   return box
     .request(box.base + '/upload/files/content', {
       method: 'POST',

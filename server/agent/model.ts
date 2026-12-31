@@ -3,7 +3,8 @@ import { boundedJson, discover, safeGateway, type Discovery, type RequestFn } fr
 import { finishDecision, reserveDecision } from '../store/decisions.js';
 
 export interface ModelSetup {
-  mode: 'policy' | 'unavailable' | 'direct' | 'gateway';
+  mode: 'policy' | 'unavailable' | 'direct' | 'gateway' | 'relay';
+  relay?: import('./planner.js').Planner;
   provider?: string;
   model?: string;
   endpoint?: () => Promise<string>;

@@ -106,6 +106,8 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     if (options.role === 'b') {
       res.status(200).json({
         ...base,
+        modelMode: options.model?.mode ?? 'policy',
+        modelProvider: options.model?.provider,
         boxAvailable: !!options.box,
         inputFolderAlias: options.inputFolderAlias ?? 'countershot-input',
         outputFolderAlias: options.outputFolderAlias ?? 'countershot-output-private',

@@ -16,6 +16,8 @@ export interface BoxSource {
   output?: string | undefined;
   outputAlias?: string | undefined;
   simulated?: boolean;
+  /** Restricted installations must reject unregistered inputs before observation or processing. */
+  authorizeInput?: (item: string, version: string, hash?: string) => void;
   discover: Discovery;
   request: RequestFn;
 }
@@ -89,8 +91,11 @@ export async function verifyBox(source: BoxSource) {
     !found.connector.usage_snippet?.includes('/2.0/')
   )
     throw new BoxFailure('account');
-  if ((await json(source, 'users/me?fields=id'))?.id !== source.account) throw new BoxFailure('account');
-  const folder = await json(source, 'folders/' + source.folder + '?fields=id,type');
+  const [account, folder] = await Promise.all([
+    json(source, 'users/me?fields=id'),
+    json(source, 'folders/' + source.folder + '?fields=id,type'),
+  ]);
+  if (account?.id !== source.account) throw new BoxFailure('account');
   if (folder?.id !== source.folder || folder.type !== 'folder') throw new BoxFailure('restricted');
 }
 export function binding(db: DatabaseSync, pair: string, source?: BoxSource) {
@@ -162,6 +167,7 @@ export async function listPage(
       if (entry?.type === 'folder' || entry?.type === 'web_link') continue;
       if(entry?.type==='file'&&reserved(entry.name))continue;
       const file = fileEntry(entry);
+      source.authorizeInput?.(file.item,file.version);
       if (file.folder !== source.folder) throw new BoxFailure('changed');
       observe(db, source, scan.pair, scan.id, file);
     }
@@ -190,6 +196,7 @@ export function inventory(db: DatabaseSync, pair: string) {
     .all(pair) as unknown as Observation[];
 }
 export async function verifyVersion(db: DatabaseSync, clock: () => number, source: BoxSource, o: Observation) {
+  source.authorizeInput?.(o.item,o.version);
   checkPair(db, clock, o.pair, source);
   await verifyBox(source);
   const data = await json(source, 'files/' + o.item + '?fields=' + fields);

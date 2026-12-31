@@ -156,6 +156,7 @@ export function mountReleases(app: Express, auth: RequestHandler, ctx: Authority
     if (p.grantAlias !== req.params.alias) return deny();
     const generation = body.generation;
     if (p.action === 'start' ? !validRevision(generation) : generation !== undefined) return deny();
+    const requestedAt = clock();
     const check = await authorize(ctx, {
       kind: 'release',
       grantAlias: p.grantAlias,
@@ -171,7 +172,9 @@ export function mountReleases(app: Express, auth: RequestHandler, ctx: Authority
       playId: p.playId,
       sequence: p.sequence,
       grantRevision: p.grantRevision,
-      validForMs: check.expires - clock(),
+      // A anchors the duration to the instant it sent the request. The same
+      // provider check must not consume the lease at each relay.
+      validForMs: Math.min(2000, check.expires - requestedAt),
       expiresAt: new Date(check.expires).toISOString(),
     });
   });

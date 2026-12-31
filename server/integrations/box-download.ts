@@ -59,11 +59,13 @@ export async function downloadVersion(
       if (fs.statSync(file).size !== o.size) throw new BoxFailure('invalid');
       hash.update(fs.readFileSync(file));
     }
+    const sha256=hash.digest('hex');
+    source.authorizeInput?.(o.item,o.version,sha256);
     const probe = await probeMediaFile(fs.existsSync(file) ? file : temp);
     await verifyVersion(db, clock, source, o);
     guard();
     if (fs.existsSync(temp)) fs.renameSync(temp, file);
-    return { ...probe, privatePath: file, sha256: hash.digest('hex') };
+    return { ...probe, privatePath: file, sha256 };
   } finally {
     discardTransfer(temp);
   }
