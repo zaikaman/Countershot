@@ -1,0 +1,545 @@
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { assertSafeBootstrapRoot } from '../../scripts/bootstrap.js';
+import { ApiError, assertExactKeys } from '../http/errors.js';
+import { strictJsonBody, errorHandler, noStoreHeaders } from '../http/middleware.js';
+import { serializeRecording, sendOriginal } from '../http/recordings.js';
+import { listOwnerRecordings, recordingIsIntact } from '../store/pairs.js';
+import { digest } from '../store/fixtures.js';
+import { clearedMedia, liveProviders, requireEmptyInput, type DemoSettings, type DemoBox } from './inputs.js';
+import { openOwners } from './owner.js';
+import { preparedLibrary } from './library.js';
+import { Slots, type Visit } from './slots.js';
+import type { ModelSetup } from '../agent/model.js';
+import type { VisitMeter } from '../agent/budget.js';
+import { demoWatchdog, verifyDemoPackage } from './watchdog.js';
+import { startDemoQuery } from './query.js';
+
+type Providers = Awaited<ReturnType<typeof liveProviders>>;
+const forbidden = () =>
+  new ApiError('forbidden', 'This action is unavailable in the sample.', 'Return to the sample home.');
+const denied = () => new ApiError('unauthorized', 'This sample session ended.', 'Start another sample.');
+const unavailable = () =>
+  new ApiError(
+    'service_unavailable',
+    'The sample is temporarily unavailable.',
+    'Try again in a few minutes.',
+  );
+const get = (s: string) => /^\/(consent|wishes|reviews|grants)(\/[\w-]+(\/media)?)?$/.test(s);
+const post = (s: string) =>
+  /^\/(wishes|wishes\/[\w-]+\/(playback|check|save)|reviews\/[\w-]+\/(acknowledge|preview|decision))$/.test(
+    s,
+  );
+const remove = (s: string) => /^\/(wishes|grants)\/[\w-]+$/.test(s);
+
+export async function startPrivateDemo(
+  root: string,
+  origin: string,
+  settings: DemoSettings,
+  cleanup?: DemoBox['cleanup'],
+  meter?: VisitMeter,
+  visitEnd = settings.stopAt,
+) {
+  if (!meter?.visit || !meter.release || !meter.capacity) throw Error('A metered planning relay is required');
+  if (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)
+    throw Error('Private HTTPS origin required');
+  const expected = process.env.COUNTERSHOT_DEMO_SHA256 ?? '';
+  const watchdog = demoWatchdog(() => verifyDemoPackage(process.cwd(), expected));
+  await startDemoQuery(expected);
+  const gateways = await liveProviders(settings, cleanup);
+  if (!Number.isSafeInteger(visitEnd) || visitEnd > settings.stopAt) throw unavailable();
+  return demoApplication(root, origin, gateways, visitEnd, Date.now, live, undefined, meter, watchdog);
+}
+
+const live = Symbol('verified gateway providers');
+export async function demoApplication(
+  root: string,
+  origin: string,
+  gateways: Providers,
+  stopAt: number,
+  clock = Date.now,
+  mode?: typeof live,
+  testModel?: ModelSetup,
+  meter?: VisitMeter,
+  watchdog?: ReturnType<typeof demoWatchdog>,
+) {
+  const { boxes, index } = gateways;
+  if (!index || !boxes.length) throw unavailable();
+  root = assertSafeBootstrapRoot(root);
+  const media = await clearedMedia();
+  const slots = new Slots(
+    root,
+    boxes.map((b) => JSON.stringify([b.base, b.account, b.folder, index.binding])),
+    stopAt,
+    clock,
+  );
+  const secure = origin.startsWith('https:');
+  const intakeClosed = () => slots.disabled() || (mode === live && stopAt - clock() < 5 * 60000);
+  try {
+    for (const slot of slots.unused()) await requireEmptyInput(boxes[slot]!);
+  } catch {
+    slots.close();
+    throw unavailable();
+  }
+  const cookie = secure ? '__Host-countershot_demo' : 'countershot_demo';
+  const app = express();
+  const counters = new Map<string, number>();
+  function limit(key: string, budget: number) {
+    const count = (counters.get(key) ?? 0) + 1;
+    if (count > budget)
+      throw new ApiError('rate_limited', 'Too many actions.', 'Wait a minute before trying again.');
+    counters.set(key, count);
+  }
+  let closing = false;
+  const expiry = setInterval(() => counters.clear(), 60000);
+  expiry.unref();
+  async function boot(v: Visit) {
+    const live = () => slots.assert(v, false);
+    live();
+    const model = meter ? meter.visit(v.generation) : testModel;
+    if (meter && (model?.mode !== 'relay' || !model.relay || !model.provider || !model.model))
+      throw unavailable();
+    const folder = slots.directory(v.generation);
+    if (!fs.existsSync(folder)) await requireEmptyInput(boxes[v.slot]!);
+    live();
+    const owner = await openOwners(folder, boxes[v.slot]!, index, media, live, clock, model);
+    try {
+      const pairAlias = await owner.prepare();
+      const initial = await owner.prepareWish(pairAlias, v.expiry);
+      live();
+      const library = preparedLibrary(folder, media, v.expiry, clock, model);
+      return { owner, library, pairAlias, initial };
+    } catch (error) {
+      await owner.cluster.stop();
+      throw error;
+    }
+  }
+  const running = new Map<string, ReturnType<typeof boot>>();
+  function handle(v: Visit) {
+    slots.assert(v, false);
+    const existing = running.get(v.generation);
+    if (existing) return existing;
+    const promise = boot(v).catch((err) => {
+      running.delete(v.generation);
+      throw err;
+    });
+    running.set(v.generation, promise);
+    return promise;
+  }
+  const active = new Map<string, number>();
+  async function dispose(v: Visit) {
+    if (active.get(v.generation)) throw unavailable();
+    const cached = running.get(v.generation);
+    const folder = slots.directory(v.generation);
+    if (!cached && !fs.existsSync(folder)) {
+      meter?.release(v.generation);
+      return;
+    }
+    const instance = await cached;
+    if (instance) {
+      running.delete(v.generation);
+      await instance.library.stop();
+    }
+    const owner =
+      instance?.owner ??
+      (await openOwners(
+        folder,
+        boxes[v.slot]!,
+        index,
+        media,
+        () => {
+          throw denied();
+        },
+        clock,
+      ));
+    try {
+      await owner.clear();
+    } finally {
+      await owner.cluster.stop();
+    }
+    meter?.release(v.generation);
+    active.delete(v.generation);
+  }
+  let pending: Promise<void> | undefined,
+    again = false;
+  async function drain() {
+    if (watchdog && !watchdog.inspect().intact) throw unavailable();
+    await slots.sweep(dispose);
+    for (const visit of slots.active()) {
+      if (closing) break;
+      try {
+        const { owner } = await handle(visit);
+        await owner.queue.run();
+        await owner.cluster.maintain(false);
+      } catch {
+        console.error('Private sample worker interrupted.');
+      }
+    }
+    watchdog?.heartbeat();
+  }
+  function tick() {
+    if (closing) return;
+    if (pending) {
+      again = true;
+      return pending;
+    }
+    pending = drain()
+      .catch(() => console.error('Check sample service.'))
+      .finally(() => {
+        pending = undefined;
+        if (again) {
+          again = false;
+          setImmediate(tick);
+        }
+      });
+    return pending;
+  }
+  const timer = setInterval(tick, 15000);
+  timer.unref();
+  setImmediate(tick);
+  app.disable('x-powered-by');
+  app.enable('case sensitive routing');
+  app.enable('strict routing');
+  app.use(noStoreHeaders);
+  app.use((req, res, next) => {
+    res.set(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    if (closing) throw unavailable();
+    if (!['GET', 'HEAD'].includes(req.method) && req.get('origin') !== origin) throw forbidden();
+    next();
+  });
+  app.get('/health', (_req, res) => {
+    const status = watchdog?.inspect();
+    const ok = !slots.disabled() && (!status || (status.intact && status.responsive));
+    return res.status(ok ? 200 : 503).json({ demo: true, ...(status && { release: status.release }) });
+  });
+  // Admission and liveness differ. A full demo can keep serving current visitors.
+  app.get('/ready', (_req, res) => {
+    const status = watchdog?.inspect();
+    const budget = meter?.capacity();
+    const available = slots.unused();
+    const ready =
+      !intakeClosed() &&
+      status?.intact &&
+      status.responsive &&
+      mode === live &&
+      budget &&
+      !budget.uncertain &&
+      budget.free >= 4 &&
+      available.length > 0 &&
+      available.every((i) => boxes[i]?.cleanup);
+    return res
+      .status(ready ? 200 : 503)
+      .json({ ready: Boolean(ready), ...(status && { release: status.release }) });
+  });
+  app.use((_req, _res, next) => {
+    if (watchdog && !watchdog.inspect().intact) throw unavailable();
+    next();
+  });
+  app.use('/api', strictJsonBody({ maxBytes: 8192 }));
+  app.use('/api', async (req, res, next) => {
+    const raw =
+      req.headers.cookie
+        ?.split(';')
+        .map((s) => s.trim())
+        .find((s) => s.startsWith(cookie + '='))
+        ?.slice(cookie.length + 1) ?? '';
+    let secret = raw;
+    const read = ['GET', 'HEAD'].includes(req.method);
+    if (req.path === '/demo/start' && req.method === 'POST') {
+      assertExactKeys(req.body, []);
+      let prior: Visit | undefined;
+      try {
+        prior = slots.get(secret);
+      } catch {
+        /* expired */
+      }
+      if (!prior) {
+        if (intakeClosed()) throw unavailable();
+        if (watchdog && !watchdog.inspect().responsive) throw unavailable();
+        const capacity = meter?.capacity();
+        if (capacity && (capacity.uncertain || capacity.free < 4))
+          throw new ApiError(
+            'service_unavailable',
+            'All sample searches are spoken for.',
+            'Try again later. If you already started a visit, reopen it in the same browser.',
+          );
+        limit('start', 12);
+        const created = slots.start();
+        if (meter && !meter.visit(created.visit.generation)) {
+          slots.retire(created.visit);
+          setImmediate(tick);
+          throw unavailable();
+        }
+        secret = created.secret;
+        res.cookie(cookie, secret, {
+          sameSite: 'strict',
+          httpOnly: true,
+          secure,
+          path: '/',
+          maxAge: created.visit.expiry - clock(),
+        });
+      }
+    }
+    const v = slots.get(secret);
+    const csrf = digest([secret, v.generation, v.revision].join('/'));
+    const preview = (id: string) => digest([csrf, 'preview', id].join('/'));
+    if (read && req.get('x-csrf-token') && req.get('x-csrf-token') !== csrf) throw denied();
+    if (!read && req.path !== '/demo/start' && req.get('x-csrf-token') !== csrf) throw forbidden();
+    limit(
+      v.generation + (read ? '/read' : req.path.endsWith('/playback') ? '/play' : '/write'),
+      read ? 480 : req.path.endsWith('/playback') ? 240 : 45,
+    );
+    if (req.path === '/demo/role' && req.method === 'POST') {
+      const { role } = assertExactKeys(req.body, ['role']);
+      if (role !== 'a' && role !== 'b') throw forbidden();
+      slots.change(v, role);
+      return res.json({ changed: true });
+    }
+    if (req.path === '/demo/reset' && req.method === 'POST') {
+      assertExactKeys(req.body, []);
+      slots.retire(v);
+      res.clearCookie(cookie, { path: '/', httpOnly: true, sameSite: 'strict', secure });
+      setImmediate(tick);
+      return res.json({ ended: true });
+    }
+    active.set(v.generation, (active.get(v.generation) ?? 0) + 1);
+    let closed = res.destroyed,
+      finished = false;
+    function release() {
+      if (!closed || !finished) return;
+      const count = active.get(v.generation)!;
+      if (count > 1) active.set(v.generation, count - 1);
+      else active.delete(v.generation);
+    }
+    res.once('close', () => {
+      closed = true;
+      release();
+    });
+    try {
+      const { owner, library, pairAlias, initial } = await handle(v);
+      slots.assert(v);
+      const role = v.role;
+      const visibleChecks = () => {
+        const entries = owner.queue.statuses();
+        return role === 'b' ? entries : entries.map(({ choice: _private, ...publicEntry }) => publicEntry);
+      };
+      const records = listOwnerRecordings(owner.cluster.stores[role].db, role);
+      if (req.path === '/demo/start' && req.method === 'POST') {
+        return res.json({
+          role,
+          live: mode === live,
+          checks: visibleChecks(),
+          searches: meter?.remaining(v.generation),
+          csrf,
+          expiry: v.expiry,
+          revision: v.revision,
+          attribution: media.attribution,
+          staging: media.staging,
+          catalog: library.catalog(role),
+          prepared: library.prepared,
+          initial: role === 'a' ? initial : undefined,
+          pairAlias: role === 'a' ? pairAlias : undefined,
+          event:
+            role === 'a'
+              ? records.map((rec) => ({
+                  ...serializeRecording(rec),
+                  cues: media.files.find((f) => f.sha256 === rec.sha256)?.cues ?? [],
+                }))
+              : [],
+          choices:
+            role === 'b' && !(mode === live && !boxes[v.slot]?.cleanup)
+              ? media.choices.map(({ id, label }) => ({ id, label, preview: preview(id) }))
+              : [],
+        });
+      }
+      if (req.path === '/demo/status' && read) {
+        return res.json({
+          searches: meter?.remaining(v.generation),
+          revision: v.revision,
+          checks: visibleChecks(),
+        });
+      }
+      if (
+        !read &&
+        meter?.remaining(v.generation) === 0 &&
+        (req.path === '/wishes' ||
+          req.path === '/solo/search' ||
+          (req.path === '/events' && req.body?.action === 'request'))
+      )
+        throw new ApiError(
+          'rate_limited',
+          'This visit has used its searches.',
+          'You can still review and play saved moments.',
+        );
+      if (req.path === '/demo/add' && role === 'b' && req.method === 'POST') {
+        if (mode === live && !boxes[v.slot]?.cleanup) throw forbidden();
+        const { choice } = assertExactKeys(req.body, ['choice']);
+        if (typeof choice !== 'string' || !media.choices.some((i) => i.id === choice)) throw forbidden();
+        owner.queue.add(choice);
+        setImmediate(tick);
+        return res.status(202).json({ queued: true });
+      }
+      if (read && role === 'b' && req.path.startsWith('/demo/choice/')) {
+        const choice = media.choices.find((c) => req.path === '/demo/choice/' + preview(c.id));
+        if (!choice) throw forbidden();
+        const file = media.files.find((f) => f.sha256 === choice.sha256)!;
+        choice.bytes();
+        return res.sendFile(file.privatePath, { cacheControl: false });
+      }
+      if (req.path.startsWith('/events/') || req.path === '/events') {
+        const allowed = read
+          ? /^\/events(?:\/[\w-]+\/(media|preview))?$/.test(req.path)
+          : req.method === 'POST' &&
+            (/^\/events\/[\w-]+\/playback$/.test(req.path) ||
+              (req.path === '/events' &&
+                [
+                  'request',
+                  'keep',
+                  'cancel',
+                  'retry',
+                  'offer',
+                  'prepare',
+                  'approve',
+                  'revoke',
+                  'decline',
+                ].includes(req.body?.action)));
+        if (!allowed) throw forbidden();
+        if (req.body?.action === 'request') limit(v.generation + '/event-search', 8);
+        library.authenticate(req, role);
+        library.events.bindVisit(req, () => slots.assert(v));
+        return next();
+      }
+      if (req.path.startsWith('/solo/') || req.path === '/solo') {
+        if (req.method === 'POST' && req.path === '/solo/search') limit(v.generation + '/search', 8);
+        if (/^\/solo\/memory/i.test(req.path)) {
+          if (req.path !== '/solo/memory/find' || req.method !== 'POST') throw forbidden();
+          limit(v.generation + '/memory', 12);
+        }
+        if (req.path === '/solo/settings' && req.body?.enabled !== true) throw forbidden();
+        library.authenticate(req, role);
+        library.bindVisit(req, () => slots.assert(v));
+        return next();
+      }
+      const mediaRequest = /^\/recordings\/([\w-]+)\/(media|captions)$/.exec(req.path);
+      if (read && mediaRequest) {
+        const id = mediaRequest[1]!;
+        if (mediaRequest[2] === 'media' && library.serve(req, res, role, id)) return;
+        const rec = records.find((r) => r.recordingId === id && r.versionId === req.query.version);
+        if (!rec || !(await recordingIsIntact(rec))) throw forbidden();
+        slots.assert(v);
+        const file = media.files.find((f) => f.sha256 === rec.sha256);
+        if (!file) throw forbidden();
+        if (mediaRequest[2] === 'captions') return res.json({ cues: file.cues });
+        return sendOriginal(
+          req,
+          res,
+          rec,
+          path.join(slots.directory(v.generation), role, role === 'b' ? 'imports' : 'media'),
+        );
+      }
+      if (
+        !(read
+          ? get(req.path)
+          : req.method === 'POST'
+            ? post(req.path)
+            : req.method === 'DELETE' && remove(req.path))
+      )
+        throw forbidden();
+      if (req.path !== '/consent' && (role === 'a') !== req.path.startsWith('/wishes')) throw forbidden();
+      if (req.method === 'POST' && req.path === '/wishes') {
+        const body = assertExactKeys(req.body, [
+          'pairAlias',
+          'versionId',
+          'startMs',
+          'selectedMs',
+          'endMs',
+          'confirmedQuestion',
+          'modelConsent',
+        ]);
+        if (body.pairAlias !== pairAlias || !records.some((r) => r.versionId === body.versionId))
+          throw forbidden();
+        limit(v.generation + '/search', 8);
+      }
+      const query = req.url.slice(req.path.length);
+      if (query && !/^\?revision=\d+$/.test(query)) throw forbidden();
+      if (req.method === 'POST' && req.path.endsWith('/save')) {
+        const { deadlineAt } = assertExactKeys(req.body, ['deadlineAt']);
+        if (deadlineAt === undefined) req.body = { deadlineAt: new Date(v.expiry).toISOString() };
+        else if (typeof deadlineAt !== 'string' || !(Date.parse(deadlineAt) <= v.expiry)) throw forbidden();
+      }
+      const headers: Record<string, string> = {};
+      for (const key of ['idempotency-key', 'if-match', 'range']) {
+        const value = req.get(key);
+        if (value && value.length <= 128) headers[key] = value;
+      }
+      const response = await owner[role](req.path + query, req.method, req.body, headers);
+      try {
+        slots.assert(v);
+      } catch (e) {
+        await response.body?.cancel();
+        throw e;
+      }
+      for (const name of ['etag', 'content-type', 'accept-ranges', 'content-range', 'retry-after']) {
+        const value = response.headers.get(name);
+        if (value) res.set(name, value);
+      }
+      res.status(response.status);
+      if (!response.body) return res.end();
+      await pipeline(Readable.fromWeb(response.body), res);
+    } finally {
+      finished = true;
+      release();
+    }
+  });
+  app.use(['/api/solo', '/api/events'], (req, res, next) => {
+    const raw =
+      req.headers.cookie
+        ?.split(';')
+        .map((s) => s.trim())
+        .find((s) => s.startsWith(cookie + '='))
+        ?.slice(cookie.length + 1) ?? '';
+    const visit = slots.get(raw);
+    if (visit.role !== req.countershotSession?.role) throw denied();
+    void handle(visit)
+      .then(({ library }) => {
+        slots.assert(visit);
+        return (req.baseUrl === '/api/events' ? library.events.router : library.router)(req, res, next);
+      })
+      .catch(next);
+  });
+  app.use('/api', () => {
+    throw forbidden();
+  });
+  app.use((req, res, next) => {
+    if (!/^\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:css|js|svg|woff2))?$/.test(req.path))
+      return res.sendStatus(404);
+    next();
+  });
+  app.use(express.static(path.resolve('dist/web-demo'), { dotfiles: 'deny', cacheControl: false }));
+  app.use(errorHandler);
+  return {
+    app,
+    tick,
+    slots,
+    async stop() {
+      closing = true;
+      clearInterval(timer);
+      clearInterval(expiry);
+      await pending;
+      for (const promise of running.values()) {
+        const instance = await promise.catch(() => null);
+        if (instance) {
+          await instance.library.stop();
+          await instance.owner.cluster.stop();
+        }
+      }
+      slots.close();
+    },
+  };
+}

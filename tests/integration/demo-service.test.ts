@@ -1,0 +1,325 @@
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { demoApplication } from '../../server/demo/service.js';
+import { fakeIndex } from '../support/pinecone.js';
+import { testFolder } from '../support/demo-box.js';
+import type { EventHome } from '../../shared/events.js';
+import { setTimeout as delay } from 'node:timers/promises';
+
+interface Session {
+  checks: { choice?: string; outcome: string }[];
+  csrf: string;
+  role: string;
+  choices: { preview: string }[];
+  event: { recordingId: string; versionId: string }[];
+  catalog: { recordings: { recordingId: string; versionId: string }[] };
+}
+
+test('two independent visitors, no arbitrary input, stale role and reset, and no access to another visitor’s media', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-visitors-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const bound = server.address();
+  assert.ok(bound && typeof bound !== 'string');
+  const origin = 'http://127.0.0.1:' + bound.port;
+  const providers = [testFolder('201'), testFolder('202')];
+  const { index, state } = fakeIndex();
+  const stopAt = Date.now() + 3600000;
+  let offset = 0;
+  const boot = () =>
+    demoApplication(
+      root,
+      origin,
+      { boxes: providers.map((p) => p.box), index },
+      stopAt,
+      () => Date.now() + offset,
+    );
+  let service = await boot();
+  server.on('request', service.app);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await service.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const call = (route: string, cookie = '', csrf = '', body?: object, site = origin) =>
+    fetch(origin + '/api/' + route, {
+      headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json', origin: site },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+  const start = async (cookie = '') => {
+    const response = await call('demo/start', cookie, '', {});
+    assert.equal(response.status, 200);
+    const data = (await response.json()) as Session;
+    assert.equal(JSON.stringify(data).includes('sprite.internal'), false);
+    return { ...data, cookie: response.headers.get('set-cookie')?.split(';')[0] ?? cookie };
+  };
+  const [one, two] = await Promise.all([start(), start()]);
+  const events = async (v: typeof one) => {
+    const response = await call('events', v.cookie, v.csrf);
+    assert.equal(response.status, 200);
+    return ((await response.json()) as EventHome).events[0]!;
+  };
+  assert.notEqual((await events(one)).id, (await events(two)).id);
+  assert.equal(
+    (
+      await call('events', one.cookie, one.csrf, {
+        action: 'invite',
+        eventId: (await events(one)).id,
+        revision: 1,
+      })
+    ).status,
+    403,
+  );
+  assert.notEqual(one.cookie, two.cookie);
+  const busy = await call('demo/start', '', '', {});
+  assert.equal(busy.status, 503);
+  assert.ok(Date.parse(((await busy.json()) as { retryAt: string }).retryAt) > Date.now());
+  assert.equal((await fetch(origin + '/assets/seat-01-DOkObdcH.mp4')).status, 404);
+  assert.equal((await call('demo/add', one.cookie, one.csrf, { choice: 'seat-01' })).status, 403);
+  assert.equal((await call('demo/choice/seat-01', one.cookie)).status, 403);
+  assert.equal((await call('demo/reset', one.cookie, two.csrf, {})).status, 403);
+  assert.equal((await call('demo/reset', one.cookie, one.csrf, {}, 'https://invalid.example')).status, 403);
+  for (const item of [one.event[0]!, one.catalog.recordings[0]!]) {
+    const url = 'recordings/' + item.recordingId + '/media?version=' + item.versionId;
+    assert.equal((await call(url, two.cookie)).status, 403);
+    const original = await call(url, one.cookie);
+    assert.equal(original.status, 200);
+    await original.body!.cancel();
+  }
+  assert.equal((await call('demo/role', one.cookie, one.csrf, { role: 'b' })).status, 200);
+  assert.equal((await call('demo/reset', one.cookie, one.csrf, {})).status, 403);
+  const switched = await start(one.cookie);
+  for (let i = 0; i < 90; i++) {
+    if (
+      (await events(switched)).reviews.length &&
+      (await events(two)).wishes.every((w) => w.status !== 'searching')
+    )
+      break;
+    await delay(300);
+  }
+  const prepared = await events(switched);
+  assert.equal(prepared.reviews.length, 1);
+  assert.equal(prepared.reviews[0]!.state, 'pending');
+  assert.equal(prepared.wishes.length, 0);
+  const otherSearch = await events(two);
+  const saved = (await (await call('wishes', two.cookie, two.csrf)).json()) as {
+    items: { keepLooking: boolean; state: string }[];
+  };
+  assert.equal(saved.items.filter((w) => w.keepLooking && w.state === 'waiting').length, 1);
+  assert.equal(otherSearch.moments.length, 0);
+  const proposal = prepared.reviews[0]!;
+  const decline = { action: 'decline', clipId: proposal.id, revision: proposal.revision };
+  assert.equal((await call('events', two.cookie, two.csrf, decline)).status, 404);
+  assert.equal((await call('events', one.cookie, switched.csrf, decline)).status, 200);
+  assert.equal((await events(switched)).reviews.length, 0);
+  const preview = 'demo/choice/' + switched.choices[0]!.preview;
+  assert.equal((await call('demo/status', one.cookie, one.csrf)).status, 401);
+  const video = await call(preview, one.cookie);
+  assert.equal(video.status, 200);
+  await video.body?.cancel();
+  assert.equal((await call('demo/choice/seat-01', one.cookie)).status, 403);
+  assert.equal((await call('demo/role', two.cookie, two.csrf, { role: 'b' })).status, 200);
+  assert.equal((await call(preview, two.cookie)).status, 403);
+  const other = await start(two.cookie);
+  assert.equal((await events(other)).reviews.length, 1);
+  assert.equal((await call('demo/role', two.cookie, other.csrf, { role: 'a' })).status, 200);
+  assert.equal(switched.role, 'b');
+  assert.equal(switched.event.length, 0);
+  assert.equal((await call('wishes', one.cookie)).status, 403);
+  assert.equal(
+    (await call('demo/add', one.cookie, switched.csrf, { choice: 'seat-01', folder: '201' })).status,
+    400,
+  );
+  assert.equal((await call('demo/add', one.cookie, switched.csrf, { choice: 'room-01' })).status, 403);
+  assert.equal((await call('recordings', one.cookie, switched.csrf, {})).status, 403);
+  assert.equal((await call('demo/role', one.cookie, switched.csrf, { role: 'a' })).status, 200);
+  const alex = await start(one.cookie);
+  assert.equal((await call('demo/role', one.cookie, alex.csrf, { role: 'b' })).status, 200);
+  const back = await start(one.cookie);
+  assert.equal((await call(preview, one.cookie)).status, 403);
+  assert.equal((await call('demo/reset', one.cookie, back.csrf, {})).status, 200);
+  assert.equal((await call('demo/status', one.cookie)).status, 401);
+  assert.equal((await call('demo/status', two.cookie)).status, 200);
+  await service.tick();
+  const next = await start();
+  assert.notEqual(next.event[0]!.recordingId, one.event[0]!.recordingId);
+  assert.equal(
+    (
+      await call(
+        'recordings/' + one.event[0]!.recordingId + '/media?version=' + one.event[0]!.versionId,
+        next.cookie,
+      )
+    ).status,
+    403,
+  );
+  assert.deepEqual((await start(two.cookie)).event, two.event);
+  assert.ok(providers.every((p) => p.flags.uploads === 0));
+  const add = async (choice: string) => {
+    assert.equal((await call('demo/add', next.cookie, next.csrf, { choice })).status, 202);
+    await service.tick();
+    const checks = (await (await call('demo/status', next.cookie, next.csrf)).json()) as {
+      checks: { status: string; outcome: string }[];
+    };
+    return checks.checks.at(-1)!;
+  };
+  assert.equal((await call('demo/role', next.cookie, next.csrf, { role: 'b' })).status, 200);
+  next.csrf = (await start(next.cookie)).csrf;
+  const wrong = await add('seat-02');
+  assert.equal(wrong.status, 'completed');
+  assert.equal(wrong.outcome, 'waiting');
+  const right = await add('seat-01');
+  assert.equal(right.status, 'completed');
+  assert.equal(right.outcome, 'review');
+  const reopened = await start(next.cookie);
+  assert.equal(reopened.checks.find((c) => c.choice === 'seat-01')?.outcome, 'review');
+  assert.equal(reopened.checks.find((c) => c.choice === 'seat-02')?.outcome, 'waiting');
+  assert.equal(
+    ((await (await call('reviews', next.cookie, next.csrf)).json()) as { items: unknown[] }).items.length,
+    1,
+  );
+  assert.equal((await call('demo/role', next.cookie, reopened.csrf, { role: 'a' })).status, 200);
+  const requester = await start(next.cookie);
+  assert.equal(requester.checks.length, 2);
+  assert.ok(requester.checks.every((c) => !('choice' in c)));
+  // Leave without resetting. On restart the expired session must be denied even
+  // while Box blocks erasure. Only the clean folder may be reused.
+  assert.equal(
+    providers.reduce((n, p) => n + p.data.size, 0),
+    2,
+  );
+  assert.ok(state.docs.size > 0);
+  server.removeListener('request', service.app);
+  await service.stop();
+  offset += 46 * 60000;
+  service = await boot();
+  server.on('request', service.app);
+  assert.equal((await call('demo/status', next.cookie)).status, 401);
+  await service.tick();
+  assert.equal(state.docs.size, 0);
+  assert.equal(service.slots.unused().length, 1);
+  assert.equal(service.slots.counts()[0]?.status, 'quarantine');
+  assert.equal(
+    providers.reduce((n, p) => n + p.data.size, 0),
+    2,
+  );
+  for (const p of providers) p.flags.deletion = true;
+  offset += 16000;
+  await service.tick();
+  assert.equal(service.slots.unused().length, 2);
+  assert.ok(providers.every((p) => p.data.size === 0));
+  assert.ok(fs.readdirSync(root).every((name) => !name.startsWith('visit-')));
+  assert.equal((await call('demo/status', next.cookie)).status, 401);
+});
+
+test('admission reserves both prepared decisions, preserves returns and rejects an unfunded visit', async (t) => {
+  const { meteredPlanner } = await import('../../server/agent/budget.js');
+  const { demoWatchdog } = await import('../../server/demo/watchdog.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-demo-meter-'));
+  const server = createServer();
+  let dispatched = 0;
+  const provider = createServer((req, res) => {
+    req.resume();
+    dispatched++;
+    res.end(
+      JSON.stringify({
+        choices: [{ finish_reason: 'stop', message: { content: '{"action":"whole"}' } }],
+        usage: { prompt_tokens: 212, completion_tokens: 9 },
+      }),
+    );
+  });
+  async function listen(s: ReturnType<typeof createServer>) {
+    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+    const bound = s.address();
+    assert.ok(bound && typeof bound !== 'string');
+    return 'http://127.0.0.1:' + bound.port;
+  }
+  const origin = await listen(server);
+  const endpoint = await listen(provider);
+  const planner = meteredPlanner(
+    path.join(root, 'meter.sqlite'),
+    {
+      provider: 'local-test',
+      model: 'test',
+      mode: 'gateway',
+      endpoint: async () => endpoint,
+    },
+    4,
+  );
+  let now = Date.now();
+  const release = 'a'.repeat(64);
+  const watchdog = demoWatchdog(
+    () => release,
+    () => now,
+  );
+  const service = await demoApplication(
+    path.join(root, 'demo'),
+    origin,
+    {
+      boxes: [testFolder('400').box, testFolder('401').box],
+      index: fakeIndex().index,
+    },
+    now + 3600000,
+    Date.now,
+    undefined,
+    undefined,
+    planner,
+    watchdog,
+  );
+  server.on('request', service.app);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await service.stop();
+    await planner.close();
+    provider.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const start = (cookie = '') =>
+    fetch(origin + '/api/demo/start', {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json' },
+      body: '{}',
+    });
+  assert.deepEqual(await (await fetch(origin + '/health')).json(), { demo: true, release });
+  assert.equal((await fetch(origin + '/ready')).status, 503);
+  const response = await start();
+  assert.equal(response.status, 200);
+  const { csrf } = (await response.json()) as Session;
+  const cookie = response.headers.get('set-cookie')!.split(';')[0]!;
+  for (let i = 0; i < 100 && dispatched < 2; i++) await delay(100);
+  assert.equal(dispatched, 2);
+  assert.equal((await start()).status, 503);
+  assert.equal(service.slots.unused().length, 1);
+  assert.equal((await start(cookie)).status, 200);
+  assert.equal(dispatched, 2);
+  assert.equal(
+    (
+      await fetch(origin + '/api/demo/reset', {
+        method: 'POST',
+        headers: {
+          cookie,
+          origin,
+          'content-type': 'application/json',
+          'x-csrf-token': csrf,
+        },
+        body: '{}',
+      })
+    ).status,
+    200,
+  );
+  await service.tick();
+  assert.equal(planner.capacity().free, 2);
+  assert.equal((await start()).status, 503);
+  assert.equal(service.slots.unused().length, 2);
+  now += 121000;
+  assert.equal((await fetch(origin + '/health')).status, 503);
+  await service.tick();
+  assert.equal((await fetch(origin + '/health')).status, 200);
+  fs.writeFileSync(path.join(root, 'demo', 'STOP'), '');
+  assert.equal((await fetch(origin + '/health')).status, 503);
+});

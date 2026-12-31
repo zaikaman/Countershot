@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { demoOrigin, demoListener, probeDemo, visitorWindow } from '../../server/demo/host.js';
+import { createWorkspaces } from '../../server/workspaces.js';
+import { testPlanner } from '../support/workspace-planner.js';
+
+const origin = 'https://countershot-demo-abcdef.sprites.app';
+const release = 'a'.repeat(64);
+test('demo link accepts only a dedicated host and leaves a cleanup window', () => {
+  const config = {
+    account: '23',
+    folders: ['1', '2'],
+    boxGateway: '',
+    pineconeGateway: '',
+    pineconeHost: '',
+    stopAt: Date.parse('2027-02-02T08:00:00Z'),
+  };
+  assert.equal(visitorWindow(config, config.stopAt - 3600000), config.stopAt - 1800000);
+  assert.throws(() => visitorWindow({ ...config, folders: ['1', '1'] }, 0));
+  assert.throws(() => visitorWindow(config, config.stopAt));
+  assert.throws(() => visitorWindow({ ...config, stopAt: config.stopAt + 1 }, 0));
+  assert.equal(demoOrigin(origin), origin);
+  for (const url of [
+    'http://localhost:4590',
+    origin + '/',
+    origin + '?token=abc',
+    origin + '.example.com',
+    origin + '#visit',
+    'https://countershot-planner-abc.sprites.app',
+    'https://name@countershot-demo-abc.sprites.app',
+  ]) {
+    assert.throws(() => demoOrigin(url));
+    assert.throws(
+      () =>
+        createWorkspaces(
+          '',
+          'https://workspace.example',
+          { publicRegistration: true },
+          undefined,
+          undefined,
+          testPlanner,
+          url,
+        ),
+      /separate Countershot sample/,
+    );
+  }
+});
+test('hosted demo accepts the configured host and rejects authorization credentials', async (t) => {
+  let calls = 0;
+  const server = demoListener(origin, (_req, res) => {
+    calls++;
+    res.end('ok');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const call = (headers: Record<string, string>) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = request('http://127.0.0.1:' + addr.port + '/health', { headers }, (r) => {
+        assert.equal(r.headers['referrer-policy'], 'no-referrer');
+        r.resume();
+        resolve(r.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  const host = new URL(origin).host;
+  assert.equal(await call({ host }), 200);
+  assert.equal(await call({ host: 'workspace.example' }), 403);
+  assert.equal(await call({ host, authorization: 'Bearer invalid' }), 403);
+  assert.equal(calls, 1);
+});
+test('external demo check distinguishes an unavailable slot from wrong builds and outages', async () => {
+  const routes: string[] = [];
+  const probe = (ready: boolean, expected = release) =>
+    probeDemo(origin, expected, async (url, init) => {
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(init?.redirect, 'error');
+      assert.equal(init?.headers, undefined);
+      routes.push(String(url));
+      if (url === origin + '/health') return Response.json({ release, demo: true });
+      assert.equal(url, origin + '/ready');
+      return Response.json({ release, ready }, { status: ready ? 200 : 503 });
+    });
+  assert.equal(await probe(true), true);
+  assert.equal(await probe(false), false);
+  assert.deepEqual(routes, [origin + '/health', origin + '/ready', origin + '/health', origin + '/ready']);
+  await assert.rejects(probe(true, 'b'.repeat(64)));
+  await assert.rejects(
+    probeDemo(origin, release, async () => Response.json({ demo: true, release }, { status: 503 })),
+  );
+  await assert.rejects(
+    probeDemo(origin, release, async () => Response.json({ release, demo: true, pad: 'X'.repeat(600) })),
+  );
+});
