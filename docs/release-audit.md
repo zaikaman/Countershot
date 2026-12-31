@@ -2,9 +2,45 @@
 
 ## Public visitor service
 
-[Try Countershot](https://countershot.fly.dev/) is open with [operator-managed shutdown](operations.md#visitor-service-and-manual-shutdown). The earlier service had been retired with STOP, no cleanup grant, no scheduler and no account link configuration. The new deployment pins the independent visitor manifest `e63c11d063d50c9dd36ee7d152134dc4594dae9c137e362caaeeec82a3850494` on both hosts. The [hosted record](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) distinguishes the five-session UI run from the final manual window smoke check. The AMI challenge is the tested media. Featured-pair V7 remains separate.
+[Try Countershot](https://countershot.fly.dev/) serves the Vazquez reveal and Xuanami wedding first look. [Main 40eed2d](https://github.com/zaikaman/Countershot/commit/40eed2debe5da303c547b0a1edb41dc81a45c6c0) passed 371 clean checks and [all four CI jobs](https://github.com/zaikaman/Countershot/actions/runs/53002271339). Verified the deployed Fly v29 HTML and JavaScript against the CI artifact. The separate visitor Sprite serves the expected script and manifest `e37e00663249be0d2c90f9c54f81df00f1bd25329a04ecb0dca7059ec60d5c82`. See [release evidence](../specs/002-restore-discovery/evidence.md#family-and-wedding-release).
 
-The production account integration uses direct Deepgram and WorkOS routes. Fly connector probes were isolated from it. The visitor service uses its own Box, Pinecone data plane and planner connectors. A separate Box cleanup app handles receipt-bound deletion. Both newer account services remain unavailable to visitors.
+Desktop Chrome and emulated phone used the signed-out homepage and example. The family reaction is visible only on camera two. The matched offset differs from the independent balloon cue by 8 ms. In one visitor session Jo sent two recordings, closing the tab after each. The first produced ambiguous timing. The second produced one private review. Jo approved seconds 4–10. Alex could watch both sides with one soundtrack. Jo revoked in 697 ms and Alex returned to history without playback. No physical phone tested.
+
+**Operational risk.** One planner call took 32 seconds upstream. The 12-second client timeout left a pending receipt and temporarily stopped new admissions. Reconciled the one charge against four key-scoped provider records, keeping all attempts counted. Admission recovered. A further missing receipt would require the [same operator check](operations.md#visitor-service-and-manual-shutdown).
+
+| Partner | What the judge can verify | Boundary and reused checks |
+| --- | --- | --- |
+| Box | The Fly connector delivered both named uploads for verification while the tab was closed. | Only these two files can enter Box. Gateway deletion denied. A separate restricted grant handles cleanup. |
+| Pinecone | The custom connector retrieved candidate sound windows for the wedding search. Ambiguity kept the wish open. | Scoped to one index. Earlier live dense, sparse and fused queries, rejection of cross-scope results and deletion verified. Countershot decides timing locally. |
+| Deepgram | Direct opt-in on v28 found the Spanish phrase at 1.04 s. Muted jump, withdrawal and test upload deletion passed. | Unchanged account boundary. Earlier isolated gateway allowed listen, denied projects and rejected visitor access. |
+| WorkOS | Signed in to a linked owner on v29. Prior direct AuthKit return, explicit join, two delivered audit decisions and active revocation within 863 ms. | Sign-in alone grants no access. Earlier isolated connector rejected organization and visitor requests and deduplicated replay. |
+
+[Hosted partner evidence](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) distinguishes the direct account calls from the connector probes. No new WorkOS email or paid speech trial. Neither service runs in the samples. The [entry draft](entry-draft.md) and 114-second captioned film remain private. No social post or contest submission.
+
+The operator owns manual shutdown. Five one-hour slots, 12 starts per rolling hour and four planning reservations per visit. At 17:10 UTC there were 69/460 attempts used, zero pending, no holds, no active sessions, five empty Box folders, empty Trash and no records in 20 Pinecone namespaces. The 17:00 scheduled check exited 0. Monitor the monthly Sprite limit, planner receipts, namespace count and grant renewal. Keep Fly v28 and visitor pin `1c27919e…` together for rollback.
+
+## Historical v28 visitor checks
+
+[Try Countershot](https://countershot.fly.dev/) is open. [Main 5a084d4](https://github.com/zaikaman/Countershot/commit/5a084d467083f8f004cda1e1c2194cf914139e6f) passed 371 local checks and [all four workflow jobs](https://github.com/zaikaman/Countershot/actions/runs/52993493965). The account runs Fly v28. Its HTML and script matched the tested CI artifact. The separate public Sprite and account admission use visitor manifest `1c27919e388c6c4c348eb02633420ffb27fc6422b5b22eea437c7bf2711a2fe3`. The served script matched the visitor package. See [checks, fixes and rollback](../specs/002-restore-discovery/evidence.md#judge-and-release-pass).
+
+A signed-out visitor on desktop and an independent emulated phone each entered with one click, changed the Christmas question and mark, consented and revealed the second camera. Balloon gave no new match. Resetting the phone left the desktop wish intact. During two separate absences the Sprite checked Jo’s Box uploads. The first had ambiguous timing. The second produced one private proposal. Jo listened and approved seconds 5–11 for Alex. Both views advanced with one soundtrack. Revoke returned 204 in 301 ms. On return Alex had history and no playback button. That time measures the request. The separate two-account trial measures active playback loss.
+
+### What each service proved
+
+| Service | Verified use | Denial or limit |
+| --- | --- | --- |
+| Box | Dedicated Sprite connector for the offered AMI takes. The worker verifies each arrival. A separate cleanup grant removes only receipted inputs. | The [earlier gateway test](private-demo-setup.md) denied deletion. A read-only account grant separately returned 403 for content. No permission expansion. |
+| Pinecone | Custom Sprite connector scoped to one index. [Live probe](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) covered dense, sparse and fused retrieval and deletion. | The probe rejected cross-scope results. Only deterministic checks on recordings establish timing. |
+| Deepgram | Direct account speech request after opt-in on v28. Spanish phrase found at 1.04 s. Muted preview, withdrawal and test upload deletion verified. | Prior isolated native gateway permitted listen, denied projects and denied the visitor with 403. No transcripts in alignment. |
+| WorkOS | Direct AuthKit and Audit Logs. Checked linked status after password login on v28. [Earlier hosted verification](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) covered email return, explicit invitation, both delivered decisions and withdrawal within 863 ms. | The temporary custom staging connector deduplicated a replay. Organization and visitor requests returned 403. The connector was removed. Sign-in alone grants no invitation or playback. |
+
+The WorkOS exchange and gateway probes are reused for unchanged boundaries. Neither account integration runs in the visitor or legacy sample. Account identities and audit history remain under operator control. No new invitations, email codes or public media were sent.
+
+### Operating limits and decision
+
+Keep the [operator-managed window](operations.md#visitor-service-and-manual-shutdown) open within the approved caps. Five slots, one hour per visit, 12 starts per rolling hour and at most 99 more full four-attempt reservations at the 15:59 reading. No scheduled shutdown. The operator owns provider monitoring, renewal, rollback and retirement. The 16:00 UTC automation exited 0. Both test visits ended. No holds, pending costs, Box inputs, Trash entries or Pinecone records remained. Watch the 19 empty namespaces and monthly spend. Roll back the visitor directory and account manifest pin together. The previous visitor code and image are retained.
+
+Both UI trials used desktop Chrome with phone emulation where indicated. The unattended Box checks were immediate queued jobs. Independent scheduled-wake and full-capacity evidence is reused. No physical phone or fresh WorkOS code exchange claimed. The private film uses only the staged AMI workshop for the visitor story. Keep the Christmas pair in-app. No film publication, contest submission or social post authorized.
 
 ## Public account release
 

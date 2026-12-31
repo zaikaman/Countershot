@@ -1,5 +1,22 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**T080–T083 verified on [40eed2d](https://github.com/zaikaman/Countershot/actions/runs/53002271339).** [Try Countershot](https://countershot.fly.dev/) is available on Fly v29 with visitor manifest `e37e0066…`. See [release audit](../../docs/release-audit.md#public-visitor-service) and [latest evidence](evidence.md#family-and-wedding-release). Earlier package, closure and STOP notes are historical.
+
+- Desktop and emulated phone passed the Vazquez reveal. Xuanami’s first look replaced the public AMI challenge. Box and Pinecone supported two real arrivals while the tab was closed, one private review, six-second approval, replay and withdrawal. Signed in to the linked test owner. Reused hosted Deepgram opt-in, WorkOS return, audit delivery and connector denials for unchanged account paths.
+- A 32-second planner call paused new visits until its receipt was reconciled. Use [operator recovery and shutdown](../../docs/operations.md#visitor-service-and-manual-shutdown) if it recurs. Five slots, 69/460 attempts used, no pending charges, clean folders and index. Operator monitors provider limits, refresh and monthly spend.
+- Private 1:54 film and five-file ZIP under ignored `receipts/judge-002/`. The [entry draft](../../docs/entry-draft.md) needs a separately approved tagged post URL, applicant details and submission approval. No public film authorization. Leave T089–T093 and other deferred work untouched.
+
+## Superseded v28 handoff
+
+**Agent 7 completed T080–T083 on 31 December UTC.** [Try Countershot](https://countershot.fly.dev/) is serving [5a084d4](https://github.com/zaikaman/Countershot/actions/runs/52993493965) on Fly v28 and visitor manifest `1c27919e…`. See the [release audit](../../docs/release-audit.md#public-visitor-service) and [judge evidence](evidence.md#judge-and-release-pass). The previous AMI-only package is rollback material. Current evidence supersedes earlier open gates and STOP notes.
+
+- Signed-out desktop and emulated phone passed the Christmas reveal, AMI personal discovery and session isolation. Hosted Box through the Sprite and scoped Pinecone retrieval supported the drawing challenge. Ambiguous first take, one review on second arrival, six-second approval, paired replay and withdrawal passed. The Box connector cannot perform cleanup. The separate cleanup grant emptied the folders and Trash. No Pinecone records remained.
+- Signed in to the linked test owner with a password, found the synthetic Spanish phrase through direct Deepgram, withdrew and deleted the upload. Reused unchanged direct WorkOS email return and both delivered decisions plus isolated connector denials. No physical handset or fresh passwordless test.
+- Operator owns [manual shutdown](../../docs/operations.md#visitor-service-and-manual-shutdown). Five one-hour visits, quarter-hour worker enabled, 61/460 attempts used at 15:59, zero pending. Monitor provider limits, unused namespaces, credential refresh and spend across the month boundary. Keep both account providers off in the samples.
+- Private package under ignored `receipts/judge-002/`. The [entry draft](../../docs/entry-draft.md) needs a separately approved tagged post URL, applicant details and submission approval. Film publication also needs permission. No Christmas footage in promotion. Public release is complete. Leave T089–T093 and the full backlog deferred.
+
+## Earlier handoffs
+
 **Public hackathon follow-up.** [Try Countershot](https://countershot.fly.dev/) is open with five one-hour slots and manual shutdown by the operator. No scheduled closure. Follow [operations](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse the [production evidence](evidence.md#production-visitor-and-connector-checks) for the account V8, Fly connector probes, scheduled worker and AMI flow. Do not reinstate earlier STOP instructions during normal operation. Watch provider quotas, remaining planner attempts, unknown receipts, Box refresh and the monthly demo spend limit. The account services remain direct. This hosted evidence predates the Christmas pair. No physical-device claim.
 
 **Production follow-up, 31 December 2026.** The operator subsequently authorized push and deployment of the partner changes. The public account build now requires Deepgram, WorkOS Magic Auth and audit routing at startup. See [operations](../../docs/operations.md#production-and-rollback) for credential boundaries. Check the latest main workflow and hosted verification before relying on the release. Visitor admission and the separate competition release pass remain independent.
@@ -8,7 +25,7 @@
 
 ## Hackathon routing
 
-**Next up is Agent 7, T080–T083 only.** Follow [tasks](tasks.md) and review [Agent 6 evidence](evidence.md#v7-the-christmas-clue) before any release work. Agent 6 completed T076–T079 locally from `2d94de7`. No hosted changes or live partner trials. Keep both samples signup-free with speech and AuthKit off. Preserve separate draft, invitation, sharing, withdrawal and export decisions.
+**Historical assignment to Agent 7, T080–T083 only.** Follow [tasks](tasks.md) and review [Agent 6 evidence](evidence.md#v7-the-christmas-clue) before any release work. Agent 6 completed T076–T079 locally from `2d94de7`. No hosted changes or live partner trials. Keep both samples signup-free with speech and AuthKit off. Preserve separate draft, invitation, sharing, withdrawal and export decisions.
 
 **Earlier Agent 5.5 checks**
 
