@@ -291,6 +291,8 @@ export function createWorkspaces(
       status: 'ok',
       registration: true,
       ...(partners.auth && { authKit: true }),
+      ...(partners.speech && { deepgram: true }),
+      ...(partners.audit && { auditLogs: true }),
       ...(demoOrigin && { demoOrigin }),
       ...(mail && { guestAccess: true }),
       ...(box && { boxDiscovery: true }),

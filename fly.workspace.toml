@@ -9,6 +9,14 @@ kill_timeout = "30s"
 [env]
   COUNTERSHOT_ORIGIN = "https://countershot.fly.dev"
   COUNTERSHOT_REGISTRATION = "public"
+  # Credentials, client and private audit routing are staged separately in Fly secrets.
+  DEEPGRAM_ENABLED = "true"
+  DEEPGRAM_RETENTION_VERIFIED = "true"
+  DEEPGRAM_APPROVED_SECONDS = "36000"
+  WORKOS_AUTH_ENABLED = "true"
+  WORKOS_REDIRECT_URI = "https://countershot.fly.dev/auth/workos/callback"
+  WORKOS_AUDIT_ENABLED = "true"
+  WORKOS_AUDIT_CONTEXT_VERIFIED = "true"
   # External schedule in infra/workspace-schedule.cron.txt. The token is a separate secret.
   COUNTERSHOT_WAKE_INTERVAL = "900"
 

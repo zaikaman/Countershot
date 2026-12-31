@@ -6,6 +6,23 @@ export interface Partners {
 }
 
 export function partnerConfig(env: NodeJS.ProcessEnv, origin: string): Partners {
+  const config = configuredPartners(env, origin);
+  // Validate before opening the volume or accepting traffic. This never calls a provider.
+  if (env.NODE_ENV === 'production') {
+    const missing: string[] = [];
+    if (origin !== 'https://countershot.fly.dev') missing.push('COUNTERSHOT_ORIGIN');
+    if (!config.speech || !/^[a-zA-Z0-9_-]{32,128}$/.test(config.speech.key))
+      missing.push('DEEPGRAM_API_KEY, speech enablement, retention or seconds limit');
+    if (!config.auth || !/^sk_[a-zA-Z0-9_-]{24,}$/.test(config.auth.key))
+      missing.push('production WORKOS_API_KEY, WORKOS_CLIENT_ID, AuthKit enablement or callback');
+    if (!config.audit)
+      missing.push('WORKOS_AUDIT_ORGANIZATION_ID, audit enablement or context');
+    if (missing.length) throw Error('Missing or invalid production configuration for ' + missing.join(' / '));
+  }
+  return config;
+}
+
+function configuredPartners(env: NodeJS.ProcessEnv, origin: string): Partners {
   const config: Partners = {};
   if (origin !== 'https://countershot.fly.dev') return config;
   const seconds = Number(env.DEEPGRAM_APPROVED_SECONDS);

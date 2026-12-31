@@ -467,3 +467,34 @@ test('only an explicitly authorized HTTPS account can configure partner operatio
     /managed search agent/,
   );
 });
+
+test('production requires speech, Magic Auth and audit credentials before serving', () => {
+  const origin = 'https://countershot.fly.dev';
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: 'production',
+    DEEPGRAM_API_KEY: randomUUID(),
+    DEEPGRAM_ENABLED: 'true',
+    DEEPGRAM_APPROVED_SECONDS: '36000',
+    DEEPGRAM_RETENTION_VERIFIED: 'true',
+    WORKOS_AUTH_ENABLED: 'true',
+    WORKOS_API_KEY: 'sk_' + randomUUID(),
+    WORKOS_CLIENT_ID: 'client_production',
+    WORKOS_REDIRECT_URI: origin + '/auth/workos/callback',
+    WORKOS_AUDIT_ENABLED: 'true',
+    WORKOS_AUDIT_ORGANIZATION_ID: 'org_production',
+    WORKOS_AUDIT_CONTEXT_VERIFIED: 'true',
+  };
+  const partners = partnerConfig(env, origin);
+  assert.ok(partners.auth && partners.audit && partners.speech);
+  for (const key of Object.keys(env).filter((k) => k !== 'NODE_ENV')) {
+    assert.throws(() => partnerConfig({ ...env, [key]: undefined }, origin), /invalid production/);
+  }
+  for (const override of [
+    { WORKOS_API_KEY: 'sk_test_' + randomUUID() },
+    { DEEPGRAM_API_KEY: ' ' },
+    { WORKOS_REDIRECT_URI: origin + '/other' },
+    { DEEPGRAM_APPROVED_SECONDS: '0' },
+  ]) assert.throws(() => partnerConfig({ ...env, ...override }, origin), /invalid production/);
+  assert.throws(() => partnerConfig(env, 'https://elsewhere.invalid'), /COUNTERSHOT_ORIGIN/);
+  assert.deepEqual(partnerConfig({}, 'http://localhost:4100'), {});
+});

@@ -58,7 +58,7 @@ Save-VerificationRecord
 Write-Host "Testing snapshot $identity in $root"
 # The child PowerShell process owns its environment. Never inherit provider credentials or test overrides.
 foreach ($entry in Get-ChildItem Env:) {
-  if ($entry.Name -match '^(COUNTERSHOT_|SPRITE|FLY_|AI_|OPENAI_|BOX_|PINECONE_|VITE_|PLAYWRIGHT_|NODE_OPTIONS|FORCE_COLOR|NODE_ENV|NODE_PATH)') {
+  if ($entry.Name -match '^(COUNTERSHOT_|SPRITE|FLY_|AI_|OPENAI_|DEEPGRAM_|WORKOS_|BOX_|PINECONE_|VITE_|PLAYWRIGHT_|NODE_OPTIONS|FORCE_COLOR|NODE_ENV|NODE_PATH)') {
     [Environment]::SetEnvironmentVariable($entry.Name,$null,'Process')
   }
 }

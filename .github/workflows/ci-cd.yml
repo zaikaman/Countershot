@@ -120,7 +120,16 @@ jobs:
           '@
           $preload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe))
           $dummy = 'fm2_' + [guid]::NewGuid().ToString('N')
-          docker run --detach --rm --name smoke --publish 127.0.0.1:8080:8080 --tmpfs /data -e COUNTERSHOT_ORIGIN=https://countershot.fly.dev -e COUNTERSHOT_REGISTRATION=public -e COUNTERSHOT_PLANNER_URL=https://countershot-planner-smoke.sprites.app -e "COUNTERSHOT_PLANNER_TOKEN=$dummy" -e "NODE_OPTIONS=--import=data:text/javascript;base64,$preload" $env:IMAGE
+          # Read the actual release switches. Disposable values exist only in this smoke container.
+          $options = @()
+          foreach ($line in Get-Content fly.workspace.toml) {
+            if ($line -match '^\s*((?:WORKOS|DEEPGRAM)_[A-Z_]+)\s*=\s*"([^"]+)"\s*$') {
+              $options += @('-e', ($Matches[1] + '=' + $Matches[2]))
+            }
+          }
+          $options += @('-e', "DEEPGRAM_API_KEY=$dummy", '-e', "WORKOS_API_KEY=sk_$dummy",
+                        '-e', "WORKOS_CLIENT_ID=client_$dummy", '-e', "WORKOS_AUDIT_ORGANIZATION_ID=org_$dummy")
+          docker run --detach --rm --name smoke --publish 127.0.0.1:8080:8080 --tmpfs /data @options -e COUNTERSHOT_ORIGIN=https://countershot.fly.dev -e COUNTERSHOT_REGISTRATION=public -e COUNTERSHOT_PLANNER_URL=https://countershot-planner-smoke.sprites.app -e "COUNTERSHOT_PLANNER_TOKEN=$dummy" -e "NODE_OPTIONS=--import=data:text/javascript;base64,$preload" $env:IMAGE
           try {
             $headers = @{ Host = 'countershot.fly.dev' }
             for ($attempt = 1; $attempt -le 15; $attempt++) {
@@ -132,7 +141,7 @@ jobs:
                 Start-Sleep -Seconds 2
               }
             }
-            if ($health.status -ne 'ok' -or !$health.registration) { throw 'Image health check failed' }
+            if ($health.status -ne 'ok' -or !$health.registration -or !$health.deepgram -or !$health.authKit -or !$health.auditLogs) { throw 'Image health check failed' }
             Invoke-WebRequest http://127.0.0.1:8080/app -Headers $headers -OutFile smoke.html
             if ((Get-FileHash smoke.html).Hash -ne (Get-FileHash dist/web/index.html).Hash) { throw 'Unexpected image frontend' }
           } finally {
@@ -162,6 +171,10 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if (!$env:FLY_API_TOKEN) { throw 'Missing production environment secret FLY_API_TOKEN' }
+          $names = (./flyctl secrets list -a countershot --json | ConvertFrom-Json).name
+          foreach ($key in 'DEEPGRAM_API_KEY','WORKOS_API_KEY','WORKOS_CLIENT_ID','WORKOS_AUDIT_ORGANIZATION_ID') {
+            if ($key -cnotin $names) { throw "Missing production Fly secret $key" }
+          }
           ./flyctl auth docker
           docker push $env:IMAGE
           ./flyctl deploy -a countershot -c fly.workspace.toml --image $env:IMAGE --ha=false --no-public-ips --wait-timeout 180s
@@ -171,7 +184,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $health = Invoke-RestMethod https://countershot.fly.dev/health -MaximumRetryCount 6 -RetryIntervalSec 3
-          if ($health.status -ne 'ok' -or !$health.registration -or $health.privateSetup) { throw 'Production health check failed' }
+          if ($health.status -ne 'ok' -or !$health.registration -or $health.privateSetup -or !$health.deepgram -or !$health.authKit -or !$health.auditLogs) { throw 'Production health check failed' }
           Invoke-WebRequest "https://countershot.fly.dev/app?release=$env:GITHUB_SHA" -OutFile public.html
           if ((Get-FileHash public.html).Hash -ne (Get-FileHash dist/web/index.html).Hash) { throw 'Production frontend differs from tested build' }
           "Verified [Countershot](https://countershot.fly.dev/) on $env:IMAGE" >> $env:GITHUB_STEP_SUMMARY
