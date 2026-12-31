@@ -39,19 +39,19 @@ for (const entry of fs.readdirSync('dist/web-demo', { recursive: true, withFileT
     throw Error('Unexpected web asset');
   files.add(file);
 }
-const dir = 'fixtures/cleared/';
+const dir = 'fixtures/party/';
 const manifest = fs.readFileSync(dir + 'manifest.json');
 if (
   createHash('sha256').update(manifest).digest('hex') !==
-  'ebc1bbc091329495cc60b302d48a5a25bafbf208a46550bbab01a41185b5ba94'
+  '43438996adf24fe6351cda9a0f684344edadf7edda698aca7e80c27ae82f10f7'
 )
   throw Error('Clearance changed');
 files.add(dir + 'manifest.json');
-const visitorDir = 'fixtures/visitor/';
+const visitorDir = 'fixtures/reveal/';
 const visitor = fs.readFileSync(visitorDir + 'manifest.json');
 if (
   createHash('sha256').update(visitor).digest('hex') !==
-    '58ce9e559d30a3169bbf89fb697ef9e1ba338eba7d3cafcccd864a0eeca9732e'
+    'ea12db0a0e8e9db8308f730c6ae8799ef1e679dd51dee012663e22c07e77673b'
 )
   throw Error('Visitor clearance changed');
 files.add(visitorDir + 'manifest.json');
@@ -59,15 +59,15 @@ files.add(visitorDir + 'manifest.json');
   // Bundle prepared features, never evaluation cases or expected answers.
   const { memoryFormat } = await import('../dist/server/memory.js');
   const evidence = {
-    'room-01': 'cc5b00a1345a30dc1908625d9f0d14068d616af3b9df3d1624f08ecf4d552df0',
-    'room-02': 'd5a32daeaede2df017bbc369d51ce41da7322b4fcb04fa2fbe64afcd6539a3c8',
-    'room-03': '112279117854632da19f0154f04bd4c59636c97dce2c7728efe73437938fa5b3',
-    'seat-02': 'f3c6c2918c8eea8f8619523eccc2e97a159c9885db385f79d8755ab7f9dbc4a8',
+    'room-01': 'e3f445a67746c642b3a00c36c743c223861df1cb735dcb5a28b81d58b0dba4fb',
+    'room-02': 'b48def7b7c1d50991b513a52cc24c7822de2addad128fcba20dd0811e9204905',
+    'room-03': '5696ba10f9ffb51ff4eb8a833cd5e96e35da584f25ebcc2cca7a35e19aeb8361',
+    'seat-02': '8c80671dfd2cf1ff0dd270cc118c9b87b62807ab807ef9b7fd9a79ac4b174758',
   };
   const games = {
-    clue: 'dd3d16c5afc2ab0547a314ab7be9fabf04426c0d5ada88d3efa369506ccb79c1',
-    guess: 'f2d1f93e8e1af5f87413285921cebac02e8bee6c437ae0f0d8dba4a0e4ad04a8',
-    balloon: '0cd949875b014945508a1fead5c6d254927b6494c7fc2eb901013d260bb88927',
+    clue: '67f01cb852c94ca68e79e05d9f7bd6f720d243e1dfefde951a90eb8769089596',
+    guess: '21dc3bf18c4a59677ef63b0ac92f93a490e1db5c3dd3497c4ff473edda92b463',
+    balloon: '88dbdd5e4b49feee91f2861cf8ad7ca1442a91f40a6ef99cfba3e955e11cac08',
   };
   for (const [alias, expected] of Object.entries({ ...evidence, ...games })) {
     const game = Object.hasOwn(games, alias);
@@ -106,7 +106,7 @@ for (const entry of fs.readdirSync('dist/web', { recursive: true, withFileTypes:
   const file = path.relative('.', path.join(entry.parentPath, entry.name)).replaceAll('\\', '/');
   if (!/^dist\/web\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:woff2|js|css|svg))$/.test(file)) {
     const jpg = /^dist\/web\/assets\/(\d+-[0-9a-f]+)-[\w-]+\.jpg$/.exec(file);
-    const clip = /^dist\/web\/assets\/((?:room|seat)-01)-[\w-]+\.mp4$/.exec(file);
+    const clip = /^dist\/web\/assets\/((?:room|seat)-02)-[\w-]+\.mp4$/.exec(file);
     const source = jpg ? 'web/src/photos/' + jpg[1] + '.jpg' : clip ? dir + clip[1] + '.mp4' : null;
     if (!source || !fs.readFileSync(file).equals(fs.readFileSync(source)))
       throw Error('Unexpected account asset');

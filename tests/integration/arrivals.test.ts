@@ -176,7 +176,7 @@ for (const first of ['seat-02', 'seat-01'])
       );
     const { pairAlias } = await ok<{ pairAlias: string }>(a('pairs/current'));
     const { versionId } = await ok<{ versionId: string }>(
-      a('recordings', 'POST', fs.readFileSync('fixtures/cleared/room-01.mp4'), undefined, {
+      a('recordings', 'POST', fs.readFileSync('fixtures/party/room-01.mp4'), undefined, {
         'x-collection-alias': 'alex-local',
       }),
     );
@@ -184,10 +184,10 @@ for (const first of ['seat-02', 'seat-01'])
       a('wishes', 'POST', {
         pairAlias,
         versionId,
-        startMs: 7000,
-        selectedMs: 11000,
-        endMs: 15000,
-        confirmedQuestion: 'Who laughed at the drawing?',
+        startMs: 4000,
+        selectedMs: 8000,
+        endMs: 12000,
+        confirmedQuestion: 'Did he kiss her hand?',
       }),
     );
     assert.equal(miss.state, 'miss');
@@ -200,7 +200,10 @@ for (const first of ['seat-02', 'seat-01'])
       assert.equal(queue.statuses().at(-1)?.status, 'completed');
       const read = await ok<Wish>(a(url));
       assert.equal(read.wishId, w.wishId);
-      assert.equal(read.state, choice === 'seat-02' && flags.uploads === 1 ? 'waiting' : 'review');
+      if (choice === 'seat-02' && flags.uploads === 1) {
+        assert.equal(read.state, 'incomplete');
+        assert.equal((await ok<{ items: unknown[] }>(b('reviews'))).items.length, 0);
+      } else assert.equal(read.state, 'review');
     }
     assert.ok(state.calls.some((c) => c.name === 'search' && c.body.top_k === 20 && c.body.fusion));
     const { items } = await ok<{ items: { reviewId: string; deadlineAt: string }[] }>(b('reviews'));
@@ -219,7 +222,7 @@ for (const first of ['seat-02', 'seat-01'])
       b(
         review + '/preview',
         'POST',
-        { startMs: 10000, endMs: 16000, label: 'Across the table', expiry: items[0]!.deadlineAt },
+        { startMs: 7000, endMs: 13000, label: 'Garden camera', expiry: items[0]!.deadlineAt },
         1,
       ),
     );
@@ -253,7 +256,7 @@ for (const first of ['seat-02', 'seat-01'])
     const r = await a(url);
     const { release } = (await r.json()) as { release: Release };
     assert.equal(release.durationMs, 6000);
-    assert.ok(Math.abs(release.startA - 8000) < 100);
+    assert.ok(Math.abs(release.startA - 5000) < 100);
     // The live gateway took hundreds of milliseconds per Box check. Make the
     // delay deterministic and assert it is charged once from request start.
     const requestStart = now;

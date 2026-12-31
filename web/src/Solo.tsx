@@ -355,7 +355,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
       source: media(a),
       original,
       personal: { match, target: media(b), durationMs: b.durationMs, plan },
-      // A marked guess needs its setup. The pin still jumps directly to the chosen frame.
+      // A marked moment needs its setup. The pin still jumps directly to the chosen frame.
       current: feature ? match.startMs : original ? Math.round(original.currentTime * 1000) : match.instantMs,
       play: true,
       view: {
@@ -494,7 +494,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   const found = state?.wishes.filter((w) => w.status === 'found' && w.match) ?? [];
   const paused = state?.wishes.some((w) => w.status === 'found' && !w.match);
   const hits = state?.discoveries ?? [];
-  const title = feature ? 'The Christmas clue' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
+  const title = feature ? 'The big reveal' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
   if (prepared && page === 'wishes' && state && !state.wishes.length && !issue)
     return (
       <a className="demo-link" href="#discoveries">
@@ -529,7 +529,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
           </a>
         )}
       </div>
-      {feature && <p className="sample-setting">Listen for the off-camera guess.</p>}
+      {feature && <p className="sample-setting">You caught the pop. Who caught the cheering?</p>}
       {home && inbox > 0 && (
         <a href="#inbox" className="solo-incoming">
           <Icon name="inbox" />
@@ -695,7 +695,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       video.focus({ preventScroll: true });
                       void video.play().catch(() => setMessage('Press Play on the video to listen.'));
                     }}>
-                      <Icon name="play" /> Play the clue
+                      <Icon name="play" /> Play the countdown
                     </button>
                   )}
                   {caption && (!feature || listened) && <p className="cs-caption-overlay">{caption.text}</p>}
@@ -783,8 +783,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                     </h2>}
                     {!feature && searches !== 0 && (
                       <p>
-                        {prepared && selected.perspectiveLabel === 'Beside the board'
-                          ? 'The camera missed the table, but it caught the laughter. Did another camera see it?'
+                        {prepared && selected.perspectiveLabel === 'Before the countdown'
+                          ? 'Someone started the countdown early. Can you spot them in another recording?'
                           : 'Pause at a sound both cameras caught. We’ll check your library for the same instant.'}
                       </p>
                     )}

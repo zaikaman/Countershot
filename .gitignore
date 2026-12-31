@@ -70,6 +70,14 @@ fixtures/held-out/
 !fixtures/visitor/clue.mp4
 !fixtures/visitor/guess.mp4
 !fixtures/visitor/balloon.mp4
+!fixtures/reveal/clue.mp4
+!fixtures/reveal/guess.mp4
+!fixtures/reveal/balloon.mp4
+!fixtures/party/room-01.mp4
+!fixtures/party/room-02.mp4
+!fixtures/party/room-03.mp4
+!fixtures/party/seat-01.mp4
+!fixtures/party/seat-02.mp4
 
 # Test and browser artifacts
 playwright-report/

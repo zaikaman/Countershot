@@ -50,8 +50,8 @@ export function verifyQueryFiles(root: string, expected: Record<string, string>)
 // room-02, while the withheld Box arrival has no personal index.
 export function verifyPreparedIndexes(files: Record<string, string>) {
   const sources = [
-    'cleared/room-01', 'cleared/room-02', 'cleared/room-03', 'cleared/seat-02',
-    'visitor/clue', 'visitor/guess', 'visitor/balloon',
+    'party/room-01', 'party/room-02', 'party/room-03', 'party/seat-02',
+    'reveal/clue', 'reveal/guess', 'reveal/balloon',
   ];
   const indexes = new Set(Object.keys(files).filter(name => name.startsWith('dist/prepared-memory/')));
   for (const source of sources) {

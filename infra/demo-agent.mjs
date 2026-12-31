@@ -125,10 +125,10 @@ async function run() {
     const data = {
       pairAlias,
       versionId,
-      startMs: 7000,
-      selectedMs: 11000,
-      endMs: 15000,
-      confirmedQuestion: 'What happened just after the guess?',
+      startMs: 4000,
+      selectedMs: 8000,
+      endMs: 12000,
+      confirmedQuestion: 'Did he kiss her hand?',
     };
     phase = 'consent';
     const denied = await owner.a('/wishes', 'POST', data);

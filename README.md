@@ -1,12 +1,12 @@
 # Countershot
 
-You filmed the drawing. Someone else filmed the reaction. **[Try Countershot](https://countershot.fly.dev/)** to find out what happened on the other side of the table. No account or uploads needed.
+You filmed the balloon pop. Who caught the family’s reaction? **[Try Countershot](https://countershot.fly.dev/)** to find the other camera. No account or upload needed.
 
 ## Try it in two minutes
 
-1. Choose **Try Countershot**. Play the Christmas clue. When you hear “Spring?”, move the mark, edit the question and review the planning permission. Select **Search my library** and **Show both sides**. Watch the guesser’s face with the original soundtrack. Try **Balloon round** in Library for a different take that should miss.
-2. Open **Wishes**. Alex’s drawing question is still waiting. **Switch to Jo** and add **Beside the board** to Box. Wait for the check to finish. Then add **Across the table** and close the tab. Come back in the same browser within the hour. Check **Events → The drawing** for the two outcomes.
-3. In Jo’s **Inbox**, open **Inspect privately**. Trim to 4–10 seconds, play the preview and decide whether to share. Switch to Alex and open **Wishes → Show both sides**. Return to Jo’s Inbox to **Revoke access**. Alex keeps the history and loses playback.
+1. Play the countdown. Move the mark, edit the question and review the planning permission. Choose **Search my library → Show both sides**. Watch the room erupt. Try **After the pop** in Library for a different moment that should miss.
+2. Open **Wishes → The first look**. Alex wants to see the groom’s face as he turns. **Switch to Jo**, add **Before the countdown** to Box and wait for the miss. Add **Garden camera** and close the tab. Come back in the same browser within the hour. Check **Events → The first look** for both outcomes.
+3. In Jo’s **Inbox**, choose **Inspect privately**. Trim to 4–10 seconds, play the preview and decide whether to share. Switch to Alex and open **Wishes → Show both sides**. Return to Jo’s Inbox to **Revoke access**. Alex keeps the history and loses playback.
 
 Alex and Jo are fictional roles inside one private visit. Five visits can run at once. If full, use the displayed retry time. The [older exercise](https://countershot-sample.fly.dev/sample/) runs separately with local ranking. It has no live connectors.
 
@@ -16,14 +16,16 @@ A Fly Sprite keeps the question and checks new recordings even after the tab clo
 
 | Service | Where it helps | Boundary |
 | --- | --- | --- |
-| Box | Jo adds a recording to the drawing challenge through the Sprite’s Box connector. | Only the two offered meeting clips can arrive. Cleanup uses a separate grant. Owners use their own OAuth for imports and separate permission for exports. |
+| Box | Jo adds a recording to the drawing challenge through the Sprite’s Box connector. | Only the two offered party and wedding clips can arrive. Cleanup uses a separate grant. Owners use their own OAuth for imports and separate permission for exports. |
 | Pinecone | A custom Sprite connector retrieves candidate sound windows from the demo index. | Candidate retrieval cannot establish timing or permission. Each visit has a separate scope. |
 | Deepgram | An account owner can opt in to find a spoken phrase and preview timed captions. | The account server sends stripped mono audio directly. Words never align the cameras. |
 | WorkOS | A returning member can sign in with AuthKit. Owners can check delivery of approval and withdrawal records. | Direct account calls. Sign-in grants no event access. Each invitation and cut requires a decision. |
 
 Neither sample calls Deepgram or WorkOS. See the [hosted checks](specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks), [release audit](docs/release-audit.md), [privacy notes](docs/privacy.md), [operating limits](docs/operations.md) and [active feature plan](specs/002-restore-discovery/plan.md).
 
-The Christmas clue and Balloon round use [The Balance Corpus](https://zenodo.org/records/19853626) by Jiahao Eric Yang, Mingtong Li, Susanne Fuchs and Suzanne Aussems (2026). We cropped and captioned the video and paired it with normalized lapel audio. The staged workshop uses the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/) from the University of Edinburgh, Idiap and TNO. We trimmed and captioned the recordings and amplified the separate microphones. Both are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [game edits and credits](fixtures/visitor/manifest.json) and [meeting credits](docs/release.md).
+The public demo uses excerpts with permission. **Baby Vazquez Gender Reveal** by The Raging Yoni-Hawk supplies the [parents](https://www.youtube.com/watch?v=fi6G7q2lTP0) and [family](https://www.youtube.com/watch?v=r5eKwq94piI) angles. **First Look** by Xuanami supplies the [first](https://www.youtube.com/watch?v=fNvoJVP3lb4) and [garden](https://www.youtube.com/watch?v=viaZDZv3dcU) cameras. Edits include trimming, scaling, volume adjustment, short muted intervals and timed captions. See the [opening credits](fixtures/reveal/manifest.json) and [party and wedding credits](fixtures/party/manifest.json). These permissions do not grant downstream reuse.
+
+The earlier AMI workshop and Christmas clue remain separate fixtures with their [meeting credits](docs/release.md) and [game credits](fixtures/visitor/manifest.json).
 
 ## Use the hosted workspace
 

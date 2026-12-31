@@ -169,7 +169,7 @@ export function WishStatus({
     <section className="cs-panel cs-panel--wide" aria-labelledby="wish-status-heading">
       <div className="cs-section-head">
         <h2 id="wish-status-heading" tabIndex={-1} className="cs-subheading">
-          {initial?'The drawing':'Your requests'}
+          {initial?'The first look':'Your requests'}
         </h2>
         <button
           ref={refresh}

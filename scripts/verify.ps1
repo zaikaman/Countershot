@@ -13,7 +13,7 @@ $candidate = Join-Path $root 'candidate'
 New-Item -ItemType Directory -Path $candidate | Out-Null
 $manifest = @('package.json','package-lock.json','tsconfig.json','tsconfig.web.json','tsconfig.server.json',
   'eslint.config.js','playwright.config.ts','fly.sample.toml','fly.workspace.toml','.dockerignore')
-$manifest += git ls-files --cached --others --exclude-standard -- scripts server shared web tests infra fixtures/cleared fixtures/visitor
+$manifest += git ls-files --cached --others --exclude-standard -- scripts server shared web tests infra fixtures/cleared fixtures/visitor fixtures/party fixtures/reveal
 if ($LASTEXITCODE) { throw 'Could not enumerate the verification inputs.' }
 $sha256 = [System.Security.Cryptography.SHA256]::Create()
 function Get-FastSha256([string]$FilePath) {
@@ -27,8 +27,10 @@ function Get-FastSha256([string]$FilePath) {
 $hashes = foreach ($name in ($manifest | Sort-Object -Unique)) {
   if ($name -match '(^/|:|\\|(^|/)\.\.(/|$)|(^|/)\.env)' -or
       $name -notmatch '\.(ts|tsx|js|mjs|ps1|py|css|html|sql|json|woff2|txt|jpg|svg|md|toml|dockerignore|Dockerfile|mp4)$' -or
+      ($name -match '^fixtures/party/' -and $name -cnotmatch '^fixtures/party/(manifest\.json|(room-0[123]|seat-0[12])\.(mp4|json))$') -or
+      ($name -match '^fixtures/reveal/' -and $name -cnotmatch '^fixtures/reveal/(manifest\.json|(clue|guess|balloon)\.(mp4|json))$') -or
       ($name -match '^fixtures/visitor/' -and $name -cnotmatch '^fixtures/visitor/(manifest\.json|(clue|guess|balloon)\.(mp4|json))$') -or
-      ($name -match '\.mp4$' -and $name -notmatch '^fixtures/(cleared/(room|seat)-\d\d|visitor/(clue|guess|balloon))\.mp4$')) {
+      ($name -match '\.mp4$' -and $name -notmatch '^fixtures/((cleared|party)/(room|seat)-\d\d|(visitor|reveal)/(clue|guess|balloon))\.mp4$')) {
     throw 'Unexpected verification input. Review the source allowlist.'
   }
   $from = Join-Path $repo $name
@@ -55,6 +57,20 @@ foreach ($item in (Get-Content (Join-Path $visitor 'manifest.json') -Raw | Conve
   if ((Get-FastSha256 (Join-Path $visitor ($item.alias + '.mp4'))) -ne $item.sha256 -or
       (Get-FastSha256 (Join-Path $visitor $item.captionFile)) -ne $item.captionSha256) {
     throw 'Visitor recording or captions changed.'
+  }
+}
+foreach ($set in @(
+  @{directory='party';pin='43438996adf24fe6351cda9a0f684344edadf7edda698aca7e80c27ae82f10f7'},
+  @{directory='reveal';pin='ea12db0a0e8e9db8308f730c6ae8799ef1e679dd51dee012663e22c07e77673b'}
+)) {
+  $folder = Join-Path $candidate ('fixtures/' + $set.directory)
+  $receipt = Join-Path $folder 'manifest.json'
+  if ((Get-FastSha256 $receipt) -ne $set.pin) { throw 'Celebration clearance review required.' }
+  foreach ($item in (Get-Content $receipt -Raw | ConvertFrom-Json).items) {
+    if ((Get-FastSha256 (Join-Path $folder ($item.alias + '.mp4'))) -ne $item.sha256 -or
+        (Get-FastSha256 (Join-Path $folder $item.captionFile)) -ne $item.captionSha256) {
+      throw 'Celebration recording or captions changed.'
+    }
   }
 }
 $records = [ordered]@{

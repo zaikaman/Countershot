@@ -109,15 +109,15 @@ test('prepared owner pair resumes a queued arrival on restart and verifies remov
     owner.a('/recordings'),
   );
   assert.equal(items.length, 3);
-  const versionId = items.find((i) => i.perspectiveLabel === 'The drawing')!.versionId;
+  const versionId = items.find((i) => i.perspectiveLabel === 'The first look')!.versionId;
   const miss = await ok<Wish>(
     owner.a('/wishes', 'POST', {
       pairAlias,
       versionId,
-      startMs: 7000,
-      selectedMs: 11000,
-      endMs: 15000,
-      confirmedQuestion: 'Who laughed?',
+      startMs: 4000,
+      selectedMs: 8000,
+      endMs: 12000,
+      confirmedQuestion: 'Did he kiss her hand?',
     }),
   );
   const url = '/wishes/' + miss.wishId;
@@ -136,7 +136,7 @@ test('prepared owner pair resumes a queued arrival on restart and verifies remov
   assert.equal(data.size, 0);
 });
 
-test('opposite workshop decisions and a reset leave the other approval intact', async (t) => {
+test('opposite party decisions and a reset leave the other approval intact', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slot-decisions-'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -188,8 +188,8 @@ test('opposite workshop decisions and a reset leave the other approval intact', 
     assert.equal((await call('demo/role', { role: 'b' })).status, 200);
     assert.equal((await call('solo')).status, 401);
     const jo = await start();
-    assert.ok(!jo.includes('Beside the board') && alex.includes('Beside the board'));
-    assert.ok(!jo.includes('Across the table'));
+    assert.ok(!jo.includes('Before the countdown') && alex.includes('Before the countdown'));
+    assert.ok(!jo.includes('Garden camera'));
     const read = async () => ((await (await call('events')).json()) as EventHome).events[0]!;
     const reviewDeadline = Date.now() + 60_000;
     while (Date.now() < reviewDeadline && !(await read()).reviews.length) await delay(200);

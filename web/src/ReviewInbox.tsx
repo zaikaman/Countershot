@@ -95,7 +95,7 @@ function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: Review
     <section className="cs-panel cs-panel--wide cs-inbox" aria-labelledby="review-heading">
       <div className="cs-section-head">
         <h2 id="review-heading" className={selected ? 'cs-sr-only' : 'cs-subheading'}>
-          {sampleEvent?'The drawing':'Private review queue'}
+          {sampleEvent?'The first look':'Private review queue'}
         </h2>
         {selected && (
           <>

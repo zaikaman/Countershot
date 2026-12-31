@@ -1,0 +1,32 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 1630,
+    "text": "What?"
+  },
+  {
+    "startMs": 1630,
+    "endMs": 3650,
+    "text": "Oh my goodness!"
+  },
+  {
+    "startMs": 3650,
+    "endMs": 6340,
+    "text": "Look at the floor! It’s all pink!"
+  },
+  {
+    "startMs": 6340,
+    "endMs": 8300,
+    "text": "You got what you wanted, right?"
+  },
+  {
+    "startMs": 8300,
+    "endMs": 10700,
+    "text": "Yeah, a girl!"
+  },
+  {
+    "startMs": 10700,
+    "endMs": 14000,
+    "text": "[Family claps and cheers]"
+  }
+]

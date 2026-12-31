@@ -1,0 +1,42 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 200,
+    "text": "Hand."
+  },
+  {
+    "startMs": 1550,
+    "endMs": 2370,
+    "text": "I want the tap."
+  },
+  {
+    "startMs": 2370,
+    "endMs": 3210,
+    "text": "There’s the tap."
+  },
+  {
+    "startMs": 3210,
+    "endMs": 4750,
+    "text": "Big laugh. Big laughing."
+  },
+  {
+    "startMs": 4750,
+    "endMs": 5730,
+    "text": "[Camera shutter]"
+  },
+  {
+    "startMs": 5730,
+    "endMs": 9300,
+    "text": "Okay. Grab a hand and kiss a hand."
+  },
+  {
+    "startMs": 9300,
+    "endMs": 9600,
+    "text": "Hm?"
+  },
+  {
+    "startMs": 13750,
+    "endMs": 16000,
+    "text": "All right, I want you to kiss the other cheek."
+  }
+]

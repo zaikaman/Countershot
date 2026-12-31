@@ -1,0 +1,42 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 1130,
+    "text": "[Laughter]"
+  },
+  {
+    "startMs": 1130,
+    "endMs": 2260,
+    "text": "Five!"
+  },
+  {
+    "startMs": 2260,
+    "endMs": 3200,
+    "text": "Four!"
+  },
+  {
+    "startMs": 3200,
+    "endMs": 4140,
+    "text": "Three!"
+  },
+  {
+    "startMs": 4140,
+    "endMs": 5200,
+    "text": "Two!"
+  },
+  {
+    "startMs": 5200,
+    "endMs": 6250,
+    "text": "One!"
+  },
+  {
+    "startMs": 6250,
+    "endMs": 6860,
+    "text": "[Balloon pops]"
+  },
+  {
+    "startMs": 6860,
+    "endMs": 12000,
+    "text": "[Family cheers and claps]"
+  }
+]

@@ -81,7 +81,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
       if (reply.url().endsWith('/api/demo/start')) admissions.push(reply.status());
     });
     await page.goto(origin);
-    const title = page.getByRole('heading', { name: 'The Christmas clue' });
+    const title = page.getByRole('heading', { name: 'The big reveal' });
     await expect(title).toBeVisible({ timeout: 12000 });
     const previous = demo.slots.active()[0]!.generation;
     const reset = page.getByRole('button', { name: 'Reset sample' });
@@ -172,29 +172,30 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     const entry = page.getByRole('link', { name: 'Try Countershot' });
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await entry.press('Enter');
-    await expect(page.getByRole('heading', { name: 'The Christmas clue' })).toBeVisible({ timeout: 12000 });
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
     await expect(page.getByText('Local test · Alex')).toBeVisible();
     await expect(page.locator('video')).toHaveCount(1);
-    await expect(page.getByLabel('Your recording · The clue')).toBeVisible();
+    await expect(page.getByLabel('Your recording · The parents')).toBeVisible();
     const pin = page.getByRole('slider', { name: 'Mark an instant' });
     await expect(pin).toHaveValue('6300');
-    await page.getByRole('button', { name: 'Play the clue' }).press('Enter');
-    const board = page.getByLabel('Your recording · The clue');
+    await page.getByRole('button', { name: 'Play the countdown' }).press('Enter');
+    const board = page.getByLabel('Your recording · The parents');
     await expect.poll(() => board.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2.2);
     await expect(board).toHaveJSProperty('muted', false);
     await expect(pin).toHaveValue('6300');
     await pin.press('ArrowRight');
     const question = page.getByLabel('Your question');
-    await question.fill('How did she react to Saint Nicholas?');
+    await expect(question).toHaveValue('Who jumped at the pop?');
+    await question.fill('Who jumped up when the balloon popped?');
     const find = page.getByRole('button', { name: 'Search my library' });
     await expect(find).toBeDisabled();
     await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
     const query = page.waitForRequest('**/api/solo/search');
     await find.click();
     expect((await query).postDataJSON()).toMatchObject({
-      question: 'How did she react to Saint Nicholas?', instantMs: 6400,
+      question: 'Who jumped up when the balloon popped?', instantMs: 6400,
     });
     const show = page.getByRole('button', { name: 'Show both sides' });
     await expect(show).toBeVisible();
@@ -204,31 +205,31 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(reveal.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
     await expect.poll(() => reveal.locator('video').evaluateAll((videos) =>
       videos.map((v) => (v as HTMLVideoElement).paused))).toEqual([false, false]);
-    await expect(reveal.locator('.cs-shared-caption')).toContainText('Saint Nicholas');
-    await expect(reveal.locator('figcaption').filter({ hasText: 'The guess' })).toBeVisible();
-    await reveal.getByRole('button', { name: 'The guess', exact: true }).click();
+    await expect(reveal.locator('.cs-shared-caption')).toContainText(/Five|Four|Three/, { timeout: 5000 });
+    await expect(reveal.locator('figcaption').filter({ hasText: 'The family' })).toBeVisible();
+    await reveal.getByRole('button', { name: 'The family', exact: true }).click();
     await reveal.getByRole('button', { name: 'Both', exact: true }).click();
     await reveal.getByRole('button', { name: 'Mute', exact: true }).click();
     await reveal.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => reveal.locator('video').evaluateAll(vs => vs.every(v => (v as HTMLVideoElement).muted))).toBe(true);
-    await expect(reveal.getByText(/Spring\?/)).toBeVisible({ timeout: 8000 });
+    await expect(reveal.getByText(/Balloon pops/)).toBeVisible({ timeout: 8000 });
     await page.keyboard.press('Escape');
     await expect(show).toBeFocused();
     await expect(pin).toHaveValue('6400');
     await page.getByText('Footage & credits').click();
-    await expect(page.getByRole('link', { name: 'The Balance Corpus' })).toHaveAttribute('href', 'https://zenodo.org/records/19853626');
-    await expect(page.getByText(/separate lapel mic/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Parents camera' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=fi6G7q2lTP0');
+    await expect(page.getByText(/Used with permission/)).toBeVisible();
     await navigate(page, 'Library');
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();
     await expect(page.locator('.demo-grid button')).toHaveCount(6);
-    await page.getByRole('button', { name: /Balloon round/ }).click();
-    await expect(page.getByLabel('Your recording · Balloon round')).toBeVisible();
+    await page.getByRole('button', { name: /After the pop/ }).click();
+    await expect(page.getByLabel('Your recording · After the pop')).toBeVisible();
     await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
     await find.click();
     await expect(page.getByText(/too little distinct|No other angle yet|More than one timing/).first()).toBeVisible();
     await expect(page.locator('.solo-panel').getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     await navigate(page, 'Events');
-    await page.getByRole('link', { name: /The drawing/ }).click();
+    await page.getByRole('link', { name: /The first look/ }).click();
     await expect(page.getByRole('button', { name: 'Find the other angle' })).toBeDisabled();
     const initialSize = page.viewportSize()!;
     await page.setViewportSize({ width: 320, height: 700 });
@@ -265,8 +266,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(player.getByRole('button', { name: 'Jump to chosen moment' })).toBeInViewport({ ratio: 1 });
     await player.getByRole('button', { name: 'Back to my video' }).click();
     await page.setViewportSize(initialSize);
-    await page.getByRole('button', { name: 'Another laugh', exact: true }).click();
-    const original = page.getByLabel('Your recording · Another laugh');
+    await page.getByRole('button', { name: 'Counting together', exact: true }).click();
+    const original = page.getByLabel('Your recording · Counting together');
     await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(10);
     const marker = page.getByRole('slider', { name: 'Mark an instant' });
     await marker.press('ArrowRight');
@@ -299,10 +300,10 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await fresh.getByRole('link', { name: 'Try Countershot' }).click();
     await expect(fresh.getByText(expiry, { exact: true })).toBeVisible();
     await navigate(fresh, 'Wishes');
-    await expect(fresh.getByText(/Who was watching before the first guess/).first()).toBeVisible();
+    await expect(fresh.getByText(/How did he react when he turned around/).first()).toBeVisible();
     await navigate(fresh, 'Home');
     await navigate(fresh, 'Events');
-    await fresh.getByRole('link', { name: /The drawing/ }).click();
+    await fresh.getByRole('link', { name: /The first look/ }).click();
     const ids: string[] = [];
     await fresh.route('**/wishes', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
@@ -343,10 +344,10 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     }
     await expect(switchRole).toBeEnabled();
     // Both requests are already saved. A filter would leave the list unchanged.
-    const wishes = fresh.getByRole('region', { name: 'The drawing' });
+    const wishes = fresh.getByRole('region', { name: 'The first look' });
     await expect(wishes.getByRole('button', { name: 'Cancel wish' })).toHaveCount(2);
-    await expect(wishes.getByText('Who laughed at the drawing?')).toBeVisible();
-    await expect(wishes.getByText('Who was watching before the first guess?')).toBeVisible();
+    await expect(wishes.getByText('Did he kiss her hand?')).toBeVisible();
+    await expect(wishes.getByText('How did he react when he turned around?')).toBeVisible();
     await expect(wishes.getByRole('button', { name: /Saved wishes/ })).toHaveCount(0);
     await switchRole.click();
     await expect(fresh.getByRole('button', { name: 'Add to Box' })).toHaveCount(2);

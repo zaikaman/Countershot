@@ -1,6 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readFixtures } from '../server/store/fixtures.js';
+import { DEFAULT_MEDIA_LIMITS } from '../server/media/limits.js';
 import { clearedMedia } from '../server/demo/inputs.js';
 import { localModels, memoryFormat } from '../server/memory.js';
 import { rankMemories, type Query, type Evidence } from '../server/memory-rank.js';
@@ -23,7 +25,11 @@ const questions: [string, string, number, number][] = [
 const run = localModels();
 if (!run) throw Error('Configure local models first.');
 const signal = new AbortController().signal;
-const media = await clearedMedia();
+// Keep the AMI benchmark independent of the current visitor recordings.
+const prepare = process.argv.includes('--prepare');
+const media = prepare || process.argv.includes('--visitor-only')
+  ? await clearedMedia()
+  : { ...await readFixtures('fixtures/cleared', DEFAULT_MEDIA_LIMITS), visitor: { files: [] } };
 const items: { versionId: string; rows: Evidence[] }[] = [];
 let duration = 0;
 const start = performance.now();
@@ -50,7 +56,7 @@ for (const f of inputs) {
     );
   }
 }
-if (gamesOnly) process.exit(0);
+if (gamesOnly || prepare) process.exit(0);
 console.log(
   Math.round((((performance.now() - start) * 60) / duration) * 100) / 100,
   'seconds per source minute',

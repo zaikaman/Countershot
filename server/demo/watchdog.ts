@@ -24,7 +24,8 @@ export function verifyDemoPackage(root: string, expected: string) {
     'dist/server/demo/service.js',
     'infra/demo-agent.mjs',
     'infra/demo-agent-ui.mjs',
-    'fixtures/cleared/manifest.json',
+    'fixtures/party/manifest.json',
+    'fixtures/reveal/manifest.json',
   ])
     if (!Object.hasOwn(files, name)) failed();
   for (const [name, digest] of Object.entries(files)) {

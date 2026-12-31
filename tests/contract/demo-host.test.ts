@@ -8,8 +8,8 @@ import { verifyPreparedIndexes } from '../../server/demo/query.js';
 
 test('visitor startup requires both personal catalogs and excludes the withheld arrival', () => {
   const files: Record<string, string> = {};
-  const sources = ['cleared/room-01', 'cleared/room-02', 'cleared/room-03', 'cleared/seat-02',
-    'visitor/clue', 'visitor/guess', 'visitor/balloon'];
+  const sources = ['party/room-01', 'party/room-02', 'party/room-03', 'party/seat-02',
+    'reveal/clue', 'reveal/guess', 'reveal/balloon'];
   const indexes = sources.map((source, i) => {
     const hash = String(i).repeat(64);
     files['fixtures/' + source + '.mp4'] = hash;
@@ -17,7 +17,7 @@ test('visitor startup requires both personal catalogs and excludes the withheld 
     files[index] = 'a'.repeat(64);
     return index;
   });
-  files['fixtures/cleared/seat-01.mp4'] = 'f'.repeat(64);
+  files['fixtures/party/seat-01.mp4'] = 'f'.repeat(64);
   verifyPreparedIndexes(files);
   const withheld = 'dist/prepared-memory/' + 'f'.repeat(64) + '.json';
   assert.throws(() => verifyPreparedIndexes({ ...files, [withheld]: 'b'.repeat(64) }));

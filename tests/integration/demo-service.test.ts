@@ -17,12 +17,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 test('visitor intake rejects edited audio/video, changed cues and misplaced owner roles', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'visitor-inputs-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.cpSync('fixtures/visitor', root, { recursive: true });
+  fs.cpSync('fixtures/reveal', root, { recursive: true });
   for (const name of ['clue.mp4', 'guess.json']) {
     const file = path.join(root, name);
     fs.appendFileSync(file, ' ');
     await assert.rejects(readFixtures(root, DEFAULT_MEDIA_LIMITS, 'visitor'), /Changed sample/);
-    fs.copyFileSync(path.join('fixtures/visitor', name), file);
+    fs.copyFileSync(path.join('fixtures/reveal', name), file);
   }
   const receipt = path.join(root, 'manifest.json');
   const data = JSON.parse(fs.readFileSync(receipt, 'utf8'));
@@ -45,16 +45,16 @@ test('cleared discovery, waiting and review windows have independent camera evid
       isCurrent: true, supersededAt: null, createdAt: new Date(0).toISOString(),
     }, guard);
   }
-  await t.test('Christmas clue finds the reaction, never the same players in the balloon round', async () => {
+  await t.test('the balloon pop finds the family, never the later celebration', async () => {
     const clue = await index('clue'), guess = await index('guess'), other = await index('balloon');
     const window = { startMs: 1000, instantMs: 6300, endMs: 9000 };
     const wrong = await findAngle(clue, [other], window, guard);
     assert.equal(wrong.match, null);
     const { match } = await findAngle(clue, [other, guess], window, guard);
     assert.equal(match?.targetVersionId, 'guess');
-    // /p/ in "spring": onset in original audio and visible opening at reaction frame 220.
-    assert.ok(match && Math.abs(match.offsetMs - (220000 / 30 - 6290)) < 100);
-    t.diagnostic(`Christmas: ${match.offsetMs} ms, ${match.supportCount} anchors. Balloon: ${wrong.status}`);
+    // The independently measured pop in the second track trails the first by about 342 ms.
+    assert.ok(match && Math.abs(match.offsetMs - 342) < 100);
+    t.diagnostic(`Reveal: ${match.offsetMs} ms, ${match.supportCount} anchors. After the pop: ${wrong.status}`);
   });
   const drawing = await index('room-01');
   const table = await index('room-02');
@@ -82,11 +82,11 @@ test('cleared discovery, waiting and review windows have independent camera evid
     assert.equal(result.match?.targetVersionId, table.video.versionId);
   });
 
-  // Independent reference: ES2011a source start seconds in docs/release.md.
+  // The countdown camera starts two seconds later. The garden view starts two seconds earlier.
   for (const [name, source, target, window, offset] of [
-    ['first laugh', board, table, feature, (298 - 300) * 1000],
-    ['late arrival', drawing, across, waiting, (258 - 256) * 1000],
-    ['later review', board, table, review, (298 - 300) * 1000],
+    ['early countdown', board, table, feature, -2000],
+    ['late arrival', drawing, across, waiting, 2000],
+    ['later review', board, table, review, -2000],
   ] as const) {
     await t.test(name, async () => {
       const { status, match } = await findAngle(source, [question, target], window, guard);

@@ -328,7 +328,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
   try {
     let page = await open();
     await visit(page, 'Wishes');
-    const question = 'Who was watching before the first guess?';
+    const question = 'How did he react when he turned around?';
     await expect(page.getByText(question, { exact: true })).toBeVisible();
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
     const read = (role: string, sql: string) => {
@@ -343,13 +343,13 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     const id = wish().wish_id;
     expect(wish()).toMatchObject({ selected_ms: 5200, state: 'waiting' });
     await switchRole(page, 'Jo');
-    const right = 'Across the table',
-      wrong = 'Beside the board';
+    const right = 'Garden camera',
+      wrong = 'Before the countdown';
     for (const [i, label] of (rightFirst ? [right, wrong] : [wrong, right]).entries()) {
       if (i) {
         page = await open();
         await visit(page, 'Events');
-        await page.getByRole('link', { name: /The drawing/ }).click();
+        await page.getByRole('link', { name: /The first look/ }).click();
       }
       flags.lost = true;
       hold = new Promise<void>((resolve) => {
@@ -725,7 +725,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
     await switchRole(page, 'Jo');
     await page
       .locator('.demo-arrivals article')
-      .filter({ hasText: 'Across the table' })
+      .filter({ hasText: 'Garden camera' })
       .getByRole('button', { name: 'Add to Box' })
       .click();
     await expect.poll(() => data.size).toBe(1);
@@ -797,7 +797,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await first.goto(origin);
     await expect(first.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
     await visit(first, 'Wishes');
-    const drawing = first.getByRole('region', { name: 'The drawing' });
+    const drawing = first.getByRole('region', { name: 'The first look' });
     await expect(drawing.getByText('Waiting for Jo’s recording. Switch to Jo to add a take.')).toBeVisible();
     await expect(drawing.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);

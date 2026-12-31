@@ -128,7 +128,7 @@ export async function preparedLibrary(
       const id = events.prepareExample('a', 'b', {
         recordingId: video.recordingId,
         instantMs: 14400,
-        question: 'Who laughed when they said he didn’t look smart?',
+        question: 'Who started counting too early?',
       });
       db.prepare('INSERT INTO prepared_event VALUES(?,?)').run(id, clock());
     });
@@ -156,7 +156,7 @@ export async function preparedLibrary(
         return {
           feature: user === 'a' ? {
             versionId: all.find((v) => v.sha256 === clue.sha256)!.versionId,
-            question: 'How did she react to the clue?',
+            question: 'Who jumped at the pop?',
             peaks,
             startMs: 1000, instantMs: clue.selectedMs, endMs: 9000,
           } : undefined,

@@ -1,0 +1,57 @@
+[
+  {
+    "startMs": 0,
+    "endMs": 1100,
+    "text": "One, two, three, four."
+  },
+  {
+    "startMs": 1100,
+    "endMs": 3150,
+    "text": "[Coughing and chatter]"
+  },
+  {
+    "startMs": 3150,
+    "endMs": 4590,
+    "text": "Five, six, seven, eight."
+  },
+  {
+    "startMs": 4590,
+    "endMs": 6300,
+    "text": "[Room chatter]"
+  },
+  {
+    "startMs": 6300,
+    "endMs": 8730,
+    "text": "All right. We’re ready whenever you guys are."
+  },
+  {
+    "startMs": 8730,
+    "endMs": 10350,
+    "text": "We’re ready!"
+  },
+  {
+    "startMs": 10350,
+    "endMs": 12700,
+    "text": "[Several people talking]"
+  },
+  {
+    "startMs": 12700,
+    "endMs": 15000,
+    "text": "Five! Four!"
+  },
+  {
+    "startMs": 15000,
+    "endMs": 16500,
+    "text": "[Laughter]"
+  },
+  {
+    "startMs": 16500,
+    "endMs": 19000,
+    "text": "Ready? He wants to count down."
+  },
+  {
+    "startMs": 19000,
+    "endMs": 20000,
+    "text": "Ready?"
+  }
+]

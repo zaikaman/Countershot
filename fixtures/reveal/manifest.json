@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "status": "ready",
+  "staging": "Alex and Jo are fictional camera roles. The recordings show a family celebration and a posed wedding first look.",
+  "attribution": "Used with permission. Trimmed, scaled, captioned and volume adjusted. Quiet portions of the wedding audio are muted",
+  "uses": {
+    "creditedRepository": true,
+    "visitorPlayback": true,
+    "visitorPackage": true,
+    "localIndex": true,
+    "boxArrival": [],
+    "pineconeSound": false,
+    "externalSpeech": false,
+    "social": false
+  },
+  "items": [
+    {
+      "alias": "clue",
+      "label": "The parents",
+      "ownerRole": "a",
+      "selectedMs": 6300,
+      "permissionClass": "publication",
+      "clearanceRef": "Operator confirmed creator permission, 2026-12-31",
+      "orientation": "landscape",
+      "durationMs": 12000,
+      "source": "https://www.youtube.com/watch?v=fi6G7q2lTP0",
+      "credit": "Baby Vazquez Gender Reveal · The Raging Yoni-Hawk",
+      "fromSeconds": 120.68,
+      "excerptSha256": "21e8015a411b2af4481cd5cfe5a70729a3d98a997029dc558a6cc7feaa0c2b0c",
+      "gainDb": -5,
+      "captionFile": "clue.json",
+      "sha256": "2d03822d6f428a92fadb76e4834cbf62ca12773068aee2d55fbcb902e016cc59",
+      "captionSha256": "fc601622df0567f3582e4b924f9f5259ede7a02d8b7d038867e7d5cc01e379e0"
+    },
+    {
+      "alias": "guess",
+      "label": "The family",
+      "ownerRole": "a",
+      "selectedMs": 6650,
+      "permissionClass": "publication",
+      "clearanceRef": "Operator confirmed creator permission, 2026-12-31",
+      "orientation": "landscape",
+      "durationMs": 12000,
+      "source": "https://www.youtube.com/watch?v=r5eKwq94piI",
+      "credit": "Baby Vazquez Gender Reveal · The Raging Yoni-Hawk",
+      "fromSeconds": 92.68,
+      "excerptSha256": "8bd3dbf8183af86dabfd877e5dd02fff6fd78770ecf0a9633c127c23685b5cfa",
+      "gainDb": -5,
+      "captionFile": "guess.json",
+      "sha256": "18d7d473fdeeaa287a0943f087891ca22b33b673852a81a928a0f2017f70f332",
+      "captionSha256": "610422f5edf4c538fe4918d439e6626840a4bcf47c84c7db716c0d517b7d864a"
+    },
+    {
+      "alias": "balloon",
+      "label": "After the pop",
+      "ownerRole": "a",
+      "selectedMs": 4300,
+      "permissionClass": "publication",
+      "clearanceRef": "Operator confirmed creator permission, 2026-12-31",
+      "orientation": "landscape",
+      "durationMs": 14000,
+      "source": "https://www.youtube.com/watch?v=r5eKwq94piI",
+      "credit": "Baby Vazquez Gender Reveal · The Raging Yoni-Hawk",
+      "fromSeconds": 113,
+      "excerptSha256": "ba302252d8ba58731d7e823d8da7fa07e4d48b3c1e8882b62ccc88f206f1fe93",
+      "gainDb": -3,
+      "captionFile": "balloon.json",
+      "sha256": "4e052e09f70fbde6a9ea157d39cf2c9190f337000c7a7f16f67f0ea01a346fac",
+      "captionSha256": "3d9d2befebd3d4b33571cdef298521cdcd5fe7a0f96fb585a9ebdf0cbb1bd8a6"
+    }
+  ]
+}

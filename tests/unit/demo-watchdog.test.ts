@@ -34,7 +34,8 @@ test('private demo watchdog pins the server and browser, detects stalls and latc
     'dist/server/demo/service.js',
     'infra/demo-agent.mjs',
     'infra/demo-agent-ui.mjs',
-    'fixtures/cleared/manifest.json',
+    'fixtures/party/manifest.json',
+    'fixtures/reveal/manifest.json',
   ]) {
     const file = path.join(root, name);
     fs.mkdirSync(path.dirname(file), { recursive: true });

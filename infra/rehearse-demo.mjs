@@ -88,23 +88,23 @@ try {
       console.log('Private word search', hits.length, 'suggestions in', Date.now() - start, 'ms');
       return hits;
     };
-    assert.ok((await lookup('a remark about binocular eyesight')).some(hit =>
-      hit.at >= 6500 && hit.at < 9000 && hit.reasons.some(reason => reason.kind === 'caption')));
+    assert.ok((await lookup('kiss a hand')).some(hit =>
+      hit.at >= 5730 && hit.at < 9300 && hit.reasons.some(reason => reason.kind === 'caption')));
     const workers = queryWorkers();
     assert.equal(workers.length, 1);
-    // The tail remark belongs to Jo's room-03. Alex has the drawing in room-01.
-    const detail = await lookup('Who mentioned a dolphin?');
-    assert.ok(detail.some(hit => hit.at >= 7000 && hit.at < 8800 &&
-      hit.reasons.some(reason => reason.kind === 'caption' && /dolphin/i.test(reason.text))));
-    assert.ok((await lookup('someone talking about a dolphin’s tail')).every(hit =>
-      hit.reasons.every(reason => reason.kind !== 'caption' || !/its tail/i.test(reason.text))));
-    assert.ok((await lookup('the people at the conference table')).some(hit =>
+    // Only Jo has the invitation to take a picture in room-03.
+    const detail = await lookup('balloon pops');
+    assert.ok(detail.some(hit => hit.at >= 6250 && hit.at < 7210 &&
+      hit.reasons.some(reason => reason.kind === 'caption' && /balloon pops/i.test(reason.text))));
+    assert.ok((await lookup('a picture of that big giant balloon')).every(hit =>
+      hit.reasons.every(reason => reason.kind !== 'caption' || !/take a picture|big giant balloon/i.test(reason.text))));
+    assert.ok((await lookup('a bride in a wedding dress')).some(hit =>
       hit.reasons.some(reason => reason.kind === 'visual')));
-    const laughter = await lookup('people chuckling together');
-    assert.ok(laughter.some(hit => hit.at >= 13400 && hit.at < 16300 &&
-      hit.reasons.some(reason => reason.kind === 'sound' && /laughter/i.test(reason.text)) &&
-      hit.reasons.some(reason => reason.kind === 'caption' && /laughter/i.test(reason.text))));
-    assert.deepEqual(await lookup('people applauding together'), []);
+    const clapping = await lookup('the sound of applause');
+    assert.ok(clapping.some(hit => hit.at >= 10700 && hit.at < 14000 &&
+      hit.reasons.some(reason => reason.kind === 'sound' && /clapping/i.test(reason.text)) &&
+      hit.reasons.some(reason => reason.kind === 'caption' && /claps/i.test(reason.text))));
+    assert.deepEqual(await lookup('a train whistle'), []);
     assert.deepEqual(await lookup('dogs barking outdoors'), []);
     assert.deepEqual(queryWorkers(), workers);
     assert.equal((await call('/api/solo/memory/settings', 'POST', cookie, r.json.csrf, {modes:[]})).status, 403);

@@ -202,13 +202,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const libraryChoice = useRef<RecordingItem | null>(null);
   const opening = data.catalog.feature;
   const originalAngle = data.catalog.recordings.find((item) => item.versionId === opening?.versionId);
-  const [position, setPosition] = useState<PlaybackPosition>({ timeMs: 11000, volume: 1, muted: true });
+  const [position, setPosition] = useState<PlaybackPosition>({ timeMs: 8000, volume: 1, muted: true });
   const original = useRef<HTMLVideoElement>(null);
   const main = useRef<HTMLElement>(null);
   const ask = data.role === 'a';
   const person = ask ? 'Alex' : 'Jo';
   const other = ask ? 'Jo' : 'Alex';
-  const feature = data.event.find((item) => item.perspectiveLabel === 'The drawing');
+  const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
   useEffect(() => {
     const change = () => {
       const saved = libraryChoice.current ?? resume();
@@ -415,7 +415,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       pairActive
       pairAlias={data.pairAlias}
       recording={feature}
-      initialQuestion="Who laughed at the drawing?"
+      initialQuestion="Did he kiss her hand?"
       initialPosition={position}
       cues={feature.cues}
       onAnnounce={announce}
@@ -518,7 +518,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                       feature.recordingId +
                       '/media?version=' +
                       feature.versionId +
-                      '#t=11'
+                      '#t=8'
                     }
                   />
                 ) : (
@@ -527,7 +527,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                   </span>
                 )}
                 <span>
-                  <strong>The drawing</strong>
+                  <strong>The first look</strong>
                   <small>
                     {ask ? 'Look for a second camera in Jo’s Box folder' : 'Choose a recording to add to Box'}
                   </small>
@@ -539,7 +539,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                   <Icon name="events" />
                 </span>
                 <span>
-                  <strong>The design workshop</strong>
+                  <strong>The family party</strong>
                   <small>Prepared sample · Alex and Jo · {time(data.prepared.created)}</small>
                 </span>
                 <Icon name="arrow" />
@@ -579,11 +579,11 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           )}
           {page === 'wishes' && group && group.wishes.length > 0 && (
             <section className="demo-event">
-              <h2>Workshop searches</h2>
+              <h2>Party searches</h2>
               {group.wishes.map((w) => (
                 <a className="ev-row" key={w.id} href={workshop}>
                   <span>
-                    <strong>{w.question || 'A workshop moment'}</strong>
+                    <strong>{w.question || 'A party moment'}</strong>
                     <small>
                       {w.status === 'shared'
                         ? 'Watch shared angles'
@@ -599,7 +599,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           )}
           {page === 'inbox' && group && (
             <section className="demo-event workshop-queue">
-              <h2>Design workshop</h2>
+              <h2>Family party</h2>
               <p className="cs-hint">Prepared sample event · Alex and Jo</p>
               {group.reviews.map((c) => {
                 const v = data.catalog.recordings.find((r) => r.recordingId === c.recordingId);
@@ -643,14 +643,14 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                   {ask
                     ? 'Switch to Jo to check the other camera’s inbox.'
                     : group.sampleCheck === 'searching'
-                      ? 'Checking the workshop recordings…'
+                      ? 'Checking the party recordings…'
                       : group.sampleCheck === 'interrupted'
-                        ? 'The workshop check was interrupted. Switch to Alex to try again.'
+                        ? 'The party check was interrupted. Switch to Alex to try again.'
                         : 'You’re up to date.'}
                 </p>
               )}
               <a className="demo-link" href={workshop}>
-                {group.moments.length ? 'View shared moments' : 'Open workshop'} <Icon name="arrow" />
+                {group.moments.length ? 'View shared moments' : 'Open family party'} <Icon name="arrow" />
               </a>
             </section>
           )}
@@ -659,16 +659,16 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
                 client={client} page="home" name={person} inbox={0} />
               <div className="sample-shortcuts">
-                <a href="#wishes"><Icon name="clock" /> Check a waiting wish</a>
-                <a href="#events/drawing"><Icon name="events" /> Try a late arrival</a>
+                <a href="#wishes"><Icon name="clock" /> Open the wedding wish</a>
+                <a href="#events/drawing"><Icon name="events" /> Find the wedding camera</a>
               </div>
             </>
           )}
           {((page === 'home' && !ask) || drawing) &&
             (ask ? (
               <>
-                <h1>The drawing</h1>
-                <p className="demo-intro">Drag the marker to match 8 seconds of sound.</p>
+                <h1>The first look</h1>
+                <p className="demo-intro">He turns away from this camera. Mark the moment to look for another view.</p>
                 {request}
                 <a className="demo-link" href="#discoveries">
                     Search your own library <Icon name="arrow" />
@@ -730,8 +730,14 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
             <ReturnLink local={data.accountOrigin} />
             <details>
               <summary>Footage &amp; credits</summary>
-              <p><a href="https://zenodo.org/records/19853626" rel="noreferrer" target="_blank">The Balance Corpus</a> (2026) · Jiahao Eric Yang, Mingtong Li, Susanne Fuchs &amp; Suzanne Aussems · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
-              <p>Two adults play a word game in a lab. We trimmed, cropped and captioned the silent videos, then paired each with a separate lapel mic from the session and adjusted the volume. Sample roles are fictional.</p>
+              <p>Baby Vazquez Gender Reveal · The Raging Yoni-Hawk ·{' '}
+                <a href="https://www.youtube.com/watch?v=fi6G7q2lTP0" rel="noreferrer" target="_blank">Parents camera</a> ·{' '}
+                <a href="https://www.youtube.com/watch?v=r5eKwq94piI" rel="noreferrer" target="_blank">Family camera</a>
+              </p>
+              <p>First Look · Xuanami ·{' '}
+                <a href="https://www.youtube.com/watch?v=fNvoJVP3lb4" rel="noreferrer" target="_blank">First camera</a> ·{' '}
+                <a href="https://www.youtube.com/watch?v=viaZDZv3dcU" rel="noreferrer" target="_blank">Garden camera</a>
+              </p>
               <p>{data.staging} {data.attribution}.</p>
             </details>
             {!data.live && <p>Local test with simulated Box, Pinecone and planning.</p>}

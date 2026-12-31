@@ -10,21 +10,21 @@ import { validDemoWindow } from './host.js';
 import { DEFAULT_MEDIA_LIMITS } from '../media/limits.js';
 import { digest, readFixtures } from '../store/fixtures.js';
 
-const manifest = 'ebc1bbc091329495cc60b302d48a5a25bafbf208a46550bbab01a41185b5ba94';
+const manifest = '43438996adf24fe6351cda9a0f684344edadf7edda698aca7e80c27ae82f10f7';
 const numeric = (s: unknown): s is string => typeof s === 'string' && /^[1-9][0-9]{0,31}$/.test(s);
 function requireSafe(ok: unknown): asserts ok {
   if (!ok) throw new BoxFailure('restricted');
 }
 
 export async function clearedMedia() {
-  const root = path.resolve('fixtures/cleared');
+  const root = path.resolve('fixtures/party');
   requireSafe(digest(fs.readFileSync(path.join(root, 'manifest.json'))) === manifest);
-  const visitRoot = path.resolve('fixtures/visitor');
+  const visitRoot = path.resolve('fixtures/reveal');
   const receipt = path.join(visitRoot, 'manifest.json');
   requireSafe(fs.lstatSync(receipt).isFile() &&
-    digest(fs.readFileSync(receipt)) === '58ce9e559d30a3169bbf89fb697ef9e1ba338eba7d3cafcccd864a0eeca9732e');
+    digest(fs.readFileSync(receipt)) === 'ea12db0a0e8e9db8308f730c6ae8799ef1e679dd51dee012663e22c07e77673b');
   const visitor = await readFixtures(visitRoot, DEFAULT_MEDIA_LIMITS, 'visitor');
-  // Keep the existing owner, Box and event catalogs strictly AMI-only.
+  // Only the two authorized role B inputs can enter Box.
   const data = await readFixtures(root, DEFAULT_MEDIA_LIMITS);
   return {
     ...data,

@@ -1263,7 +1263,7 @@ export function eventService(
     ) {
       requireValid(sampleExpiry && sampleExpiry > clock());
       const g = randomUUID();
-      db.prepare('INSERT INTO events(id,title,host) VALUES(?,?,?)').run(g, 'The design workshop', host);
+      db.prepare('INSERT INTO events(id,title,host) VALUES(?,?,?)').run(g, 'The family party', host);
       for (const user of [host, participant])
         db.prepare('INSERT INTO event_members VALUES(?,?,?,?)').run(randomUUID(), g, user, clock());
       mutate(null, host, { action: 'request', eventId: g, ...body, ...(model?.provider?{modelConsent:model.provider}:{}) });

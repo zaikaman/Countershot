@@ -140,7 +140,7 @@ export async function openOwners(
         state: string;
         keepLooking: boolean;
       };
-      // Only the drawing is the prepared arrival source. Jo’s inputs must arrive via the queue.
+      // Only the first look is the prepared arrival source. Jo’s inputs must arrive via the queue.
       const initial = await json<State>(
         a(
           '/wishes',
@@ -151,7 +151,7 @@ export async function openOwners(
             startMs: 1200,
             selectedMs: 5200,
             endMs: 9200,
-            confirmedQuestion: 'Who was watching before the first guess?',
+            confirmedQuestion: 'How did he react when he turned around?',
             ...(model ? {modelConsent:model.provider} : {}),
           },
           { 'idempotency-key': String(record.request) },

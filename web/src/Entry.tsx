@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { Wordmark, Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
-import wide from '../../fixtures/cleared/room-01.mp4';
-import near from '../../fixtures/cleared/seat-01.mp4';
-import cues from '../../fixtures/cleared/room-01.json';
+import wide from '../../fixtures/party/seat-02.mp4';
+import near from '../../fixtures/party/room-02.mp4';
+import cues from '../../fixtures/party/seat-02.json';
 
 function Example() {
   const left = useRef<HTMLVideoElement>(null),
@@ -18,8 +18,8 @@ function Example() {
     setPlaying(false);
   }
   function seek(t: number) {
-    left.current!.currentTime = 6 + t;
-    right.current!.currentTime = 8 + t;
+    left.current!.currentTime = 11 + t;
+    right.current!.currentTime = 9 + t;
     setTime(t);
   }
   async function play() {
@@ -37,29 +37,29 @@ function Example() {
       setError(true);
     }
   }
-  const caption = cues.find((c) => c.startMs <= (time + 6) * 1000 && c.endMs > (time + 6) * 1000);
+  const caption = cues.find((c) => c.startMs <= (time + 11) * 1000 && c.endMs > (time + 11) * 1000);
   return (
     <section className="example" id="example" aria-labelledby="example-title">
-      <h2 id="example-title">One laugh, two cameras.</h2>
-      <p>Watch the same eight seconds from the back of the room and across the table.</p>
+      <h2 id="example-title">Who started counting early?</h2>
+      <p>Watch the parents and the family in the same eight seconds before the reveal.</p>
       <div className="preview">
         <video
           playsInline
           preload="metadata"
           ref={left}
-          src={wide + '#t=6'}
-          aria-label="Back of the room"
+          src={wide + '#t=11'}
+          aria-label="The parents"
           onPause={pause}
           onTimeUpdate={(e) => {
-            const t = e.currentTarget.currentTime - 6;
+            const t = e.currentTarget.currentTime - 11;
             if (t < 0) return;
             if (t >= 7.96) {
               pause();
               setTime(8);
               return;
             }
-            if (right.current && playing && Math.abs(right.current.currentTime - t - 8) > 0.12)
-              right.current.currentTime = t + 8;
+            if (right.current && playing && Math.abs(right.current.currentTime - t - 9) > 0.12)
+              right.current.currentTime = t + 9;
             setTime(t);
           }}
         />
@@ -68,8 +68,8 @@ function Example() {
           muted
           ref={right}
           preload="metadata"
-          src={near + '#t=8'}
-          aria-label="Across the table"
+          src={near + '#t=9'}
+          aria-label="The family"
         />
         <div className="subtitle">{error ? 'Couldn’t play this example. Try again.' : caption?.text}</div>
         <div className="preview-controls">
@@ -89,9 +89,9 @@ function Example() {
         </div>
       </div>
       <small>
-        Staged meeting from the AMI Meeting Corpus, ES2011a · University of Edinburgh, Idiap and TNO ·{' '}
-        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Trimmed, amplified and
-        captioned
+        Baby Vazquez Gender Reveal · The Raging Yoni-Hawk ·{' '}
+        <a href="https://www.youtube.com/watch?v=fi6G7q2lTP0" rel="noreferrer">Parents</a> and{' '}
+        <a href="https://www.youtube.com/watch?v=r5eKwq94piI" rel="noreferrer">family</a> · Trimmed and captioned with permission.
       </small>
     </section>
   );
@@ -173,7 +173,7 @@ export function Landing({
             See what <em>you missed.</em>
           </h1>
           <p>
-            You caught the moment. Someone else caught the laugh. Find the other angle by sound, even if it arrives later.
+            You caught the moment. Someone else caught the reaction. Find the other angle by sound, even if it arrives later.
           </p>
           <div className="cover-actions">
             {demoOrigin && (available || canResume) ? (
