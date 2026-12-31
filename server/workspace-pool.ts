@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Response } from 'express';
 import { startLocalCluster, type LocalCluster } from './local-cluster.js';
 import { ApiError } from './http/errors.js';
+import type { ModelSetup } from './agent/model.js';
 
 type Entry = {
   cluster: Promise<LocalCluster>;
@@ -12,7 +13,7 @@ type Entry = {
 
 // Each friendship has three SQLite stores and private loopback peers. Do not leave
 // every peer online for the lifetime of a public installation.
-export function workspacePool(root: string, origin: string, cookieName: string) {
+export function workspacePool(root: string, origin: string, cookieName: string, model?:ModelSetup) {
   const entries = new Map<string, Entry>();
   const close = (id: string, entry: Entry) => {
     entry.stopping ??= entry.cluster.then((c) => c.stop()).finally(() => entries.delete(id));
@@ -45,6 +46,7 @@ export function workspacePool(root: string, origin: string, cookieName: string) 
         origin,
         workspace: id,
         cookieName,
+        ...(model ? {model} : {}),
       }).catch((err) => {
         entries.delete(id);
         throw err;

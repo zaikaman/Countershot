@@ -1,3 +1,4 @@
+import { atomic } from './store/database.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -64,13 +65,13 @@ export function groupSharing(
 ) {
   const dir = path.join(root, 'shared-moments');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  db.exec(`CREATE TABLE IF NOT EXISTS moment_groups(
+  atomic(db, () => db.exec(`CREATE TABLE IF NOT EXISTS moment_groups(
  id TEXT PRIMARY KEY,owner TEXT NOT NULL,version TEXT NOT NULL,instant INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS group_owner ON moment_groups(owner,version,instant);
  CREATE TABLE IF NOT EXISTS moment_audience(
  username TEXT NOT NULL,group_id TEXT NOT NULL REFERENCES moment_groups(id) ON DELETE CASCADE,PRIMARY KEY(username,group_id));
  CREATE TABLE IF NOT EXISTS moment_previews(
- id TEXT NOT NULL REFERENCES moment_groups(id) ON DELETE CASCADE,camera INTEGER NOT NULL,file TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(id,camera));`);
+ id TEXT NOT NULL REFERENCES moment_groups(id) ON DELETE CASCADE,camera INTEGER NOT NULL,file TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(id,camera));`));
   const rendering = new Set<string>();
   const active = new Set<Promise<void>>();
   const leases = new Map<string, number>();
@@ -95,7 +96,9 @@ export function groupSharing(
       .prepare('SELECT metadata FROM personal_videos WHERE username=? AND version_id=?')
       .get(user, version);
     if (!row) return deny();
-    return JSON.parse(String(row.metadata)) as RecordingVersionRecord;
+    const rec = JSON.parse(String(row.metadata)) as RecordingVersionRecord;
+    if (rec.visualOnly) return deny();
+    return rec;
   }
   // Revalidate both local stores, including the original consent for reverse searches.
   // The private grant is a prerequisite. It never gives another user group access.

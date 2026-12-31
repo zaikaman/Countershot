@@ -1,6 +1,10 @@
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../server/workspaces.js';
+import { closeDefaultAnalysisWorkerPool } from '../server/media/analysis-worker.js';
+import { guestMail } from '../server/guest-mail.js';
+import { ownerBoxConfig } from '../server/integrations/owner-box-auth.js';
+import { hostedPlanner } from '../server/agent/hosted.js';
 const port = Number(process.env.PORT ?? 4100);
 const origin = process.env.COUNTERSHOT_ORIGIN ?? 'http://127.0.0.1:' + port;
 const root = process.env.COUNTERSHOT_WORKSPACES ?? path.join(os.homedir(), '.countershot', 'workspaces');
@@ -8,12 +12,34 @@ const hosted = origin.startsWith('https://');
 if (process.env.NODE_ENV === 'production' && (!hosted || !process.env.COUNTERSHOT_WORKSPACES))
   throw Error('Hosted Countershot requires an HTTPS origin and a dedicated storage path.');
 process.umask(0o077);
+// A hosted account must never run a media worker with unrestricted networking.
+if (hosted && (process.env.COUNTERSHOT_MEMORY_MODELS || process.env.COUNTERSHOT_OWNER_SEARCH)) {
+  if (process.env.COUNTERSHOT_OWNER_SEARCH !== 'isolated' ||
+      process.env.COUNTERSHOT_MEMORY_PYTHON !== '/usr/local/bin/python3.12' ||
+      process.env.COUNTERSHOT_MEMORY_MODELS !== '/opt/countershot/models' ||
+      process.platform !== 'linux')
+    throw Error('Hosted word search requires the isolated account worker.');
+}
+const planner = hostedPlanner(process.env.COUNTERSHOT_PLANNER_URL, process.env.COUNTERSHOT_PLANNER_TOKEN);
+delete process.env.COUNTERSHOT_PLANNER_TOKEN;
+delete process.env.AI_API_KEY;
+const box = ownerBoxConfig(process.env);
+const mail = guestMail(process.env);
+delete process.env.COUNTERSHOT_SMTP_PASSWORD;
+delete process.env.COUNTERSHOT_BOX_CLIENT_SECRET;
+delete process.env.COUNTERSHOT_BOX_EXPORT_CLIENT_SECRET;
+delete process.env.COUNTERSHOT_BOX_ENCRYPTION_KEY;
+await planner.verify();
 const service = createWorkspaces(
   root,
   origin,
   process.env.COUNTERSHOT_REGISTRATION === 'public'
     ? { publicRegistration: true }
     : process.env.COUNTERSHOT_SETUP_SHA256,
+  mail,
+  box,
+  planner.setup,
+  process.env.COUNTERSHOT_DEMO_URL,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),
@@ -21,7 +47,7 @@ const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
 server.headersTimeout = 15000;
 server.requestTimeout = 180000;
 function close() {
-  server.close(() => void service.stop());
+  server.close(() => void service.stop().finally(closeDefaultAnalysisWorkerPool));
 }
 process.once('SIGINT', close);
 process.once('SIGTERM', close);

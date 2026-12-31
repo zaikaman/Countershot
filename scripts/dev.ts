@@ -1,11 +1,18 @@
 import { spawn } from 'node:child_process';
 import { loadRoleConfig } from '../server/config.js';
 import { runWorker } from '../server/worker.js';
+import { closeDefaultAnalysisWorkerPool } from '../server/media/analysis-worker.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startLocalCluster } from '../server/local-cluster.js';
 import { createWorkspaces } from '../server/workspaces.js';
+import { hostedPlanner } from '../server/agent/hosted.js';
+
+const planner=hostedPlanner(process.env.COUNTERSHOT_PLANNER_URL,process.env.COUNTERSHOT_PLANNER_TOKEN);
+delete process.env.COUNTERSHOT_PLANNER_TOKEN;
+delete process.env.AI_API_KEY;
+await planner.verify();
 
 const baseRoot =
   process.env.COUNTERSHOT_DATA_ROOT?.trim() || path.join(os.tmpdir(), `countershot-dev-${Date.now()}`);
@@ -14,6 +21,7 @@ fs.mkdirSync(baseRoot, { recursive: true });
 
 void startLocalCluster({
   dataRoot: baseRoot,
+  model:planner.setup,
   aPort: 4101,
   bPort: 4102,
 })
@@ -22,6 +30,7 @@ void startLocalCluster({
     const workspace = createWorkspaces(
       process.env.COUNTERSHOT_WORKSPACES ?? path.join(os.homedir(), '.countershot', 'workspaces'),
       workspaceOrigin,
+      undefined, undefined, undefined, planner.setup,
     );
     const workspaceServer = workspace.app.listen(4100, '127.0.0.1');
     workspaceServer.on('error', () =>
@@ -100,7 +109,9 @@ void startLocalCluster({
       clearTimeout(timer);
       sample.kill();
       workspaceServer.close();
-      void Promise.all([cluster.stop(), workspace.stop()]).then(() => process.exit(0));
+      void Promise.all([cluster.stop(), workspace.stop()])
+        .finally(closeDefaultAnalysisWorkerPool)
+        .then(() => process.exit(0));
     };
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);

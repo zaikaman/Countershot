@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../../server/workspaces.js';
+import { testPlanner } from '../support/workspace-planner.js';
 import type { SessionInfo } from '../../shared/contracts.js';
 
 test('hosted setup requires a code and cannot create a second owner', async () => {
@@ -16,7 +17,10 @@ test('hosted setup requires a code and cannot create a second owner', async () =
   const setup = randomUUID();
   const hash = createHash('sha256').update(setup).digest('hex');
   assert.throws(() => createWorkspaces(root, origin), /SETUP_SHA256/);
-  const service = createWorkspaces(root, origin, hash);
+  assert.throws(()=>createWorkspaces(root,origin,hash), /managed search agent/);
+  const service = createWorkspaces(root, origin, hash,undefined,undefined,{
+    mode:'relay',provider:'test-provider',model:'test',relay:async()=>{throw Error('No calls during registration');}
+  });
   const server = createServer(service.app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -64,7 +68,8 @@ test('personal workspaces keep credentials, invitation scopes and permissions se
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const origin = 'http://127.0.0.1:' + address.port;
-  let service = createWorkspaces(root, origin);
+  assert.throws(()=>createWorkspaces(root,origin),/managed search agent/);
+  let service = createWorkspaces(root, origin,undefined,undefined,undefined,testPlanner);
   server.on('request', service.app);
   const signup = { name: 'Morgan', username: 'morgan', password: 'temporary password for this test' };
   type Identity = { cookie: string; csrf: string };
@@ -204,7 +209,7 @@ test('personal workspaces keep credentials, invitation scopes and permissions se
         .run(video.versionId, new Date().toISOString());
       store.close();
     }
-    service = createWorkspaces(root, origin);
+    service = createWorkspaces(root, origin,undefined,undefined,undefined,testPlanner);
     server.on('request', service.app);
     const profile = (await (await call('account', undefined, owner)).json()) as { partner: string };
     assert.equal(profile.partner, 'Sasha');
@@ -241,7 +246,7 @@ test('personal workspaces keep credentials, invitation scopes and permissions se
     assert.equal((await changeAccess(owner, [space])).status, 409);
     server.off('request', service.app);
     await service.stop();
-    service = createWorkspaces(root, origin);
+    service = createWorkspaces(root, origin,undefined,undefined,undefined,testPlanner);
     server.on('request', service.app);
     const persisted = await videoList(owner);
     assert.equal(persisted.length, 1);

@@ -9,6 +9,13 @@ import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.
 import { groupSharing } from './group-sharing.js';
 import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
+import { soloService } from './solo.js';
+import { eventService } from './events.js';
+import { guestAccess, type GuestMailer } from './guest-access.js';
+import { ownerBox } from './owner-box.js';
+import { eventFilms, retireDisabledFilms } from './event-films.js';
+import { ownerExport } from './integrations/owner-export.js';
+import type { OwnerBoxConfig } from './integrations/owner-box-auth.js';
 import { bindSession, mutualScope } from './reciprocal.js';
 import { allowBothWays, getCurrentPair, DEFAULT_PAIR_LIFETIME_MS } from './store/pairs.js';
 import { atomic } from './store/database.js';
@@ -22,6 +29,7 @@ import {
 } from './workspace-accounts.js';
 import { workspacePool } from './workspace-pool.js';
 import type { LocalCluster } from './local-cluster.js';
+import type { ModelSetup } from './agent/model.js';
 
 function checkPassword(password: unknown): asserts password is string {
   if (typeof password !== 'string' || password.trim().length < 15 || password.length > 256)
@@ -39,6 +47,10 @@ export function createWorkspaces(
   root: string,
   origin: string,
   access?: string | { publicRegistration: true },
+  mail?: GuestMailer,
+  boxConfig?: OwnerBoxConfig,
+  model?:ModelSetup,
+  demoOrigin?: string,
 ) {
   const address = new URL(origin);
   if (
@@ -47,6 +59,13 @@ export function createWorkspaces(
   )
     throw Error('Use a single HTTPS origin or the local loopback address.');
   const hosted = address.protocol === 'https:';
+  // The sample is an independent origin. Never forward the account session or proxy a visitor's request.
+  if (demoOrigin !== undefined && (
+    demoOrigin === origin ||
+    new URL(demoOrigin).origin !== demoOrigin ||
+    !(hosted ? /^https:\/\/countershot-demo-[a-z0-9]+\.sprites\.app$/.test(demoOrigin)
+             : /^http:\/\/localhost:[1-9]\d{0,4}$/.test(demoOrigin))
+  )) throw Error('Configure a separate Countershot sample origin.');
   const setupHash = typeof access === 'string' ? access : undefined;
   if (
     (hosted || setupHash !== undefined) &&
@@ -54,13 +73,15 @@ export function createWorkspaces(
     !/^[0-9a-f]{64}$/.test(setupHash ?? '')
   )
     throw Error('Set COUNTERSHOT_SETUP_SHA256 before starting a hosted workspace.');
+  if (!model?.relay || !model.model || !model.provider || model.mode!=='relay')
+    throw Error('A managed search agent is required for all accounts.');
   root = assertSafeBootstrapRoot(root);
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
 
   const { db, account, seat, spaces, sender, join, credential, save } = accountDirectory(root);
   const passwords = passwordService();
   const cookieName = hosted ? '__Host-cs_workspace' : 'cs_workspace_' + address.port;
-  const pool = workspacePool(root, origin, cookieName);
+  const pool = workspacePool(root, origin, cookieName,model);
   const library = personalLibrary(root, db, async (key) => {
     try {
       const handle = await pool.acquire(key);
@@ -73,10 +94,26 @@ export function createWorkspaces(
       console.error('Recording cleanup will retry on the next pass.');
     }
   });
+  const box = boxConfig ? ownerBox(db, origin, boxConfig, library, room, () => {
+    solo.queue();
+    events.changed();
+  }) : undefined;
+  // A missing Box configuration must not turn a previously connected collection into a complete one.
+  const savedBox = !box && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='box_sync'").get()
+    ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
+    : undefined;
+  const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
+  const solo = soloService(db, Date.now, undefined, complete, model, box?.pausedVersions ?? library.boxVersions);
+  const events = eventService(root, db, room, Date.now, undefined, model, complete);
+  const films = box && boxConfig?.exports
+    ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)
+    : undefined;
+  if (!films) retireDisabledFilms(root, db);
+  const guests = guestAccess(db, origin, mail);
   const groups = groupSharing(root, db, spaces, room);
   const reverseExists = (id: string) =>
     fs.existsSync(path.join(root, id, 'reverse', 'private', 'bootstrap.json'));
-  const claimed = () => !!db.prepare("SELECT 1 FROM accounts WHERE role='a' LIMIT 1").get();
+  const claimed = () => !!db.prepare("SELECT 1 FROM accounts WHERE role='a' AND username NOT IN (SELECT username FROM guests) LIMIT 1").get();
   const limits = new Map<string, number>();
   let closing = false;
   let pending: Promise<void> | undefined;
@@ -169,6 +206,10 @@ export function createWorkspaces(
     res.json({
       status: 'ok',
       registration: true,
+        ...(demoOrigin && {demoOrigin}),
+      ...(mail && { guestAccess: true }),
+      ...(box && { boxDiscovery: true }),
+      ...(films && { boxFilms: true }),
       privateSetup: !!setupHash,
       setupOpen: !!setupHash && !claimed(),
     });
@@ -297,7 +338,22 @@ export function createWorkspaces(
       return enter(req, res, cluster, a);
     },
   );
-  const uploads = new Set<string>();
+  app.post(['/api/guest/link', '/api/guest/verify'], strictJsonBody({ maxBytes: 2048 }), async (req, res) => {
+    const ip = clientIp(req);
+    limit('guest:' + ip, 15);
+    if (db.prepare('SELECT 1 FROM access_tokens WHERE token=? AND expiry>?').get(token(req), Date.now()))
+      throw new ApiError('conflict', 'You’re already signed in.', 'Sign out first to use another account.');
+    room();
+    if (req.path === '/api/guest/link') {
+      limit('guest-mail', 60);
+      await guests.request(req.body, checkName, (email) => limit('mail:' + email, 3));
+      return res.status(202).json({ accepted: true });
+    }
+    const guest = guests.claim(req.body);
+    const home = await pool.open(guest.workspace, res);
+    return enter(req, res, home, guest);
+  });
+  const uploads = new Map<string, Promise<void>>();
   app.use(async (req, res, next) => {
     if (!req.path.startsWith('/api/')) return next();
     const current = token(req);
@@ -308,11 +364,44 @@ export function createWorkspaces(
     const identity = lookup();
     if (!identity) throw unauth();
     const { username: user, workspace: homeId } = identity;
+    const guest = guests.profile(user);
+    if (guest && !/^\/api\/(?:(?:events|solo|recordings)(?:\/|$)|account$|session$)/.test(req.path))
+      throw new ApiError('forbidden', 'This is a guest account.', 'Open Events to see shared clips.');
     const homeSeat = seat(user, homeId);
     if (!homeSeat) throw unauth();
     const home = await pool.open(homeId, res);
     if (!lookup()) throw unauth();
     const homeSession = sessionFor(home, homeSeat);
+    if (box && /^\/api\/box(?:\/|$)/.test(req.path)) {
+      const read = req.method === 'GET';
+      limit((read ? 'box-read:' : 'box-write:') + user, read ? 120 : 15);
+      return homeSession.requireSession(req, res, (error) => {
+        if (error) return next(error);
+        if (read) return next();
+        return homeSession.requireCsrf(req, res, next);
+      });
+    }
+    if (/^\/api\/events(?:\/|$)/.test(req.path)) {
+      const read = req.method === 'GET' || req.method === 'HEAD';
+      if (read) limit('event-read:' + user, 300);
+      else if (req.path.endsWith('/playback')) limit('event-play:' + user, 1200);
+      else limit('event-write:' + user, 45);
+      return homeSession.requireSession(req, res, (error) => {
+        if (error) return next(error);
+        if (read) return next();
+        return homeSession.requireCsrf(req, res, next);
+      });
+    }
+    if (/^\/api\/solo(?:\/|$)/.test(req.path)) {
+      if (req.method === 'GET' || req.method === 'HEAD') limit('solo-read:' + user, 180);
+      else if (req.path === '/api/solo/playback') limit('solo-play:' + user, 150);
+      else limit('solo-write:' + user, 30);
+      return homeSession.requireSession(req, res, (error) => {
+        if (error) return next(error);
+        if (req.method === 'GET' || req.method === 'HEAD') return next();
+        return homeSession.requireCsrf(req, res, next);
+      });
+    }
     if (req.path === '/api/inbox' && req.method === 'GET') {
       return homeSession.requireSession(req, res, (error) => {
         if (error) return next(error);
@@ -371,15 +460,42 @@ export function createWorkspaces(
               'Delete the original before adding a new file.',
             );
           limit('upload:' + user, 12);
+          // A canceled request can still be closing when the next file
+          // arrives. Wait only for this owner's slot, with a hard deadline.
+          const prior = uploads.get(user);
+          if (prior) {
+            await Promise.race([prior, new Promise<void>((resolve) => setTimeout(resolve, 850))]);
+            if (res.destroyed || req.destroyed) return;
+            if (!lookup()) throw unauth();
+          }
           room();
           if (uploads.has(user) || uploads.size >= 4)
             throw new ApiError('rate_limited', 'Another upload is running.', 'Try again shortly.');
-          library.checkSize(user, Number(req.get('content-length') ?? 0));
-          uploads.add(user);
-          res.once('close', () => uploads.delete(user));
+          const retry = req.get('idempotency-key');
+          if (
+            !retry ||
+            !db.prepare('SELECT 1 FROM personal_videos WHERE username=? AND upload_key=?').get(user, retry)
+          )
+            library.checkSize(user, Number(req.get('content-length') ?? 0));
+          uploads.set(
+            user,
+            new Promise<void>((resolve) =>
+              res.once('close', () => {
+                uploads.delete(user);
+                resolve();
+              }),
+            ),
+          );
         }
       }
       if (/^\/api\/recordings(?:\/|$)/i.test(req.path)) {
+        if (req.method === 'PUT' || req.method === 'POST' || req.method === 'DELETE')
+          res.once('finish', () => {
+            if (res.statusCode < 300) {
+              solo.queue();
+              if(req.method!=='PUT')events.changed();
+            }
+          });
         if (req.method === 'PUT' || req.method === 'DELETE') limit('write:' + user, 240);
         return session.requireSession(req, res, (error) => {
           if (error) return next(error);
@@ -439,9 +555,10 @@ export function createWorkspaces(
         partner: list.find((m) => m.id === id)?.partner ?? null,
         welcomed: !!me.welcomed,
         hasRecovery: !!me.recovery,
+        ...(guest && { guest: { email: guest.email, notices: !!guests.profile(user)?.notices, mail: !!mail } }),
         current: id,
         spaces: list,
-        multiple: !setupHash,
+        multiple: !setupHash && !guest,
       };
     };
     const change = async () => {
@@ -455,8 +572,15 @@ export function createWorkspaces(
         'space',
         'invite',
         'pairAlias',
+        'enabled',
       ]);
       const action = body.action;
+      if (guest && action === 'notices') {
+        guests.setNotices(user, body.enabled);
+        return res.json(profile());
+      }
+      if (guest && action !== 'rename')
+        throw new ApiError('forbidden', 'This is a guest account.', 'Use your email link to sign in.');
       if (scope && !['consent', 'mutual', 'invite', 'cancel'].includes(String(action)))
         throw new ApiError('forbidden', 'This action requires your account.', 'Open account settings.');
       if (action === 'welcome') db.prepare('UPDATE accounts SET welcomed=1 WHERE username=?').run(user);
@@ -568,6 +692,15 @@ export function createWorkspaces(
       });
     });
   });
+  app.use('/api/events', strictJsonBody({ maxBytes: 8192 }), (req, _res, next) => {
+    if (req.method === 'POST' && ['create','invite','revokeInvite'].includes(req.body?.action)
+        && guests.profile(req.countershotSession!.username))
+      throw new ApiError('forbidden','Only hosts can manage invitations.', 'Use an event link to join.');
+    next();
+  }, events.router);
+  app.use('/api/solo', strictJsonBody({ maxBytes: 4096 }), solo.router);
+  if (films) app.use('/api/box/films', strictJsonBody({ maxBytes: 4096 }), films.router);
+  if (box) app.use('/api/box', strictJsonBody({ maxBytes: 65536 }), box.router);
   app.use('/api', library.router);
   app.use(express.static(path.resolve('dist/web'), { dotfiles: 'deny' }));
   app.get(/^\/(?!api\/|assets\/)[^.]*$/, (_req, res) => res.sendFile(path.resolve('dist/web/index.html')));
@@ -579,6 +712,11 @@ export function createWorkspaces(
       clearInterval(timer);
       clearInterval(reset);
       await pending;
+      await guests.stop();
+      films?.stop();
+      await box?.stop();
+      await solo.stop();
+      await events.stop();
       await groups.stop();
       await pool.stop();
       db.close();
