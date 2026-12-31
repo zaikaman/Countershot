@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Countershot · Independent timing check</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#faf9f5;color:#181915;font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+  header,main{width:min(92%,70rem);margin:auto}
+  header,.actions,.tools,.title{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+  header,.title{justify-content:space-between}
+  header{padding:1.25rem 0;border-bottom:1px solid #cecec6;color:#51544c}
+  b,h1,h2{font-family:Georgia,serif;line-height:1.03;letter-spacing:-.045em;color:#181915}
+  b{font-size:min(1.65rem,14vw)}
+  h1{font-size:clamp(min(2.45rem,16vw),5.2vw,4.4rem);font-weight:400;margin:.7em 0 .2em;text-wrap:balance}
+  h2{font-size:1.75rem;margin:.4rem 0}
+  p{max-width:64ch;margin:.6rem 0 1rem}
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem;margin:2rem 0}
+  .title{margin:.4rem 0}
+  .stage{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/10;border-radius:1rem;background:#eae9e3;overflow:hidden}
+  video{position:absolute;background:#121310;width:100%;height:100%;object-fit:contain}
+  [hidden]{display:none!important}
+  button,.pick{cursor:pointer;font:600 .95rem/1.25 system-ui,sans-serif;min-height:44px;padding:.72rem 1rem;border-radius:2rem;border:1px solid #bbbdb4;background:white;color:inherit}
+  .pick{position:relative;display:inline-flex;align-items:center;max-width:100%}
+  .pick input{cursor:pointer;position:absolute;inset:0;width:100%;height:100%;opacity:0}
+  .main{background:#2046bd;color:white;border-color:#2046bd}
+  button:disabled{cursor:default;background:#ebebe6;border-color:transparent;color:#666861}
+  button:enabled:hover,.pick:hover{background:#dfe6ff;color:#112b82}
+  :focus-visible,.pick:focus-within{outline:3px solid #af380d;outline-offset:3px}
+  input[type=range]{width:100%;min-height:44px;margin:0;accent-color:#2046bd;cursor:pointer}
+  .tools{gap:.4rem}
+  .tools button:last-child{margin-left:auto}
+  article p{color:#454841;font-size:.94rem;min-height:1.5em}
+  article[data-marked] p{color:#135c3b;font-weight:600}
+  .actions{margin:1.6rem 0 .7rem}
+  footer{border-top:1px solid #cecec6;padding:1.25rem 0 3rem}
+  #cue{width:min(100%,40rem);display:block;border-radius:.7rem;border:1px solid #777970;padding:.8rem;font:inherit;background:#fff;color:inherit;margin:.5rem 0}
+  #status{color:#642d0f}
+  @media(max-width:850px){.pair{grid-template-columns:minmax(0,1fr);gap:.6rem}.tools button:last-child{margin-left:0}}
+  @media(forced-colors:active){button:disabled{color:GrayText;border:1px solid GrayText}}
+</style>
+<header><b>Countershot</b><span>Private timing check</span></header>
+<main>
+  <h1>Find the same movement.</h1>
+  <p>Choose two authorized excerpts. Mark the first frame of one distinct action in each, such as hands meeting for a clap. Work without sound or the predicted timing. If you can’t see the same action clearly, leave the pair unmarked.</p>
+  <div class="pair"></div>
+  <footer>
+    <label for="cue"><strong>What action did you mark?</strong></label>
+    <input id="cue" maxlength="140" autocomplete="off" placeholder="Describe the movement without names">
+    <div class="actions"><button id="save" class="main" disabled>Save timing record</button><button id="clear">Clear both</button></div>
+    <p role="status" id="status">Choose a different clip for each camera. Both stay on this device.</p>
+    <p>Use a current version of Chrome or Edge. The 40 ms buttons move by time. Frame lengths can vary. The record uses the displayed frame timestamps and file digests. It contains your description and no video, filename or predicted result. Keep it private.</p>
+  </footer>
+</main>
+<template>
+  <article>
+    <div class="title"><h2></h2><label class="pick"><span>Choose video</span><input type="file" accept="video/mp4,video/webm"></label></div>
+    <div class="stage"><span>Waiting for a recording</span><video muted playsinline hidden disablepictureinpicture disableremoteplayback></video></div>
+    <input type="range" min="0" max="1" value="0" step="1" disabled>
+    <div class="tools">
+      <button disabled>Play</button><button disabled>−40 ms</button><button disabled>+40 ms</button><button class="main" disabled>Mark frame</button>
+    </div>
+    <p role="status"></p>
+  </article>
+</template>
+<script>
+'use strict';
+const one = (s, root = document) => root.querySelector(s);
+const cue = one('#cue'), save = one('#save'), statusLine = one('#status');
+const cameras = [];
+function update() {
+  const [a, b] = cameras;
+  const same = a.digest && a.digest === b.digest;
+  const missing = cameras.filter(c => c.mark === null).length;
+  save.disabled = !!same || !!missing || !cue.value.trim();
+  statusLine.textContent = same ? 'These are the same file. Choose another recording.' :
+    missing ? 'Mark a frame in each recording. Both stay on this device.' :
+    save.disabled ? 'Describe the action before saving.' : 'Both frames are marked. Save the record privately.';
+}
+function camera(name) {
+  const el = one('template').content.firstElementChild.cloneNode(true);
+  one('.pair').append(el);
+  const file = one('input[type=file]',el), slider = one('input[type=range]',el), note = one('p',el);
+  const [play,prev,next,pin] = el.querySelectorAll('button');
+  const state = { digest:null, mark:null, clear };
+  let v = one('video',el), url, sequence = 0, shown = null, ready = false, settling = false, settleId = 0;
+  one('h2',el).textContent = name;
+  el.setAttribute('aria-label',name);
+  file.setAttribute('aria-label','Choose video for ' + name);
+  slider.setAttribute('aria-label','Position in ' + name);
+  function controls() {
+    play.disabled = slider.disabled = prev.disabled = next.disabled = !ready || state.mark !== null;
+    play.textContent = v.paused ? 'Play' : 'Pause';
+    pin.disabled = !ready || !v.paused || v.seeking || settling || shown === null;
+    pin.textContent = state.mark === null ? 'Mark frame' : 'Change mark';
+    el.toggleAttribute('data-marked',state.mark !== null);
+  }
+  function clear(message = '') {
+    sequence++;
+    settleId++;
+    settling = false;
+    v.pause();
+    const old = v;
+    v = v.cloneNode(false);
+    v.removeAttribute('src');
+    v.hidden = true;
+    old.replaceWith(v);
+    old.removeAttribute('src');
+    old.load();
+    if (url) URL.revokeObjectURL(url);
+    url = undefined;
+    ready = false;
+    state.digest = state.mark = shown = null;
+    file.value = '';
+    slider.value = '0';
+    note.textContent = message;
+    one('.pick span',el).textContent = 'Choose video';
+    controls();
+    update();
+  }
+  file.onchange = async () => {
+    const f = file.files[0];
+    if (!f) return;
+    clear('Reading this video…');
+    if (!v.requestVideoFrameCallback || !crypto.subtle) return clear('Use a current local Chrome or Edge window.');
+    if (!f.size || f.size > 30*1024*1024) return clear('Choose a nonempty excerpt up to 30 MiB.');
+    const id = sequence;
+    try {
+      const hash = await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+      if (id !== sequence) return;
+      state.digest = Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+      v.onloadedmetadata = () => {
+        if (id !== sequence) return;
+        if (!v.videoWidth || !Number.isFinite(v.duration) || v.duration <= 0) return clear('Choose a video with a playable picture.');
+        slider.max = String(Math.max(0,Math.ceil(v.duration*1000)-1));
+      };
+      v.onerror = () => { if (id === sequence) clear('Couldn’t read the video. Try an H.264 MP4.'); };
+      v.onplay = () => { if (id === sequence) controls(); };
+      v.onpause = v.onseeked = () => {
+        if (id !== sequence) return;
+        const ticket = ++settleId;
+        settling = true;
+        controls();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (ticket !== settleId) return;
+          settling = false;
+          controls();
+        }));
+      };
+      function frame(now, info) {
+        if (id !== sequence) return;
+        shown = Math.round(info.mediaTime * 1000);
+        if (state.mark !== null && shown !== state.mark) {
+          state.mark = null;
+          note.textContent = 'The picture moved. Check the frame and mark it again.';
+          update();
+        }
+        if (!ready) {
+          ready = true;
+          note.textContent = 'Pause to mark a frame.';
+          one('.pick span',el).textContent = 'Replace video';
+          update();
+        }
+        if (!v.seeking) slider.value = String(shown);
+        controls();
+        v.requestVideoFrameCallback(frame);
+      }
+      v.muted = true;
+      v.hidden = false;
+      v.requestVideoFrameCallback(frame);
+      url = URL.createObjectURL(f);
+      v.src = url;
+    } catch { if (id === sequence) clear('Couldn’t open this recording. Try a shorter MP4.'); }
+  };
+  play.onclick = () => {
+    if (!v.paused) return v.pause();
+    const id = sequence;
+    v.play().catch(()=>{ if (id === sequence && v.paused) note.textContent = 'Press Play to resume or move the slider.'; });
+  };
+  function seek(ms) {
+    if (!ready || state.mark !== null) return;
+    v.pause();
+    slider.value = String(Math.max(0,Math.min(Number(slider.max),ms)));
+    v.currentTime = Number(slider.value)/1000;
+    controls();
+  }
+  slider.oninput = () => seek(Number(slider.value));
+  prev.onclick = () => seek(shown - 40);
+  next.onclick = () => seek(shown + 40);
+  pin.onclick = () => {
+    if (settling || v.seeking || !v.paused || shown === null) return;
+    state.mark = state.mark === null ? shown : null;
+    note.textContent = state.mark === null ? 'Pause to mark a frame.' : 'Frame marked.';
+    controls();
+    update();
+  };
+  return state;
+}
+cameras.push(camera('Camera A'),camera('Camera B'));
+cue.oninput = update;
+one('#clear').onclick = () => {
+  cue.value = '';
+  for (const c of cameras) c.clear();
+  one('input[type=file]').focus();
+};
+save.onclick = () => {
+  if (save.disabled) return;
+  const record = { format:'countershot-cue-v1', action:cue.value.trim(),
+    cameras:cameras.map(c=>({sha256:c.digest, frameMs:c.mark})) };
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));
+  link.download = 'private-cue.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  statusLine.textContent = 'Check your downloads for private-cue.json. Clear both before starting a new pair.';
+};
+</script>
+</html>

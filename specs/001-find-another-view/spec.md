@@ -8,6 +8,8 @@
 
 **Input**: [Countershot product brief](../../IDEA.md), especially sections 1–9, 11–12 and 15.
 
+**December 30 scope update.** The original pair scenarios and thresholds below remain regression requirements. The [account and visitor contracts](../../docs/contracts.md#which-contract-applies) apply the later [implementation brief](../../docs/implementation-goal.md) to solo discovery, collections, events, guests and the connected demo. Original exclusions for archive breadth, participants and notices apply to the original pair and isolated sample. The new services still forbid identity inference, generated footage and automatic release.
+
 Alex hears Dad laugh behind the camera. Alex wants to see that laugh in a video Jo recorded across the room. Countershot looks for the same few seconds in recordings the two people have chosen. Only Jo can confirm what is visible and release a clip. If a recording arrives later, Alex can still get an answer. With separate permission, Jo can keep the approved moment in Box.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -208,7 +210,7 @@ These are acceptance targets. Record observations and failures separately from t
 - **SC-005** — Across all refusal, wrong-recipient, pre-approval, changed-source, cancellation, expiry and revocation tests, zero unauthorized media reaches a recipient. Independent inspection finds zero outside frames or sounds in delivered cuts. Require immediate denial and zero obsolete app-controlled copies or sound patterns remaining at the 15-minute cleanup deadline. Record any overdue instance as a failure even if it later recovers.
 - **SC-006** — One late recording after sleep produces exactly one review for the original wish on the next successful scheduled check. An interruption, a repeated check and a manual check produce zero additional reviews. Closed wishes produce none.
 - **SC-007** — On both phone and laptop, reviewers complete selection, trim, approval, playback, seek, angle change and replay without echo or loss of framing. All actions also work by keyboard. Playback stops at the approved boundary in every run.
-- **SC-008** — After the first 30 seconds of the captioned demonstration with sound off, at least two first-time viewers each explain who filmed each view, why a second camera was needed and who authorized sharing. Neither believes the reaction was generated.
+- **SC-008** — The captioned opening identifies the source of each recording, the reaction revealed by the other camera and who approved sharing. The creator removed the separate audience test on December 30.
 - **SC-009** — Two fresh sample sessions can reach opposite decisions with no shared choices or private access. A reviewer can independently reproduce all three outcomes in FR-020 and distinguish the scheduled discovery from a manual check.
 - **SC-010** — On the same 20 held-out positives, a correct section covering the labelled instant appears among the first 20 combined results before expansion at least 18 times. Compare each signal alone, both together and full timing checks. Zero proposals may rely on a retired or unrelated collection. Every tested outage must be distinguishable from a completed miss.
 - **SC-011** — On real private runs, verify one new file for each approved format and zero unauthorized or duplicate files across refusal, changed permission, repeated submission and lost-response tests. Decode both outputs independently. Require zero outside frames or sound, no change to sharing and zero re-imports of saved outputs.

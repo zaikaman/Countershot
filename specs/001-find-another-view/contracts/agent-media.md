@@ -11,7 +11,13 @@ A owns the goal and its history. B owns the selected archive, private review and
 5. Use the [retrieval contract](discovery-export.md#search-and-verify) in the live private search. Query Pinecone with the active projection, verify contenders with C and check remaining versions as a veto. Reject an omitted winner after bounded expansion. A retrieval error cannot be converted to a miss by the local verifier.
 6. Jo's playback decision never starts a save. Follow the [keepsake sequence](discovery-export.md#save-a-keepsake). Preserve orientation, framing and original presentation offsets. Render only the approved overlap at normal speed, zero-based, with one Alex soundtrack for the composite. Decode and inspect first and last picture and sound, including encoder padding. Check both final previews against the uploaded digest. An excerpt reuses the approved B cut unchanged.
 
+### Required planning for new account and visitor searches
+
+The December 30 [account and visitor contract](../../../docs/contracts.md#which-contract-applies) supersedes the optional policy below for explicit angle searches in those services. After consent, the application derives the allowed windows locally. The LLM receives only a relative direction and a small map of sound variation categories. It must choose an offered action. The service checks the current authorization again and stores the plan for later authorized retries of that same search. Failure or a missing plan stops the new comparison. The word index, proactive scans and existing playback permissions remain independent. Include the required model round trip in end-to-end latency.
+
 ### Optional model on A
+
+This earlier design describes the legacy operator path only. It does not permit bypassing the required first decision above.
 
 | Mode | Configuration | Behavior |
 | --- | --- | --- |

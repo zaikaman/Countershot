@@ -1,6 +1,6 @@
 # Countershot quickstart and verification
 
-This is an implementation runbook. The repository currently contains planning documents. The npm scripts, services and test datasets below are deliverables for implementation. They have not been run. See the [plan](plan.md) and [research](research.md).
+Use the [architecture guide](../../docs/architecture.md) to choose an installation. The account workspace and paired services require a verified planning Sprite. The standalone exercise uses the five cleared clips and no external providers. The [two-visitor demo](../../docs/private-demo-setup.md) has separate permissions, limits and a separate origin. Its private trial has ended.
 
 ## Check the workstation
 
@@ -16,15 +16,15 @@ ffmpeg -hide_banner -encoders 2>&1 | Select-String -Pattern 'libx264 | aac '
 flyctl version
 ```
 
-Observed on 2026-12-26 — Node 24.11.1, npm 11.6.2, FFmpeg and FFprobe 8.0 with H.264 and AAC encoding available. The built-in SQLite smoke query returned 3.50.4 with an experimental warning. Fly CLI 0.4.40 is below the 0.5.34 minimum for the documented [Sprites commands](https://docs.fly.io/sprites/sprites-2/connectors). Upgrade before using the laptop examples and recheck the version. No account or budget has been verified.
+Checked 30 December 2026 on Windows with PowerShell 7, Node 24.11.1, npm 11.6.2, FFmpeg and FFprobe 8.0, Chrome and Fly CLI 0.5.42. Node may print a SQLite experimental warning. The Fly CLI is needed only for the operator steps. Keep the public app and any personal Box account out of local tests.
 
 ## Local sequence
 
-Use a fresh PowerShell session from the project root. **These commands are the interface to implement.** During development use only the commands available at the named checkpoint. For a clean completed build follow sections 1–4 in order. Keep owner credentials and test inputs outside the checkout. Run live operations only with the appropriate account, cost and recording permissions.
+Start in PowerShell on main. Run each step separately and stop on errors. For a provider-free check use `npm run verify` from the repository root. It builds an isolated snapshot using locked dependencies, runs all local suites and records the input fingerprint, counts and exclusions. For an interactive example follow [the sample instructions](../../docs/release.md#reproduce-on-loopback). Neither step requires private owner files. The following setup is for the separate operator-managed pair.
 
 ### 1. Configure before installing or preparing fixtures
 
-Arrange two independently recorded views per positive example and separate negatives as described in [the task list](tasks.md). Use 20–40 second takes, both start orders, an observable cue, a wrong view and a repeated take. Verify publication rights separately. Keep original inputs and private answers separate from the disposable application root.
+Create an unused root. The shipped sample already includes its media. Only the private proof commands need separately cleared inputs and manifests. Keep the input pack, credentials and any test answers outside the checkout.
 
 ```powershell
 if ((git branch --show-current) -ne 'main') { throw 'Use main' }
@@ -64,7 +64,7 @@ At T025 also test `infra/preflight.ps1` with `-DryRun` and, if authorized, `-Liv
 
 After withdrawal or expiry, run `npm run bootstrap -- --renew-invitations` with the same private data root. This replaces the two invitation codes in the private bootstrap file. Both owners must agree again. Existing credentials and originals stay in place.
 
-T038 introduces the one-time interactive bootstrap. Create the two test identities, invitation material and service credentials under the prepared private root without echoing credentials. Use distinct browser profiles. On later starts skip both bootstrap and fixture preparation. For T049 run `npm run test:foundation` including middleware harnesses, session browser tests and dry-run provisioning. This gate has no scheduler or real recording endpoint dependency.
+Run bootstrap once. It creates two disposable owner identities, invitations and service credentials in `private/bootstrap.json` below the new data root. Protect that file and open it only on the test computer. Never paste its contents in a report. The first run returns created true. A repeat on the same complete store returns preserved true. If the store is incomplete, stop and reconcile it. On later starts reuse the same root and skip fixture preparation. The two roles need distinct browser profiles.
 
 ```powershell
 npm run bootstrap
@@ -79,6 +79,7 @@ npm run lint
 npm test
 npm run test:contract
 npm run test:integration
+npm run test:infra
 npm run test:browser
 npm run verify
 ```
@@ -88,8 +89,8 @@ The last command is the aggregate runner introduced in T179. It includes the off
 ### 4. Rehearse locally
 
 - To try just the isolated sample, use `npm run build` then `npm run sample` from a clean shell without private settings. Open [the sample](http://127.0.0.1:4104/sample/). See the [two-profile walkthrough](../../docs/release.md). Stop this standalone process before using the combined launcher.
-- After calibration and verification, run `npm run dev` to launch the Express owner services at `http://localhost:4101` and `http://localhost:4102`, internal comparison on loopback and the isolated sample at `http://127.0.0.1:4104/sample/`. Serve the built Vite assets from each owner for a same-origin rehearsal. Use distinct browser profiles and the two provisioned test identities. Bind local-only listeners to loopback.
-- Start in policy mode. To test direct AI planning, set `AI_MODEL`, `AI_API_KEY` and `AI_BASE_URL` only for the requester process through local secret configuration. Confirm the compatible API root and consent before a real request. Never prefix secrets with `VITE_`. Use mocked responses in automated tests. [Mode details](contracts/agent-media.md#optional-model-on-a).
+- Before starting any account process, configure the authenticated [planning service](../../docs/deployment.md#private-planning-service) through private server settings for `COUNTERSHOT_PLANNER_URL` and `COUNTERSHOT_PLANNER_TOKEN`. Keep the model key in the Fly connector. Missing or unavailable planning prevents startup. Do not replace it with a local policy. Use a disposable `COUNTERSHOT_WORKSPACES` directory outside Git for the account service, separate from the pair data root. Model calls require consent and remaining allowance.
+- With those prerequisites, `npm start` serves [accounts](http://127.0.0.1:4100/). Stop that process before using `npm run dev`, which also starts [Alex](http://127.0.0.1:4101/), [Jo](http://127.0.0.1:4102/), private comparison listeners and the [isolated sample](http://127.0.0.1:4104/sample/). Use the exact loopback addresses. Stop with Ctrl+C. Confirm all listeners stopped before restarting. The combined command and new production settings still need a clean live rehearsal. See [operations](../../docs/operations.md) for recovery and retirement.
 - Pair and opt in. Pick the laugh and confirm the question. Before Jo responds, try the protected media path as Alex. Expect denial and no B media. Preview, trim, confirm and approve as Jo. Play both views, seek and replay. Inspect the actual excerpt outside the player. Repeat with decline, changed source, cancellation, expiry, revocation and another recipient.
 - Test a saved miss with controlled input first. Reopen after a restart, interrupt a download, resume and run twice. Verify one review. Simulated arrivals, permission failures and manual checks must be labelled in the report.
 - With fixture adapters, inject an out-of-scope top hit, omitted competitor, stale version and missing page. Exercise dismissal, withdrawal and delayed deletion. Simulate both save formats, refusals, a lost response and duplicate confirmation. Verify the sample cannot reach these providers or save routes.
@@ -113,6 +114,6 @@ flyctl sprites automations get -o $env:FLY_ORG countershot-b scan
 
 ## Release evidence
 
-Freeze release inputs, compare deployed build identities and run `npm run evaluate -- --manifest "$evaluationManifest"` on the separate 20 positive and 20 negative set. Run the 100-search warm trial separately with the compiled runner `node dist/scripts/benchmark.js` against the authorized deployed test collection. Repeat `infra/verify.ps1 -Release` before publication, after any redeploy and on final public links using the [release procedure](plan.md#release-reconciliation). Follow [SC-001 through SC-012](spec.md#measurable-outcomes). Keep the cleared manifest, runtime versions, collection sizes, timings, baselines, failures, redacted service receipts and distinction between real and simulated tests in `docs/results.md`. Record unmeasured checks as pending.
+Before opening labels, follow the [freeze and scoring protocol](../../docs/evaluation.md#3-blinded-scoring-protocol-for-the-current-candidate). The local reference command requires both `--manifest` and `--freeze` for held-out work. Follow [SC-004](../../docs/benchmark.md) separately for the live workload. Repeat `infra/verify.ps1 -Release` before publication, after deployments and against final public links. Compare the actual identifiers. Record measured and pending results separately in [the results ledger](../../docs/results.md).
 
 Prepare one captioned 90-second demonstration and a short description. Recheck [Hack-mas rules](https://fly.io/hackmas/) and the [live form](https://docs.google.com/forms/d/e/1FAIpQLSfyfa0GMCBakU0rt54H54aFKYaVroS7R0yL96fNtbItREuRxg/viewform). Target 16:00 Pacific on January 1, 2027 ahead of the 23:59 Pacific deadline. Verify the public GitHub repository, public demo URL and approved post tagging `@flydotio` from a fresh browser. Name both connectors only after verifying them. Include the redacted evidence link in the judge note. Obtain authorization before publishing, posting or submitting. Retain the receipt privately.

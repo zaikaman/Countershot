@@ -356,7 +356,7 @@ Compare the exact same queries against a baseline that selects the closest captu
 | Save | Each approved format produces one verified file. No unexpected writes. | Check decoded bounds, withdrawal, conflict and a lost upload response. |
 | Release controls | Zero unauthorized excerpts and zero out-of-bounds media. | Inspect the delivered file outside the player. Test intended recipient, wrong user, expired and revoked approval. |
 | Persistence | A real scan after sleep creates one review when one new match appears. | Wish ID, job timestamps, item versions, duplicate runs and resulting review count. |
-| Experience | At least two first-time viewers can explain both cameras and who granted permission after the first 30 muted seconds. | Ask what they think was generated. Correct any confusion. |
+| Experience | The first 30 seconds work without sound. | Label both recordings and identify who approved the clip. |
 
 A recording of the same broadcast in two rooms is a special ambiguity test. Acoustic similarity can be genuine even when physical events differ. Route it to human review or abstain and never claim that the two people were together based on that sound.
 
@@ -433,6 +433,6 @@ Only if the whole release is already proven, consider **Find the rest of this me
 - [ ] Demonstrate Pinecone window retrieval, candidate verification, competing evidence and deletion of retired data. Account for all observed versions.
 - [ ] Jo approves an exact playable cut. Decline, stale permission, expiry, revoke and cleanup work. The public exercise stays isolated.
 - [ ] Demonstrate a separate save for each format and a blocked combined save. Independently verify the finished bytes in Box.
-- [ ] First-time viewers understand the muted reveal. Verify release IDs, costs, public links, posting approval, submission receipt and follow-up ownership.
+- [ ] Verify release IDs, costs, public links, posting approval, submission receipt and follow-up ownership.
 
 **First build session** — Read the plan and tasks, inventory real inputs and permissions, then start the two-device proof. Report a measured offset, a refusal and each gateway's actual status. No checkbox above is evidence until tested.

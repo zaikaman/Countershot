@@ -1,6 +1,26 @@
 # Reconciled Contract Inventory
 
-Last reconciled: **2026-12-27 UTC** (`T013`).
+The original inventory covers the operator service as of **2026-12-27 UTC** (`T013`). The regular account service uses different routes and authorization. See the [release audit](release-audit.md), [discovery setup](deployment.md#account-library) and [export protocol](event-copies.md).
+
+For regular accounts the Box status response includes `grant`. POST `/api/box/connect` requires that exact scope (`root_readonly` by default, `root_readwrite` only when configured) in the `grant` field and rejects an outdated or absent value. Reading may follow one HTTPS redirect to a permitted Box delivery host without forwarding credentials. File writes use a distinct client, a separate callback and one approval per file.
+
+### Account Box settings
+
+Read `GET /api/box` for the current settings. The opaque `revision` binds the connection and the folder selection. A connected account has a revision even before its first selection. Pin the value when opening a draft or a confirmation. Send that exact revision on `POST /api/box/scope`, `/check` and `/disconnect`. A 409 requires reviewing the new settings. Never retry an old change with a newer revision. Background inventory checks and token refreshes do not change a folder draft. Replacing the connection does.
+
+The status counts `duplicates` and `removed` are subsets of `skipped`. A removed entry represents a local copy deleted by the owner. The recording list marks a Box import with `fromBox: true` for that owner. It does not include the storage account, folder or remote file identifier.
+
+### Owner discoveries and interrupted checks
+
+The [private edit check](../server/owner-edits.ts) compares only the owner's enabled sound and picture index. Before ranking independent angles, prefer the longer recording for an edit with a single verified placement. Require at least eight half-second samples, close agreement across the entire picture sequence, motion in both versions, and exact timed sound evidence in every block. The current check uses half-second placements only. If placement is uncertain the original rivalry rules apply. The weaker resemblance check can refuse a result but cannot promote a different candidate.
+
+Edits stay in Library. A search from a shorter version retains its chosen clock and excludes its own parent. With no separate matching camera, a direct search at a known edit reports a likely copy. An already saved miss can continue waiting. These grouping rules apply only to private discovery. Event and cross-owner comparisons retain their own scope and refusal rules. Index format stays unchanged. Automatic scan revision `scan-4` invalidates the previous result and cursor on upgrade.
+
+On `GET /api/solo`, automatic discoveries use the first camera’s clock. A frame at `t` on that clock occurs at `t + offsetMs` on the other. The scanner can join windows for the same two versions in either direction if they touch or overlap on **both** clocks and their full range of offsets is at most 40 ms. The strongest window supplies the mark, timing and scores. The playable interval stays within both covered ranges. `joined: true` means that verified coverage extended beyond the strongest section. Explicit searches, wishes and shared cuts retain their own bounds.
+
+An incomplete Box inventory pauses new comparisons. An interrupted page alone does not invalidate a previous listing under the same authorization. After Box rejects authorization, affected wishes retain `status: "found"` with `match: null` while paused. The server omits affected discoveries and returns 503 on start or renewal of affected personal playback. Reconnection needs the same account and a completed listing under the new authorization. Removal of a source follows the existing withdrawal path. This playback rule concerns synchronized results in the private library. It does not recall media already delivered or delete an owner’s independent uploads.
+
+See [owner Box integration tests](../tests/integration/owner-box.test.ts), [automatic timing cases](../tests/unit/discoveries.test.ts) and [the browser check](device-checks.md#one-continuous-moment).
 
 Normative sources:
 - [HTTP contracts](../specs/001-find-another-view/contracts/http.md)
@@ -8,7 +28,17 @@ Normative sources:
 - [Discovery and Box export contract](../specs/001-find-another-view/contracts/discovery-export.md)
 - [Data model](../specs/001-find-another-view/data-model.md)
 
-No handler exists yet; `shared/contracts.ts` (`T036`, `T089`, `T200`, `T209`) will encode these exact runtime validators and generate route-coverage assertions against this inventory.
+## Which contract applies
+
+The [implementation brief](implementation-goal.md) extends the original pair specification. The tables below this section record the original routes and test plan. Actual request checks live in [shared contracts](../shared/contracts.ts) and each service's handlers. The [acceptance audit](release-audit.md#acceptance-scenarios) distinguishes local evidence from verified provider operations.
+
+| Earlier limit | Account and visitor behavior | Boundary that remains |
+| --- | --- | --- |
+| One pair and one folder | [Personal collections](../server/owner-box.ts) allow one, multiple or all owned roots, exclusions and future versions. [Solo discovery](../server/solo.ts) works without a partner. | A personal match only grants access to one's own recordings. A provider listing never grants ownership. |
+| No transcripts or word search | [Private evidence](../server/memory.ts) can use captions, speech, sounds and pictures with the owner's selected modes. The demo searches a prepared library. | Text retrieval suggests a time. Sound alignment still verifies timing. A silent recording stays private. No outside processing of questions, images or transcripts is authorized. |
+| Optional planning | The [account service](../server/workspaces.ts) requires a relay. The [live demo](../server/demo/service.ts) requires metered planning. [Explicit searches](../server/agent/planner.ts) require the named provider consent and one valid choice of whole, lead or follow. | The model cannot set boundaries outside the selection, decide a match or authorize release. No silent policy fallback. Earlier plans may serve the same authorized wish. |
+| One contributor and no notifications | [Events](../server/events.ts) permit independent owner approvals and named viewers. [Guest access](../server/guest-access.ts) uses verified email and optional private notices. | Event membership allows search only. Late members need new approvals. [Legacy group sharing](../server/group-sharing.ts) still requires unanimous contributors. Permanent copies require a separate decision. |
+| Fixture-only visitor | The isolated public exercise keeps its fixture-only routes. The dedicated visitor Sprite limits each generation to approved inputs and separate provider state. | No personal uploads, arbitrary provider references or cross-visit playback. A test provider cannot establish live admission readiness. |
 
 ## Deviations reconciled in T013
 

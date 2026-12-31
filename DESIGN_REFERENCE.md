@@ -375,7 +375,7 @@ Use native buttons, labelled inputs and an accessible seek slider with elapsed a
 | 320 px width and 200% text | No page-level horizontal scroll. Complete names, deadlines, trim fields and refusal remain reachable. |
 | 360–430 px physical phone, both orientations | Try two portraits, two landscapes and one of each. Rotate during review and playback. Inspect framing, keyboard, safe areas and the selected instant. |
 | Keyboard, screen reader and forced colors | Pick a moment, trim both ends, reject, approve a fresh request, switch and replay. Identify the chosen instant, interval and current time independently. |
-| Muted and reduced motion | After 30 seconds, ask two new viewers who filmed each side, why another camera was needed and who allowed sharing. Check that neither thinks the reaction was generated. |
+| Muted and reduced motion | Show who filmed each angle, what the other recording reveals and who approved sharing. Keep these details readable without sound. |
 | Slow network, sleep and stale access | Seek twice, stall one view, restore a tab and revoke a buffered cut. Check for echo, single-view drift, stale frames and unauthorized replay. |
 | Two visitors and two real owners | Reach opposite decisions in the two examples. Confirm that real owners cannot switch roles and Alex cannot inspect a pending review. |
 

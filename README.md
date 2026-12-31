@@ -2,6 +2,20 @@
 
 Find the same moment in two private videos. One person chooses an instant. The person with the other camera reviews the match and decides which seconds to share.
 
+## What the personal agent does
+
+Mark the moment you want to see from another camera. With your permission the agent asks a language model which part of the sound to check first. Countershot measures the timing, compares alternative matches and asks the owner to review the proposed cut. If no recording matches yet, save the request. The agent can check again when a new recording arrives, even with the browser closed.
+
+The private competition build runs the agent on a Fly Sprite. It uses Sprites connectors for Box, Pinecone and the planning provider. Fly holds the provider keys. A model outage stops a new search. Only the owner can approve footage. The [combined trial](docs/release-audit.md#two-live-visitors-on-30-december) exercised all three connectors with two visitors. The listener has since been stopped. The public workspace and isolated sample still serve earlier builds.
+
+## Three ways to try the story
+
+1. **See the other angle.** Open the [isolated sample](https://countershot-sample.fly.dev/sample/). Alex and Jo are simulated roles. Choose The drawing at ten seconds, request another view and switch to Jo. Preview and approve the cut. Switch back and play both sides.
+2. **Say no.** Repeat in another browser profile. Decline the proposal. Only the first profile can play the approved cut. The exercise uses local ranking and has no live provider access.
+3. **Wait for a new recording.** In the [private visitor workflow](docs/entry-draft.md#judge-instructions-for-the-combined-build), save the wish before the other angle arrives. Add Beside the board and then Across the table. Only the matching recording should trigger a new private review. This workflow needs an authorized visitor service. See the [timed walkthrough](docs/demo.md) for what was tested.
+
+The December 26–30, 2026 work uses the [AMI Meeting Corpus and caption credits](docs/release.md) for the staged workshop. See [architecture](docs/architecture.md), [permissions](docs/privacy.md), [costs and recovery](docs/operations.md), [reproducible setup and proof](specs/001-find-another-view/quickstart.md), [scoring](docs/evaluation.md) and [results and limitations](docs/release-audit.md#functional-and-measured-gates).
+
 ## Use the hosted workspace
 
 Anyone can [create an account](https://countershot.fly.dev/signup). Choose a username and a password of at least 15 characters. Generate a single-use recovery code in **Account** and save it privately. There is no email reset. Local accounts and recordings stay on your computer.
@@ -24,7 +38,7 @@ The server operator has access to stored files. Volume snapshots may retain dele
 
 ## Run the personal workspace locally
 
-Use Node 24.11.1, npm 11 and FFmpeg 8 with ffprobe on PATH. From the repository root in PowerShell, run
+Use Node 24.11.1, npm 11 and FFmpeg 8 with ffprobe on PATH. Account servers require the [private planning Sprite](docs/deployment.md#private-planning-service). The operator supplies `COUNTERSHOT_PLANNER_URL` and `COUNTERSHOT_PLANNER_TOKEN` through the server's environment. A missing or unreachable planner stops startup. People using the app never need credentials for the model. Run these commands from the repository root in PowerShell.
 
 ```powershell
 npm ci
@@ -45,11 +59,13 @@ Open [Countershot](http://127.0.0.1:4100/). The landing page includes a captione
 
 The local service binds to 127.0.0.1 on port 4100. It keeps accounts, uploads, comparison data and service credentials under `$HOME\.countershot\workspaces` across restarts. Set `COUNTERSHOT_WORKSPACES` to a dedicated private directory outside the checkout to change it. Protect the entire directory. Anyone with filesystem access can read the stored media. Use one service process per directory.
 
-Each direction has independent requester, contributor and matcher stores. Every connection references the owner’s personal library and applies that video’s friend list before searching. A local index handles sound comparison. Scheduled cleanup and checks run while the process is running. Neither Box export nor external indexing is configured in this mode. The separate operator-managed services retain those integrations. Keep the development listener on loopback. The hosted service uses an explicit HTTPS origin and public registration configuration.
+Each direction has independent requester, contributor and matcher stores. Every connection references the owner’s personal library and applies that video’s friend list before searching. A local index handles sound comparison. Scheduled cleanup and checks run while the process is running. The [account service](docs/deployment.md#account-library) can use separate Box discovery and export grants when configured. The paired installation uses different controls and provider credentials.
 
 `npm run dev` additionally runs the operator-managed local pair and isolated sample described in the [quickstart](specs/001-find-another-view/quickstart.md). The [public sample](docs/release.md) is a separate build with disposable visitor state, no account registration and no private uploads.
 
 ## Verification
+
+On main, run `npm run verify` for a clean, isolated install and all local suites. The [deployed latency protocol](docs/benchmark.md) requires separately authorized test data and spending.
 
 Run `npm run typecheck`, `npm run lint` and `npm run test:browser` after building. The Chrome suite includes desktop and phone layouts. The [workspace tests](tests/browser/workspaces.spec.ts) use disposable accounts, separate browser contexts and real video processing. Read the [design notes](web/DESIGN.md) for visual review and asset attribution.
 

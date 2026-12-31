@@ -6,6 +6,8 @@
 
 ## Summary
 
+The deployment table below describes the original three-service pair and isolated exercise. See the [current deployment boundaries](../../docs/release-audit.md#which-service-makes-each-decision) and [contract precedence](../../docs/contracts.md#which-contract-applies) for the account workspace, required planning service and separate visitor Sprite. New account and visitor searches require a valid model plan. The old optional planning behavior is confined to the original exercise and explicitly configured legacy or test paths.
+
 Let Alex select the moment Dad laughs, find the same instant in Jo's separately owned recording and watch only the seconds Jo approves. A saved wish can succeed after sleep when Jo adds a recording to Box. With separate approval Jo can save an excerpt or a synchronized film in Box.
 
 Keep one TypeScript application and two deployment contexts on Fly.io. Private discovery runs on three Fly.io Sprites with both the Box and Pinecone connectors. A separate isolated Fly App Machine (`countershot-sample`) hosts the public exercise on one origin. Follow the [event brief](../../IDEA.md#2-what-we-are-trying-to-win) and [discovery and export contract](contracts/discovery-export.md). No footage, benchmark, provider compatibility, deployment or award eligibility is assumed.
@@ -99,7 +101,7 @@ The plan uses the following owners to avoid implementing a policy twice. The run
 
 ### Authoritative path manifest
 
-These 195 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
+These 201 distinct repository paths are the ordered task targets in [tasks.md](tasks.md). The first task owns the initial change and later tasks extend that file. Phase dependencies follow the [dependency graph](tasks.md#dependencies-and-execution-order). Serialize writers to the same path. Before changing work assignment, update both lists and compare the path and task pairs in both directions. Generated build output and private operator data never belong in this manifest.
 
 #### Build settings and entry points
 
@@ -116,7 +118,7 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | `server/config.ts` | T031, T200 |
 | `server/main.ts` | T042, T081, T104, T145, T205, T212, T147 |
 | `server/sample-main.ts` | T158 |
-| `server/worker.ts` | T139, T205, T212 |
+| `server/worker.ts` | T139, T205, T212, T147 |
 | `tsconfig.json` | T008 |
 | `tsconfig.server.json` | T008 |
 | `tsconfig.web.json` | T008 |
@@ -149,7 +151,7 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | `server/store/sample.ts` | T157 |
 | `server/store/scans.ts` | T126 |
 | `server/store/schema.sql` | T032, T058, T059, T060, T089, T090, T126, T129, T203, T209 |
-| `server/store/wishes.ts` | T059 |
+| `server/store/wishes.ts` | T059, T155 |
 
 #### Audio, video and analysis
 
@@ -230,7 +232,7 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | `web/src/ReviewActions.tsx` | T102 |
 | `web/src/ReviewCut.tsx` | T101 |
 | `web/src/ReviewInbox.tsx` | T080, T103 |
-| `web/src/Sample.tsx` | T161 |
+| `web/src/Sample.tsx` | T161, T166 |
 | `web/src/SharedViews.tsx` | T103, T114 |
 | `web/src/WishStatus.tsx` | T079, T142 |
 | `web/src/client.ts` | T046, T213, T161 |
@@ -245,6 +247,12 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | --- | --- |
 | `fixtures/cleared/manifest.json` | T018, T156 |
 | `infra/preflight.ps1` | T025 |
+| `infra/runtime.Dockerfile` | T147 |
+| `infra/runtime.Dockerfile.dockerignore` | T147 |
+| `infra/rehearse.ps1` | T147 |
+| `infra/sample.ps1` | T167, T168 |
+| `scripts/inspect.ts` | T025, T147, T149, T151, T152, T215, T216 |
+| `tests/integration/operator.test.ts` | T025, T147, T149, T151, T215 |
 | `infra/sample.Dockerfile` | T163 |
 | `infra/sprites.ps1` | T047, T147, T150 |
 | `infra/verify.ps1` | T048, T148, T215 |
@@ -293,11 +301,11 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 
 | Repository path | Owning tasks in delivery order |
 | --- | --- |
-| `tests/browser/follow-up.spec.ts` | T125, T205 |
+| `tests/browser/follow-up.spec.ts` | T125, T205, T216 |
 | `tests/browser/owners.spec.ts` | T109 |
 | `tests/browser/request.spec.ts` | T057 |
 | `tests/browser/review.spec.ts` | T088 |
-| `tests/browser/sample.spec.ts` | T155 |
+| `tests/browser/sample.spec.ts` | T155, T168 |
 | `tests/browser/session.spec.ts` | T044 |
 | `tests/infra/preflight.Tests.ps1` | T025 |
 | `tests/infra/provision.Tests.ps1` | T045 |
@@ -333,7 +341,7 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | `docs/readiness.md` | T001, T014 |
 | `docs/recording-guide.md` | T005 |
 | `docs/release.md` | T166, T175, T182, T186, T191, T196 |
-| `docs/results.md` | T006, T025, T049, T082, T105, T119, T146, T206, T214, T151, T152, T215, T216, T168, T176, T177, T178, T187, T190 |
+| `docs/results.md` | T006, T025, T049, T082, T105, T119, T146, T206, T214, T151, T152, T215, T216, T168, T176, T177, T178, T187 |
 | `docs/submission.md` | T192, T193, T194, T195 |
 | `specs/001-find-another-view/contracts/agent-media.md` | T013 |
 | `specs/001-find-another-view/contracts/http.md` | T013 |
@@ -346,7 +354,7 @@ These 195 distinct repository paths are the ordered task targets in [tasks.md](t
 | `server/agent/retrieve.ts` | T204 |
 | `server/consent/saves.ts` | T209 |
 | `server/http/saves.ts` | T212 |
-| `server/integrations/box-upload.ts` | T211 |
+| `server/integrations/box-upload.ts` | T025, T211 |
 | `server/integrations/pinecone.ts` | T202 |
 | `server/media/keepsake.ts` | T210 |
 | `server/media/projection.ts` | T201 |
