@@ -38,12 +38,17 @@ Read [001 architecture](../001-find-another-view/plan.md), [current contracts](.
 | Work and history | `server/workspaces.ts`, `server/owner-box.ts`, `server/solo.ts`, `server/events.ts` | Add `server/reconciliation.ts` and scheduling integration in `infra/workspace-schedule.mjs`. Retain one owner per work type |
 | Owner evidence | `server/memory.ts`, `server/personal-match.ts`, `web/src/Solo.tsx` | Scope-safe searches and new cues |
 | Event permissions | `shared/events.ts`, `server/events.ts`, `web/src/Events.tsx` | Automatic candidates, approvals and playback |
+| Visitor footage | `server/demo/inputs.ts`, `server/demo/library.ts`, `infra/pack-demo.mjs`, `web/src/Demo.tsx` | Add a separate `fixtures/visitor/manifest.json` with per-use permissions, provenance, edits, captions and pinned hashes. Keep the five-file AMI manifest, earlier sample and Box choices unchanged. Reject unapproved or mismatched assets before indexing or packaging. |
 | Guest media | `server/personal-library.ts`, `server/media/probe.ts`, `web/src/Library.tsx` | Bounded phone conversion and recovery |
 | Verification | `tests/contract`, `tests/integration`, `tests/browser`, `tests/infra`, `scripts/verify.ps1` | Preserve existing checks and register added suites |
 
 ### Delivery sequence
 
-Capture a baseline, confirm media rights, then prove signed-out entry through a personal reveal first. Begin scheduled wake and budget verification early. Follow with unattended and personal work, event discovery, guest ingestion and release. Permit independent work while provider or device evidence is pending. Use Taste with [visual reference](../../DESIGN_REFERENCE.md) and [UI guide](../../web/DESIGN.md) on all UI changes. Keep the photograph, question and selected instant visible across the experience.
+Capture a baseline, confirm media rights, then prove signed-out entry through a personal reveal first. Begin scheduled wake and budget verification early. Follow with unattended and personal work, event discovery, guest ingestion, the new footage phase, UI polish and release. Permit independent work while provider or device evidence is pending. Use Taste with [visual reference](../../DESIGN_REFERENCE.md) and [UI guide](../../web/DESIGN.md) on all UI changes. Keep the photograph, question and selected instant visible across the experience.
+
+### Phase 8 — New footage before polish
+
+Execute T064–T071 after T048 and before T049. Retain existing task IDs. Revisit [the shortlist](../../docs/footage-research.md) using primary sources and exact excerpts. Select by visible surprise, alignment, independent audio evidence and permitted uses. Shared broadcast sound alone cannot establish that a crowd reacted to a particular instant. Use independent visual timing and a wrong-take control. Keep unapproved candidates outside the product and external services. Apply the existing expiry and cleanup rules to derived evidence. Verify V7 alongside the AMI regressions, then repeat on the release candidate and authorized deployment.
 
 ## Git handoff for the accumulated changes
 
