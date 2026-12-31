@@ -1,5 +1,13 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Local landing page
+
+**Photography follow-up on main.** Replaced all three generated seaside assets with [licensed photographs](../../web/DESIGN.md#assets). The opening pairs separate photos for illustration. The example recordings are unchanged. Reviewed crops from 320 to 1920 pixels, including the two-view transition on desktop and an emulated phone. The affected analysis selected all 13 browser files, so this visual follow-up used the focused schedule. Web build, web typecheck, test lint and all four landing and visitor entry cases passed, including photo decoding, reverse scroll, reduced motion, denial and retry. Local only.
+
+**31 December 2026 UTC · main.** The seaside photos are illustrative. The countdown uses credited stills from the [existing recordings](../../fixtures/party/manifest.json). The affected check passed all four builds, lint, web types and 80 of 82 browser cases. Both visitor cases found a missing banner landmark. After restoring the top-level header, the web build, focused lint and web types passed. All six focused Chrome cases passed on desktop and emulated phone, covering forward and reverse scroll, reduced motion, dialog return, sample denial and retry, visitor isolation, signup and synchronized playback.
+
+Reviewed the local layout at 320, 390, 768, 1024 and 1440 pixels. With local sample status responses, the opening player, privacy and access dialogs, keyboard return and back-to-start control passed at 320, 390 and 1440 pixels. No physical device, hosted trial or deployment. The [previous production evidence](#production-visitor-follow-up) applies to the earlier build.
+
 ## Production visitor follow-up
 
 **31 December 2026 UTC · main · T080–T083.** Authorized release of the visitor story, including equal primary actions for both eligible recordings. The account server, partner routes, data model, media and budgets are unchanged. Reused the [previous permissions and timing checks](#family-and-wedding-release) and [hosted account and connector evidence](#production-visitor-and-connector-checks). No new speech trial or authentication email. No public film or submission.

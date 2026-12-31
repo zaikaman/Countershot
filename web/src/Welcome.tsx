@@ -51,13 +51,6 @@ export function Guide() {
         <p>
           Only the seconds they approve play alongside your video. Saving a copy takes separate permission.
         </p>
-        <p className="cs-muted">
-          Illustrative photography from{' '}
-          <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">
-            Unsplash
-          </a>
-          .
-        </p>
       </dialog>
     </>
   );

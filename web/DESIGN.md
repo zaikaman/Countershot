@@ -13,7 +13,7 @@
 - `Identity.tsx` provides the wordmark and one-color icons. Put the action in the button's text or accessible name. Icons are decorative.
 - `styles.css` defines the base type, colors, controls, lists and editing layout. Use Fraunces for the question and section titles, Instrument Sans for controls and reading, and tabular figures for the clock. Cobalt marks the current destination and primary actions in the workspace. Black anchors the next step against a pale blue panel. Red marks the chosen instant.
 - `welcome.css` and `Welcome.tsx` own the illustrated guide. Decorative images stay outside the recording library and sample build.
-- `Entry.tsx` and `entry.css` cover public information, a two-camera example and account access. The photo fan gives way to an actual recording on the signed-in dashboard once there is a video.
+- `Entry.tsx` and `entry.css` cover public information, a two-camera example and account access. `LandingStory.tsx` and `landing.css` open with a seaside photo that splits into two views on scroll. Keep the paper and ink surfaces, with yellow for the primary action against the sea. Reduced motion and browsers without scroll timelines show a static pair.
 - `Dashboard.tsx`, `Account.tsx` and `dashboard.css` handle navigation, first use, partner links and account settings. Keep the next action aligned with actual consent, library and request state. The sidebar becomes labeled navigation across the top on narrow screens.
 - `sample.css` keeps the selected video uncropped. Cropped neighbors show other recordings available to Alex. Buttons move below the video on phones. The select exposes the same choices by name.
 - `dialogs.css` covers synchronized playback, timing evidence and save decisions. Keep every camera on one clock. In the hosted inbox, group sent requests by source version and selected millisecond. Count each playable moment once in navigation. The grouped player in `moments.css` uses a larger original alongside the two replies on desktop and above them on phones. Focusing a camera keeps every clock running. Use the original for sound and captions. The cut stays private until the contributor has played it with sound, confirmed it and chosen to share it. A permanent save requires its own approval.
@@ -25,6 +25,10 @@ Run `npm run build`, `npm run typecheck`, `npm run lint` and `npm run test:brows
 The Docker sample includes only explicitly listed assets. Update `infra/sample.Dockerfile.dockerignore` when adding a new font or image to that build.
 
 ## Assets
+
+The landing page uses three separately photographed scenes under the [Unsplash License](https://unsplash.com/license). The WebP copies in `web/src/photos` show [Moriah Bender’s jump](https://unsplash.com/photos/a-man-jumping-off-a-cliff-into-the-ocean-yCipLvkejz8) (`jump.webp`), [Baylee Gramling’s friends laughing](https://unsplash.com/photos/two-women-sitting-on-the-beach-pointing-at-the-camera-aMPjULm0XzI) (`reaction.webp`, cropped) and [set.sj’s water droplets](https://unsplash.com/photos/a-close-up-of-water-splashing-on-the-surface-of-the-ocean-NUSqMlNdY8U) (`splash.webp`). Keep these illustrative photos out of the library, sample and matching results.
+
+The countdown stills `parents.webp` and `family.webp` come from the [cleared family recordings](../fixtures/party/manifest.json) at 13.5 seconds in seat-02 and 11.5 seconds in room-02. Only the example player loads the videos.
 
 The fonts are self-hosted. See the [Fraunces license](public/Fraunces-OFL.txt) and [Instrument Sans license](public/InstrumentSans-OFL.txt).
 

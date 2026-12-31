@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { Wordmark, Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
+import { Cover, Story } from './LandingStory';
 import wide from '../../fixtures/party/seat-02.mp4';
 import near from '../../fixtures/party/room-02.mp4';
 import cues from '../../fixtures/party/seat-02.json';
@@ -88,11 +89,6 @@ function Example() {
           <span className="cs-tabular">{time.toFixed(1)} / 8 s</span>
         </div>
       </div>
-      <small>
-        Baby Vazquez Gender Reveal · The Raging Yoni-Hawk ·{' '}
-        <a href="https://www.youtube.com/watch?v=fi6G7q2lTP0" rel="noreferrer">Parents</a> and{' '}
-        <a href="https://www.youtube.com/watch?v=r5eKwq94piI" rel="noreferrer">family</a> · Trimmed and captioned with permission.
-      </small>
     </section>
   );
 }
@@ -145,83 +141,60 @@ export function Landing({
   const canResume = ['full', 'cleaning', 'limited'].includes(availability);
   const canCreate = signup && (!restricted || setupOpen);
   const start = (
-    <a className="cs-button cs-button--primary" href={canCreate ? '/signup' : '/login'}>
+    <a className="cs-button account-link" href={canCreate ? '/signup' : '/login'}>
       {canCreate ? (restricted ? 'Set up workspace' : 'Create account') : 'Sign in'}
     </a>
   );
   return (
     <div className="front">
-      <header className="cs-header">
-        <Wordmark />
-        <nav aria-label="About Countershot">
-          <a href="#how">How it works</a>
-          <a href="#example">Watch example</a>
-          <a href="#privacy">Privacy</a>
-        </nav>
-        <div>
-          {canCreate && (
-            <a href="/login" className="signin">
-              Sign in
-            </a>
-          )}
-          {(!canCreate || restricted) && start}
-        </div>
-      </header>
-      <main>
-        <section className="cover">
-          <h1>
-            See what <em>you missed.</em>
-          </h1>
-          <p>
-            You caught the moment. Someone else caught the reaction. Find the other angle by sound, even if it arrives later.
-          </p>
+      <Cover>
+        <header className="cs-header">
+          <Wordmark />
+          <nav aria-label="About Countershot">
+            <a href="#how">How it works</a>
+            <a href="#privacy">Privacy</a>
+            <a href="#questions">FAQ</a>
+          </nav>
+          <div>
+            {canCreate && <a href="/login" className="signin">Sign in</a>}
+            {start}
+          </div>
+        </header>
+        <div className="cover-copy">
+          <h1>See what<br />you <span>missed.
+            <svg aria-hidden="true" viewBox="0 0 340 23" preserveAspectRatio="none">
+              <path d="M4 18Q128 -5 326 9Q339 11 333 14Q161 7 9 22L2 21Z" />
+              <path d="M70 15Q209 3 323 17Q218 11 70 15" />
+            </svg>
+          </span></h1>
+          <p>Match videos by sound and watch the same moment from two angles, in sync.</p>
           <div className="cover-actions">
-            {demoOrigin && (available || canResume) ? (
-              <a className="cs-button cs-button--primary" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
+            {demoOrigin && (available || canResume) && (
+              <a className="cs-button ts-button" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
                 Try Countershot <Icon name="arrow" />
               </a>
-            ) : (
-              <button className="cs-button cs-button--primary" disabled>
-                {availability === 'checking' ? 'Checking sample…' : 'Try Countershot'}
-              </button>
             )}
-            {canCreate && !restricted && <a href="/signup">Create account</a>}
+            <a className="sample-example" href="#example"><Icon name="play" /> Watch example</a>
           </div>
-          <div className="sample-note" role="status">
-            {available ? 'Find the missing reaction. No sign-up or uploads.' :
-              availability === 'checking' ? 'Checking for an open sample…' :
-              canResume ? (
+          {demoOrigin && <div className="sample-note" role="status">
+            {available ? 'No sign-up or uploads needed.' :
+              availability === 'checking' ? 'Checking for an open sample…' : (
                 <>
-                  {availability === 'full' ? 'All sample spaces are in use.' :
-                    availability === 'cleaning' ? 'We’re clearing a sample space.' : 'New visits are paused.'}
-                  {' '}You can still reopen your visit.{' '}
-                  <button onClick={() => { setAvailability('checking'); retry(attempt + 1); }}>Check again</button>
-                </>
-              ) : (
-                <>
-                  The sample is unavailable.{' '}
-                  <button onClick={() => {
-                    if (!demoOrigin) return location.reload();
-                    setAvailability('checking');
-                    retry(attempt + 1);
-                  }}>Check again</button>
+                  {canResume ? (
+                    <>
+                      {availability === 'full' ? 'All sample spaces are in use.' :
+                        availability === 'cleaning' ? 'We’re clearing a sample space.' : 'New visits are paused.'}
+                      {' '}You can still reopen your visit.
+                    </>
+                  ) : 'The sample is unavailable.'}
+                  {' '}<button onClick={() => { setAvailability('checking'); retry(attempt + 1); }}>Check again</button>
                 </>
               )}
-          </div>
-          <a className="sample-example" href="#example"><Icon name="play" /> Watch example</a>
-          <div className="prints" aria-hidden="true">
-            {[0, 2, 1, 3, 4, 5, 6].map((index, i) => (
-              <figure
-                key={index}
-                style={{
-                  transform: 'translateY(' + Math.pow(i - 3, 2) * 1.22 + 'vw) rotate(' + (i - 3) * 6 + 'deg)',
-                }}
-              >
-                <img alt="" src={photos[index]} draggable={false} />
-              </figure>
-            ))}
-          </div>
-        </section>
+          </div>}
+        </div>
+      </Cover>
+      <main>
+        <Story />
         <dialog ref={details} className="front-detail" data-film={section === '#example'}
           aria-label={{ '#how': 'How it works', '#example': 'Watch example', '#privacy': 'Privacy', '#questions': 'Before you start' }[section]}
           onCancel={e => { e.preventDefault(); dismiss(); }}>
@@ -310,10 +283,6 @@ export function Landing({
         <a href="#how">How it works</a>
         <a href="#privacy">Privacy</a>
         <a href="#questions">Before you start</a>
-        <span>
-          Photography via <a href="https://unsplash.com/license">Unsplash</a>
-        </span>
-
       </footer>
     </div>
   );

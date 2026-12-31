@@ -290,10 +290,7 @@
 }
 
 .demo footer .demo-link, .demo footer p { margin: 0; }
-.demo footer summary, .sample-proof summary { cursor: pointer; line-height: 1.4; padding-block: .75rem; font-weight: 620; }
-.demo footer details[open] { flex-basis: 100%; }
-.demo footer details p { max-width: 68ch; margin-block: .5rem; }
-.demo footer details a { text-decoration: underline; }
+.sample-proof summary { cursor: pointer; line-height: 1.4; padding-block: .75rem; font-weight: 620; }
 .demo-grid button small { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
 .demo-grid button:hover { color: var(--blue); }
 .demo-grid button:hover video { outline: 3px solid currentColor; outline-offset: 2px; }

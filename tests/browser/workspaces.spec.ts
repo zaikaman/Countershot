@@ -82,6 +82,59 @@ async function visit(p: Page, name: string) {
   await expect(p.locator('nav[aria-label="Workspace"] a[aria-current="page"]')).toHaveText(new RegExp('^' + name));
 }
 
+test('landing photos open into two views, reverse and support reduced motion', async ({ page }) => {
+  const service = await boot();
+  try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(service.origin);
+    const opening = page.locator('.opening');
+    const pair = page.locator('.both-sides');
+    const reaction = page.locator('.reaction-shot');
+    await expect(opening).toBeVisible();
+    const photos = page.locator('.cover-art img');
+    await expect(photos).toHaveCount(2);
+    await photos.evaluateAll(images => Promise.all(images.map(image => (image as HTMLImageElement).decode())));
+    await page.evaluate(() => document.fonts.ready);
+    const width = () => reaction.evaluate(el => el.getBoundingClientRect().width);
+    const original = await width();
+    await page.evaluate(() => window.scrollTo(0, innerHeight * 0.67));
+    await expect.poll(width).toBeGreaterThan(original * 1.2);
+    const midway = await width();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(width).toBeCloseTo(original);
+    const explore = opening.getByRole('button', { name: 'Scroll to explore' });
+    await explore.press('Enter');
+    await expect(pair).toBeFocused();
+    await expect(pair.getByRole('heading')).toHaveCSS('opacity', '1');
+    expect(await width()).toBeGreaterThan(midway);
+    await expect(page.locator('.angle-note')).toHaveCSS('opacity', '0');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Back to the start' }).click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await expect.poll(width).toBeCloseTo(original);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await explore.click();
+    await expect(page.locator('.still-pair img')).toHaveCount(2);
+    await expect(page.locator('.still-pair')).toBeInViewport();
+    await expect(page.locator('.cover-art')).toHaveCSS('position', 'relative');
+    await expect(page.getByText(/AI-generated|Unsplash|Baby Vazquez|Raging Yoni-Hawk|Xuanami|Trimmed and captioned|Illustrative photography|Footage & credits/i)).toHaveCount(0);
+    const watch = page.locator('.chapters').getByRole('link', { name: 'Watch example' });
+    await watch.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Watch example' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Watch example' }).getByText(/Baby Vazquez|Raging Yoni-Hawk|Trimmed and captioned|permission/i)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(watch).toBeFocused();
+    await page.getByRole('link', { name: 'Sign in' }).first().click();
+    await page.getByRole('button', { name: 'How it works' }).click();
+    await expect(page.getByRole('dialog', { name: 'How it works' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'How it works' }).getByText(/Illustrative photography|Unsplash/i)).toHaveCount(0);
+    await expect(page.locator('video')).toHaveCount(0);
+  } finally {
+    await service.stop();
+  }
+});
+
 test('public members invite multiple friends, keep one library and choose access per video', async ({
   page: a,
   browser,

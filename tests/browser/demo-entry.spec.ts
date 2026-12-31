@@ -243,9 +243,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await page.reload();
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible();
     await expect(continuation).toHaveCount(0);
-    await page.getByText('Footage & credits').click();
-    await expect(page.getByRole('link', { name: 'Parents camera' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=fi6G7q2lTP0');
-    await expect(page.getByText(/Used with permission/)).toBeVisible();
+    await expect(page.getByText(/Footage & credits|Baby Vazquez|Raging Yoni-Hawk|Xuanami|Used with permission|AI-generated|Unsplash/i)).toHaveCount(0);
     await navigate(page, 'Library');
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();
     await expect(page.locator('.demo-grid button')).toHaveCount(6);

@@ -1,5 +1,7 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Local landing page follow-up on main.** The [scroll sequence, replacement photography and browser checks](evidence.md#local-landing-page) are local only. The live service still uses the previous page. If release is authorized, verify the clean candidate and check the deployed entry separately.
+
 **GO for the live judge journey.** [Try Countershot](https://countershot.fly.dev/) is open. [408e7b9](https://github.com/zaikaman/Countershot/actions/runs/53022790187) passed all 371 checks and CI. [Production evidence](evidence.md#production-visitor-follow-up) covers Fly v31, Sprite `789d331e…`, two independent full visits, revocation, cleanup and rollback. Documentation-only pushes can advance the Fly release number. Check the [release audit](../../docs/release-audit.md#public-visitor-service) for the tested build and deployment history.
 
 At 19:25 UTC admission was available with five slots free and 385 planner attempts remaining. The operator owns [monitoring and manual shutdown](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse hosted Deepgram and WorkOS evidence for the unchanged account paths. No physical phone test. No film publication, social post or contest submission. Keep the private captures under ignored `receipts/final-visitor-002/`.

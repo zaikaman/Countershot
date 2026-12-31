@@ -28,8 +28,6 @@ interface Sample {
   revision: number;
   expiry: number;
   pairAlias: string;
-  attribution: string;
-  staging: string;
   catalog: { feature?: SampleMoment; recordings: RecordingItem[]; tracks: Record<string, CaptionCue[]> };
   event: (RecordingItem & { cues: CaptionCue[] })[];
   choices: { id: string; label: string; preview: string }[];
@@ -830,18 +828,6 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           {page === 'inbox' && ask && wishes}
           <footer>
             <ReturnLink local={data.accountOrigin} />
-            <details>
-              <summary>Footage &amp; credits</summary>
-              <p>Baby Vazquez Gender Reveal · The Raging Yoni-Hawk ·{' '}
-                <a href="https://www.youtube.com/watch?v=fi6G7q2lTP0" rel="noreferrer" target="_blank">Parents camera</a> ·{' '}
-                <a href="https://www.youtube.com/watch?v=r5eKwq94piI" rel="noreferrer" target="_blank">Family camera</a>
-              </p>
-              <p>First Look · Xuanami ·{' '}
-                <a href="https://www.youtube.com/watch?v=fNvoJVP3lb4" rel="noreferrer" target="_blank">First camera</a> ·{' '}
-                <a href="https://www.youtube.com/watch?v=viaZDZv3dcU" rel="noreferrer" target="_blank">Garden camera</a>
-              </p>
-              <p>{data.staging} {data.attribution}.</p>
-            </details>
             {!data.live && <p>Local test with simulated Box, Pinecone and planning.</p>}
             <p>This sample ends at {time(data.expiry)}.</p>
           </footer>
