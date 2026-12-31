@@ -6,6 +6,7 @@ import { BoxFailure, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } 
 import { sendMultipart } from '../integrations/box-upload.js';
 import { safeGateway } from '../integrations/discovery.js';
 import { demoGateways, inventory, type DemoBindings } from './gateway.js';
+import { validDemoWindow } from './host.js';
 import { DEFAULT_MEDIA_LIMITS } from '../media/limits.js';
 import { digest, readFixtures } from '../store/fixtures.js';
 
@@ -40,6 +41,7 @@ export interface DemoSettings extends DemoBindings {
   account: string;
   folders: string[];
   stopAt: number;
+  manualShutdown?: true;
 }
 
 export interface DemoBox extends BoxSource {
@@ -64,15 +66,13 @@ export interface DemoBox extends BoxSource {
 const connected = new WeakSet<BoxSource>();
 export function fromLiveAccount(box:BoxSource){return connected.has(box);}
 export async function liveProviders(settings: DemoSettings, cleanup?: DemoBox['cleanup']) {
-  const { account, folders, boxGateway, pineconeGateway, stopAt } = settings;
-  requireSafe(
-    Number.isSafeInteger(stopAt) && stopAt > Date.now() && stopAt <= Date.parse('2027-02-02T08:00:00Z'),
-  );
+  const { account, folders, boxGateway, pineconeGateway } = settings;
+  requireSafe(validDemoWindow(settings, Date.now()));
   requireSafe(
     numeric(account) &&
       Array.isArray(folders) &&
       folders.length >= 1 &&
-      folders.length <= 4 &&
+      folders.length <= 5 &&
       folders.every(numeric) &&
       new Set(folders).size === folders.length,
   );

@@ -35,7 +35,7 @@ This order supersedes earlier prompts, phase prerequisites and repeated verifica
 - [X] T087 [US7] Test redaction, outage, duplicate delivery and viewer denial in `tests/integration/events.test.ts`. Record owner approval and revocation in `server/events.ts` and deliver sanitized WorkOS Audit Logs through `server/reconciliation.ts`. Show owner-only history in `web/src/Events.tsx`. Keep access decisions local, including the two-second playback lease. Verify additive upgrades in `tests/contract/workspace-upgrade.test.ts`. (FR-019, SC-008)
 - [X] T088 [US7] Add focused desktop and phone cases in `tests/browser/partners.spec.ts`. Exercise V8 through visible controls, including no-provider mode, and verify real authorized transcription, sign-in and audit delivery separately. Update `docs/privacy.md` and `docs/private-search-and-guests.md`. Record mode, proof and precise live blockers in `specs/002-restore-discovery/evidence.md` and `specs/002-restore-discovery/handoff.md`. Never mark a double as hosted proof. (FR-017, FR-018, FR-019, SC-008)
 
-[V8 evidence](evidence.md#v8-account-partners) covers the local account UI and separate live provider checks. T083 retains the hosted account run and any authorized connector checks.
+[V8 evidence](evidence.md#v8-account-partners) covers the local account UI and separate live provider checks. The [production follow-up](evidence.md#production-visitor-and-connector-checks) covers hosted V8, the AMI journey, five simultaneous sessions and connector checks. T083 remains open for the featured pair and final competition release gates.
 
 ### Agent 6 — New footage and judge-facing polish
 

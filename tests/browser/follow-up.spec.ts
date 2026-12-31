@@ -725,7 +725,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
       await expect(page.locator('.cs-wish-list')).toContainText(/Closed|isn't available/);
     }
     await page.close();
-    if (expire) offset += 46 * 60000;
+    if (expire) offset += 61 * 60000;
     proceed();
     await demo.tick();
     const db = new DatabaseSync(path.join(dir, 'b', 'store.sqlite'), { readOnly: true });
@@ -735,7 +735,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
     } finally {
       db.close();
     }
-    offset = 46 * 60000;
+    offset = 61 * 60000;
     await expect
       .poll(
         async () => {
@@ -849,7 +849,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await visit(page, 'Inbox');
     await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
     await page.close();
-    offset = 46 * 60000;
+    offset = 61 * 60000;
     await demo.tick();
     expect(data.size).toBe(0);
     expect(state.docs.size).toBe(0);

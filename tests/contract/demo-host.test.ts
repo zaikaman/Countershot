@@ -18,6 +18,15 @@ test('demo link accepts only a dedicated host and leaves a cleanup window', () =
   };
   assert.equal(visitorWindow(config, config.stopAt - 3600000), config.stopAt - 1800000);
   assert.throws(() => visitorWindow({ ...config, folders: ['1', '1'] }, 0));
+  const five = { ...config, folders: ['1', '2', '3', '4', '5'] };
+  assert.equal(visitorWindow(five, config.stopAt - 3600000), Date.parse('2027-02-02T07:30:00Z'));
+  assert.throws(() => visitorWindow({ ...five, folders: [...five.folders, '6'] }, 0));
+  assert.throws(() => visitorWindow({ ...five, folders: ['1', '2', '3', '4', '4'] }, 0));
+  const manual = { ...five, manualShutdown: true as const, stopAt: Number.MAX_SAFE_INTEGER };
+  assert.equal(visitorWindow(manual, config.stopAt + 1), Number.MAX_SAFE_INTEGER);
+  assert.throws(() => visitorWindow({ ...manual, folders: config.folders }, 0));
+  assert.throws(() => visitorWindow({ ...five, stopAt: manual.stopAt }, 0));
+  assert.throws(() => visitorWindow({ ...manual, stopAt: config.stopAt }, 0));
   assert.throws(() => visitorWindow(config, config.stopAt));
   assert.throws(() => visitorWindow({ ...config, stopAt: config.stopAt + 1 }, 0));
   assert.equal(demoOrigin(origin), origin);

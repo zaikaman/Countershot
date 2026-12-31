@@ -12,18 +12,24 @@ export function demoOrigin(url: string | undefined) {
   return url;
 }
 
+export function validDemoWindow(settings: DemoSettings, now: number) {
+  if (settings.manualShutdown !== undefined)
+    return settings.manualShutdown === true &&
+      settings.folders.length === 5 && settings.stopAt === Number.MAX_SAFE_INTEGER;
+  return Number.isSafeInteger(settings.stopAt) && settings.stopAt > now &&
+    settings.stopAt <= Date.parse('2027-02-02T08:00:00Z');
+}
+
 export function visitorWindow(settings: DemoSettings, now: number) {
   // Keep credentials valid for cleanup after the final visit expires.
   const end = settings.stopAt - 30 * 60000;
   if (
-    settings.folders.length !== 2 ||
-    new Set(settings.folders).size !== 2 ||
-    !Number.isSafeInteger(end) ||
-    settings.stopAt > Date.parse('2027-02-02T08:00:00Z') ||
-    settings.stopAt <= now
+    ![2, 5].includes(settings.folders.length) ||
+    new Set(settings.folders).size !== settings.folders.length ||
+    !validDemoWindow(settings, now)
   )
     throw Error('Invalid demo window');
-  return end;
+  return settings.manualShutdown ? settings.stopAt : end;
 }
 
 export function demoListener(origin: string, app: RequestListener) {

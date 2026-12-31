@@ -67,7 +67,7 @@ async function run() {
   const end = hosted ? visitorWindow(config, start) : Math.min(config.stopAt, start + 600000);
   const guard = () => check(Date.now() < (hosted ? config.stopAt : end));
   guard();
-  check(config.folders.length === 2);
+  check(hosted || config.folders.length === 2);
   const settings = { ...config, folders: config.folders.slice(1) };
   phase = 'planner inventory';
   const { plannerGateway } = (await inventory()).bindings;
@@ -85,11 +85,10 @@ async function run() {
         return plannerGateway + '/v1/chat/completions';
       },
     },
-    // Keep all 30 earlier receipts. Only the hosted visitor service can
-    // spend the 48 additional one-cent reservations approved for launch.
-    hosted ? 78 : 30,
+    // The five-folder installation includes all past receipts in its $4.60 ceiling.
+    hosted ? (config.folders.length === 5 ? 460 : 78) : 30,
     ({ input, output }) => log('inference ' + input + ' ' + output),
-    30,
+    hosted && config.folders.length === 5 ? 41 : 30,
   );
   if (hosted) {
     phase = 'visitor service';

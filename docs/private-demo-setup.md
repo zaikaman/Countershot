@@ -1,5 +1,7 @@
 # Connecting the private Countershot demo
 
+**Current installation, 31 December 2026.** See [live visitor operations and manual shutdown](operations.md#visitor-service-and-manual-shutdown). The setup steps and two-folder trial reports below are historical. Do not run them against the active five-folder service.
+
 The demo runs on a small private computer called `countershot-demo`. Fly calls these computers Sprites. Box holds the arriving videos. Pinecone stores sound patterns used to find candidate moments. Fly keeps the service credentials and passes requests to the right account. The demo needs no access to existing family recordings or provider connections.
 
 **Stop if you see an upgrade, payment form, trial, existing family data or a request to replace a connection.** Do not share passwords, API keys or sign-in codes in chat. Tell me which step you reached and the exact wording of any error. Hide personal details and keys in screenshots.

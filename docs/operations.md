@@ -1,6 +1,22 @@
 # Operating Countershot
 
-**31 December 2026 UTC.** See the [current capacity and grant audit](#002-t004--read-only-reconciliation-31-december-2026-05460559-utc). The [account app](https://countershot.fly.dev/) is public. Follow the [release record](release-audit.md#public-account-release) for current limits. Keep the visitor trial stopped. A push to main may deploy the workspace.
+**31 December 2026 UTC.** [Try Countershot](https://countershot.fly.dev/) is open. See [live verification](release-audit.md#public-visitor-service). Earlier closure notes below describe retired trials. A push to main may deploy the workspace.
+
+## Visitor service and manual shutdown
+
+The operator owns shutdown. Five independent visitors can use the cleared AMI recordings for up to one hour per visit. No account is required. The hosted installation alone uses five pinned private Box folders, `manualShutdown: true` and `stopAt: 9007199254740991` together. No calendar cutoff or shutdown job is installed. Never grant the visitor Sprite account credentials. The earlier two-folder trial still has its fixed deadline.
+
+Compare [health](https://countershot-demo-2qpm.sprites.app/health), [ready](https://countershot-demo-2qpm.sprites.app/ready) and [account admission](https://countershot.fly.dev/demo-status). Verify the package hash against the independent release record. The quarter-hourly Fly automation `visitor-checks` calls the private socket. It can wake the Sprite and consume credits. Check `fly sprites automations get -s countershot-demo visitor-checks`, `fly sprites spend-limit countershot-demo` and Fly billing. Limits still apply, including 12 starts per rolling hour, four planning reservations per visit, 460 total attempts including previous trials and the monthly Sprite limit. Never reset the ledger. Reconcile missing receipts or quarantined slots before reuse. Monitor the Pinecone Starter namespace count as well as record counts. Empty namespaces may accumulate.
+
+To shut down manually, first pause the worker schedule and make the visitor URL private. Then signal retirement on the Sprite. This ends existing sessions too.
+
+```powershell
+fly sprites automations pause -s countershot-demo visitor-checks
+fly sprites config update countershot-demo --url-auth sprite
+fly sprites exec -s countershot-demo -- node -e "require('node:fs').writeFileSync(process.env.HOME+'/.countershot-demo/visitors/STOP','',{mode:384})"
+```
+
+Keep the worker and cleanup grant available until all slots, visitor directories, holds, pinned uploads, their Trash entries and generation records are gone. Preserve retained files and receipts. Then stop the HTTP service, revoke the dedicated cleanup grant in Box and verify rejection before removing its private token file. Restore the outbound restriction to `allow countershot.invalid`. Remove only the two demo settings on the account Machine and verify that Try is closed. Stopping a Sprite alone allows a later URL request to wake it.
 
 ## Production integrations
 
@@ -15,7 +31,7 @@ A guest starts with an event invitation. Returning guests use [email sign-in](ht
 | Local account service | Follow [account setup](deployment.md#account-library) and [planning setup](deployment.md#private-planning-service). Use one process per private workspaces directory. Start with `npm start`. Open the sign-in page on 127.0.0.1 port 4100 and check a disposable account. | Ctrl+C, confirm the port is free, retain the complete store including reverse directions, media, database sidecars, memberships and permission history. Keep encryption material separate. |
 | Local owner pair | Use the [quickstart](../specs/001-find-another-view/quickstart.md). The combined launcher needs the authenticated planner and free ports 4100, 4101, 4102 and 4104. Do not reinitialize a used root. | Ctrl+C. Wait for the worker and child sample to stop. Preserve all owner and comparison stores and private bootstrap material. |
 | Standalone sample | `npm run sample` after build. Check the [exercise](release.md#reproduce-on-loopback) on 4104. This is the earlier isolated experience. | Stop the process. Test invalidation of the former session, including range reads. Never reuse an owner directory. |
-| Visitor Sprite | Leave closed until the [visitor checks](private-demo-setup.md#state-after-the-combined-check) are met. Compare the package digest before start. Health describes the process. Readiness also needs a slot, a cleanup path and four available planning attempts. | Place STOP in the visitors directory, let retirement finish, verify each store, stop the listener, retire temporary grants, restore the outbound policy, close the tunnel and verify suspension. |
+| Visitor Sprite | Follow [current visitor operations](#visitor-service-and-manual-shutdown). Compare the package digest before start. Health describes the process. Readiness also needs a slot, a cleanup path and four available planning attempts. | Place STOP in the visitors directory, let retirement finish, verify each store, stop the listener, retire temporary grants, restore the outbound policy, close the tunnel and verify suspension. |
 | Private owners | Follow [private installation](deployment.md#private-installation-and-verification). Confirm the four directed peer grants, role isolation, served build identities, health and schedule state. | Close intake before interrupting work. Keep necessary removal jobs running until verified cleanup. Pause unused jobs and confirm sleep. Preserve receipts and revocations. |
 
 ## If something fails
@@ -73,13 +89,13 @@ Each continuous alignment wait has a 12-second limit, even when permission renew
 
 ## Capacity and spend
 
-The regular workspace limits a recording to 30 MiB and an account to 128 MiB. The visitor trial admitted two sessions for up to 45 minutes each. Its active process polled every 15 seconds. This is separate from the 15-minute B automation. There is no verified public visitor capacity.
+The regular workspace limits a recording to 30 MiB and an account to 128 MiB. The visitor trial admitted two sessions for up to 45 minutes each. Its active process polled every 15 seconds. This is separate from the 15-minute B automation. The [current installation](#visitor-service-and-manual-shutdown) has since passed five concurrent sessions.
 
 The USD 10 event ceiling covers both months before credits. [The ledger](release-audit.md#retirement-and-budget) distinguishes AI reservations from reported Fly usage. Check both months, provider charges and delayed usage before more work. To stop further activity, close admission, drain retirement, disable unneeded triggers and automatic starts, stop the approved resources and check usage again. A sleeping service can wake. Existing Machine-specific guards depend on a signed-in online operator and may lag. See [deployment](deployment.md#cost-and-budget-limits) for the individual limits. Never stop a personal service as part of demo cleanup.
 
 ## 002 T004 — Read-only reconciliation, 31 December 2026, 05:46–05:59 UTC
 
-**Keep visitor admission closed.** Fly status, deployed secret names, Sprite inventory, service grants, per-Sprite limits, billing usage and the local sample guard were inspected. No secrets copied, service settings changed, mail sent, planner dispatch requested or new visitor grant tested. Public UI navigation can auto-start the two public Machines. The states below precede those visits.
+**Earlier closure decision, superseded by the public release.** Fly status, deployed secret names, Sprite inventory, service grants, per-Sprite limits, billing usage and the local sample guard were inspected. No secrets copied, service settings changed, mail sent, planner dispatch requested or new visitor grant tested. Public UI navigation can auto-start the two public Machines. The states below precede those visits.
 
 | Boundary | Current evidence and decision |
 | --- | --- |
@@ -99,7 +115,7 @@ Fly usage for December 26–31 reported USD 1.02 before credits (Apps 0.59, Spri
 
 ## 002 T022–T023 — Independent checks
 
-**Hosted T022–T025 verified, 31 December 2026 UTC; visitor closed.** No permanent external scheduler is installed, `STOP` remains in place, and the visitor cleanup grant has been revoked. See [hosted V2 evidence](../specs/002-restore-discovery/evidence.md#hosted-v2--live-fly-box-pinecone-and-sprite-checks-31-december-2026-utc).
+**Hosted T022–T025 trial, 31 December 2026 UTC.** That trial ended with the visitor stopped, cleanup grant revoked and no permanent scheduler. See [current operations](#visitor-service-and-manual-shutdown) for the later deployment. See [hosted V2 evidence](../specs/002-restore-discovery/evidence.md#hosted-v2--live-fly-box-pinecone-and-sprite-checks-31-december-2026-utc).
 
 ### Account service
 
@@ -120,7 +136,7 @@ Keep the historical isolated trial separate. After the 31 December 2026 US2/T025
 
 ## 002 T084 · Account partners only
 
-Read-only Fly inventory on 31 December 2026 found a, b, c, demo and planner suspended. Service grants cover only compare, exchange, query and status. These are distinct from connector credentials. No dedicated account adapter or matching Fly app secret names were found. Local server keys were available for the approved rehearsal. [Connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) runs inside the calling Sprite. Do not wake or reuse the visitor or planner. Once an account adapter and spend are authorized, run `fly sprites connectors find api.deepgram.com -s <account-adapter> --json` and the equivalent for api.workos.com there. Check connected, restricted, available and Custom API separately. Require a private authenticated fixed-operation route, path and payload limits, unchanged opt-out and idempotency headers and allowed and ungranted probes before switching transport. No connector proof or grant is implied.
+See [subsequent live connector checks](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks). Earlier read-only Fly inventory on 31 December 2026 found a, b, c, demo and planner suspended. Service grants cover only compare, exchange, query and status. These are distinct from connector credentials. No dedicated account adapter or matching Fly app secret names were found. Local server keys were available for the approved rehearsal. [Connector discovery](https://docs.fly.io/sprites/sprites-2/connectors) runs inside the calling Sprite. Do not wake or reuse the visitor or planner. Once an account adapter and spend are authorized, run `fly sprites connectors find api.deepgram.com -s <account-adapter> --json` and the equivalent for api.workos.com there. Check connected, restricted, available and Custom API separately. Require a private authenticated fixed-operation route, path and payload limits, unchanged opt-out and idempotency headers and allowed and ungranted probes before switching transport. No connector proof or grant is implied.
 
 Implemented routes below run **directly from the account service**. The public account configuration in `fly.workspace.toml` requires all three capabilities. Production startup fails before opening storage when credentials or switches are absent, malformed or use a WorkOS test key. The deployment checks the four Fly secret names before rollout and verifies `deepgram`, `authKit` and `auditLogs` on /health. These flags reflect configuration only. Local development and samples still need no provider credentials. The account origin is pinned to https://countershot.fly.dev. Keep secrets out of worker environments and logs. Neither sample reads this configuration. No new DNS or change to existing Box, Pinecone, planner or mail credentials is needed.
 

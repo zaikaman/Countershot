@@ -19,7 +19,7 @@ import { etag, type Wish } from '../support/follow.js';
 test('role, reset, capacity, quarantine, expiry and emergency stop persist across restarts', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-slots-'));
   let now = Date.now();
-  const load = () => new Slots(root, ['one', 'two'], now + 3600000, () => now);
+  const load = () => new Slots(root, ['one', 'two'], now + 7200000, () => now);
   let slots = load();
   t.after(() => {
     slots.close();
@@ -61,7 +61,7 @@ test('role, reset, capacity, quarantine, expiry and emergency stop persist acros
 test('failed cleanup stays quarantined after four tries and hourly admission survives restart', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slot-limit-'));
   let now = Date.now();
-  const open = () => new Slots(root, ['a', 'b'], now + 7200000, () => now);
+  const open = () => new Slots(root, ['a', 'b'], now + 10800000, () => now);
   let slots = open();
   t.after(() => {
     slots.close();
@@ -216,4 +216,30 @@ test('opposite workshop decisions and a reset leave the other approval intact', 
   await app.tick();
   assert.equal((await left.call('events')).status, 401);
   assert.equal((await right.read()).reviews[0]!.state, 'approved');
+});
+
+test('five independent hour-long visits survive restart and close at the window boundary', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'five-visits-'));
+  let now = Date.now();
+  const end = now + 3700000;
+  const bindings = ['1', '2', '3', '4', '5'];
+  assert.throws(() => new Slots(root, [...bindings, '6'], end));
+  const open = () => new Slots(root, bindings, end, () => now);
+  let slots = open();
+  t.after(() => {
+    slots.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const visits = bindings.map(() => slots.start());
+  assert.equal(new Set(visits.map(v => v.visit.slot)).size, 5);
+  assert.equal(slots.availability(), 'full');
+  assert.throws(() => slots.start(), { code: 'service_unavailable' });
+  slots.close();
+  slots = open();
+  now += 3599999;
+  for (const v of visits) assert.deepEqual(slots.get(v.secret), v.visit);
+  now++;
+  for (const v of visits) assert.throws(() => slots.get(v.secret));
+  await slots.sweep(async () => {});
+  assert.equal(slots.start().visit.expiry, end);
 });

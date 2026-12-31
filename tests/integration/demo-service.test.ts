@@ -253,7 +253,7 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.ok(state.docs.size > 0);
   server.removeListener('request', service.app);
   await service.stop();
-  offset += 46 * 60000;
+  offset += 61 * 60000;
   service = await boot();
   server.on('request', service.app);
   assert.equal((await call('demo/status', next.cookie)).status, 401);
@@ -375,8 +375,9 @@ test('admission reserves both prepared decisions, preserves returns and rejects 
   assert.equal((await start()).status, 503);
   assert.equal(service.slots.unused().length, 2);
   now += 121000;
-  assert.equal((await fetch(origin + '/health')).status, 503);
-  await service.tick();
+  assert.equal(watchdog.inspect().responsive, false);
+  assert.equal((await fetch(origin + '/health')).status, 200);
+  assert.equal(watchdog.inspect().responsive, true);
   assert.equal((await fetch(origin + '/health')).status, 200);
   fs.writeFileSync(path.join(root, 'demo', 'STOP'), '');
   assert.equal((await fetch(origin + '/health')).status, 503);

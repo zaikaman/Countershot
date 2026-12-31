@@ -1,5 +1,7 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Public hackathon follow-up.** [Try Countershot](https://countershot.fly.dev/) is open with five one-hour slots and manual shutdown by the operator. No scheduled closure. Follow [operations](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse the [production evidence](evidence.md#production-visitor-and-connector-checks) for the account V8, Fly connector probes, scheduled worker and AMI flow. Do not reinstate earlier STOP instructions during normal operation. Watch provider quotas, remaining planner attempts, unknown receipts, Box refresh and the monthly demo spend limit. The account services remain direct. The next feature pass is still T076–T079. No featured-pair or physical-device claim.
+
 **Production follow-up, 31 December 2026.** The operator subsequently authorized push and deployment of the partner changes. The public account build now requires Deepgram, WorkOS Magic Auth and audit routing at startup. See [operations](../../docs/operations.md#production-and-rollback) for credential boundaries. Check the latest main workflow and hosted verification before relying on the release. Visitor admission and the separate competition release pass remain independent.
 
 **Agent 5.5 completed T084–T088 on local main from `c71e293`.** See [V8 evidence](evidence.md#v8-account-partners), [operations](../../docs/operations.md#002-t084--account-partners-only) and [account instructions](../../docs/private-search-and-guests.md#find-a-spoken-phrase). No push or deployment.

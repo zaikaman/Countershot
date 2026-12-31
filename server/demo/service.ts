@@ -235,8 +235,14 @@ export async function demoApplication(
     if (!['GET', 'HEAD'].includes(req.method) && req.get('origin') !== origin) throw forbidden();
     next();
   });
-  app.get('/health', (_req, res) => {
-    const status = watchdog?.inspect();
+  app.get('/health', async (_req, res) => {
+    let status = watchdog?.inspect();
+    // A suspended Sprite has no timer ticks. Require an actual successful worker
+    // pass on wake, bounded by the front door's five-second probe budget.
+    if (status?.intact && !status.responsive && !slots.disabled()) {
+      await Promise.race([pending ?? tick(), new Promise(resolve => setTimeout(resolve, 2000).unref())]);
+      status = watchdog?.inspect();
+    }
     const ok = !slots.disabled() && (!status || (status.intact && status.responsive));
     return res.status(ok ? 200 : 503).json({ demo: true, ...(status && { release: status.release }) });
   });

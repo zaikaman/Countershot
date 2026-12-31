@@ -22,7 +22,7 @@ const expired = () => new ApiError('unauthorized', 'This sample session ended.',
 const stale = () =>
   new ApiError('conflict', 'The sample changed in another tab.', 'Reload before continuing.');
 const token = () => randomBytes(32).toString('hex');
-const duration = 45 * 60000;
+const duration = 60 * 60000;
 
 export class Slots {
   private db: DatabaseSync;
@@ -35,7 +35,7 @@ export class Slots {
   ) {
     if (
       !bindings.length ||
-      bindings.length > 4 ||
+      bindings.length > 5 ||
       new Set(bindings).size !== bindings.length ||
       !Number.isSafeInteger(stopAt)
     )

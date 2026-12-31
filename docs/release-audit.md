@@ -1,8 +1,14 @@
-# Countershot release audit · 30 December 2026
+# Countershot release audit · 31 December 2026
+
+## Public visitor service
+
+[Try Countershot](https://countershot.fly.dev/) is open with [operator-managed shutdown](operations.md#visitor-service-and-manual-shutdown). The earlier service had been retired with STOP, no cleanup grant, no scheduler and no account link configuration. The new deployment pins the independent visitor manifest `e4ddbb12610f466eabda1a6ba00d13ac0f923f464f5e26fdb17d7d9a45fbffb8` on both hosts. The [hosted record](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) distinguishes the five-session UI run from the final manual window smoke check. The AMI challenge is the tested media. Featured-pair V7 remains separate.
+
+The production account integration uses direct Deepgram and WorkOS routes. Fly connector probes were isolated from it. The visitor service uses its own Box, Pinecone data plane and planner connectors. A separate Box cleanup app handles receipt-bound deletion. Both newer account services remain unavailable to visitors.
 
 ## Public account release
 
-[Countershot](https://countershot.fly.dev/) is open for signup. Direct uploads, invitations and private search work without a Box account. The web service and library run on a Fly Machine. A private Sprite runs the mandatory LLM planning step through the production CheapKeyAI connector. It receives categorical signals. The application checks sound alignment and enforces sharing decisions. The separate visitor Sprite remains closed, with its Box setup tunnel shut, no cleanup grant and the outbound restriction restored. The combined visitor trials below are historical.
+[Countershot](https://countershot.fly.dev/) is open for signup. Direct uploads, invitations and private search work without a Box account. The web service and library run on a Fly Machine. A private Sprite runs the mandatory LLM planning step through the production CheapKeyAI connector. It receives categorical signals. The application checks sound alignment and enforces sharing decisions. Visitor access was closed at the time of this earlier account release. The combined visitor trials below are historical.
 
 On December 30 UTC I tested the public site in two independent Chrome contexts with the cleared room-01 and seat-01 recordings. One person operated both accounts. The narrow viewport simulated a phone.
 

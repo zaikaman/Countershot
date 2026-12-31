@@ -74,12 +74,14 @@ export function privateCleanup(config, kind = 'arrival') {
     check(
       numeric(account) &&
         Array.isArray(folders) &&
-        folders.length === 2 &&
+        [2, 5].includes(folders.length) &&
         folders.every(numeric) &&
-        new Set(folders).size === 2 &&
+        new Set(folders).size === folders.length &&
         Number.isSafeInteger(stopAt) &&
         stopAt > Date.now() &&
-        stopAt <= Date.parse('2027-02-02T08:00:00Z'),
+        (config.manualShutdown === undefined
+          ? stopAt <= Date.parse('2027-02-02T08:00:00Z')
+          : config.manualShutdown === true && folders.length === 5 && stopAt === Number.MAX_SAFE_INTEGER),
     );
   }
   async function connect() {
