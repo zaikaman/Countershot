@@ -18,7 +18,7 @@ import { retireRecording, sendOriginal, serializeRecording, uploadLabel } from '
 import { mountCaptionRoutes } from './http/captions.js';
 import { ApiError, assertExactKeys } from './http/errors.js';
 import { requireIfMatch, strictJsonBody } from './http/middleware.js';
-import { streamImportMp4 } from './media/import.js';
+import { streamImportMp4, type StreamImportResult } from './media/import.js';
 import { MediaError } from './media/limits.js';
 
 type Role = 'a' | 'b';
@@ -29,6 +29,7 @@ const full = () =>
   new ApiError('payload_too_large', 'Your library holds up to 128 MiB.', 'Delete an unused recording first.');
 const serialize = (video: Entry) => ({
   ...serializeRecording(video),
+  ...(video.visualOnly ? { visualOnly: true } : {}),
   friends: video.friends,
   revision: video.revision,
 });
@@ -109,7 +110,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     const m = db.prepare('SELECT username FROM members WHERE workspace=? AND role=?').get(space, owner);
     // A may use any personal video as the source of their own question.
     // Only opted-in recordings may enter B's searchable collection.
-    return m ? videos(String(m.username)).filter((v) => role === 'a' || v.friends.includes(space)) : [];
+    return m ? videos(String(m.username)).filter((v) => !v.visualOnly && (role === 'a' || v.friends.includes(space))) : [];
   }
   function sync(space: string, cluster: LocalCluster, reverse?: LocalCluster) {
     if (reverse) return syncReciprocal(cluster, reverse, (role) => records(space, role, true));
@@ -201,9 +202,60 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
   function checkSize(user: string, size: number) {
     if (videos(user).reduce((sum, v) => sum + v.byteSize, size) > limit) throw full();
   }
+  function insert(
+    user: string,
+    uploaded: StreamImportResult,
+    perspectiveLabel: string,
+    key: string | null,
+    fingerprint: string | null,
+    friends: string[],
+  ) {
+    checkSize(user, uploaded.byteSize);
+    const p = uploaded.probe;
+    const rec: RecordingVersionRecord = {
+      ...(!p.hasAudio ? { visualOnly: true as const } : {}),
+      recordingId: 'rec-' + randomUUID(),
+      versionId: 'ver-' + randomUUID(),
+      perspectiveLabel,
+      ownerRole: 'a',
+      collectionAlias: 'personal',
+      sha256: uploaded.sha256,
+      byteSize: uploaded.byteSize,
+      privatePath: uploaded.finalPath,
+      createdAt: new Date().toISOString(),
+      isCurrent: true,
+      supersededAt: null,
+      durationMs: p.durationMs,
+      width: p.width,
+      height: p.height,
+      displayWidth: p.displayWidth,
+      displayHeight: p.displayHeight,
+      rotationDeg: p.rotationDeg,
+      videoStartMs: p.videoStartMs,
+      audioStartMs: p.audioStartMs,
+    };
+    db.prepare(
+      'INSERT INTO personal_videos(version_id,recording_id,username,metadata,upload_key,fingerprint) VALUES(?,?,?,?,?,?)',
+    ).run(rec.versionId, rec.recordingId, user, JSON.stringify(rec), key, fingerprint);
+    if (p.hasAudio) setAccess(rec.versionId, friends);
+    return rec;
+  }
   const router = express.Router();
+  // Only the signed-in owner sees the import source. Keep Box IDs and folder
+  // metadata out of personal recording metadata and partner projections.
+  function boxVersions(user: string) {
+    const imported = new Set<string>();
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='box_imports'").get())
+      for (const row of db.prepare('SELECT local FROM box_imports WHERE username=? AND local IS NOT NULL').all(user))
+        imported.add(String(row.local));
+    return imported;
+  }
   router.get('/recordings', (req, res) => {
-    res.json({ items: videos(owner(req)).map(serialize) });
+    const user = owner(req);
+    const imported = boxVersions(user);
+    res.json({ items: videos(user).map(v => ({
+      ...serialize(v), ...(imported.has(v.versionId) ? { fromBox: true } : {}),
+    })) });
   });
   router.get('/recordings/:id/media', (req, res) => {
     const rec = lookup(req, req.params.id);
@@ -218,7 +270,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     const perspectiveLabel = (uploadLabel(req, 'x-perspective-label') || 'My camera').slice(0, 80);
     let uploaded;
     try {
-      uploaded = await streamImportMp4(req, { mediaDir: media(user) });
+      uploaded = await streamImportMp4(req, { mediaDir: media(user), allowSilentLibraryVideo: true });
     } catch (err) {
       if (err instanceof MediaError)
         throw new ApiError(
@@ -246,37 +298,10 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
           'This video is already in your library.',
           'Choose who can request clips on the existing video.',
         );
-      checkSize(user, uploaded.byteSize);
-      const rec: RecordingVersionRecord = {
-        recordingId: 'rec-' + randomUUID(),
-        versionId: 'ver-' + randomUUID(),
-        perspectiveLabel,
-        ownerRole: 'a',
-        collectionAlias: 'personal',
-        sha256: uploaded.sha256,
-        byteSize: uploaded.byteSize,
-        privatePath: uploaded.finalPath,
-        createdAt: new Date().toISOString(),
-        isCurrent: true,
-        supersededAt: null,
-        durationMs: uploaded.probe.durationMs,
-        width: uploaded.probe.width,
-        height: uploaded.probe.height,
-        displayWidth: uploaded.probe.displayWidth,
-        displayHeight: uploaded.probe.displayHeight,
-        rotationDeg: uploaded.probe.rotationDeg,
-        videoStartMs: uploaded.probe.videoStartMs,
-        audioStartMs: uploaded.probe.audioStartMs,
-      };
-      atomic(db, () => {
-        db.prepare(
-          'INSERT INTO personal_videos(version_id,recording_id,username,metadata,upload_key,fingerprint) VALUES(?,?,?,?,?,?)',
-        ).run(rec.versionId, rec.recordingId, user, JSON.stringify(rec), key, fingerprint);
-        setAccess(rec.versionId, friends);
-      });
+      const rec = atomic(db, () => insert(user, uploaded, perspectiveLabel, key, fingerprint, friends));
       saved = true;
       res.setHeader('ETag', '"' + rec.versionId + '"');
-      return res.status(201).json(serialize({ ...rec, friends, revision: 1 }));
+      return res.status(201).json(serialize({ ...rec, friends: rec.visualOnly ? [] : friends, revision: 1 }));
     } finally {
       if (!saved) fs.rmSync(uploaded.finalPath, { force: true });
     }
@@ -288,6 +313,8 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     if (!rec) throw missing();
     requireIfMatch(req, rec.versionId + ':' + rec.revision);
     const friends = validate(user, assertExactKeys(req.body, ['friends']).friends);
+    if (rec.visualOnly && friends.length)
+      throw new ApiError('bad_request', 'This video has no sound track.', 'Keep it in your private library.');
     const affected = atomic(db, () => {
       const keys = retire(
         user,
@@ -299,7 +326,10 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
       return keys;
     });
     for (const key of affected) await reconcile(key);
-    res.json(serialize({ ...rec, revision: rec.revision + 1, friends }));
+    res.json({
+      ...serialize({ ...rec, revision: rec.revision + 1, friends }),
+      ...(boxVersions(user).has(rec.versionId) ? { fromBox: true } : {}),
+    });
   });
   router.delete('/recordings/:id', async (req, res) => {
     const user = owner(req),
@@ -325,5 +355,23 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     requireSession: (_req, _res, next) => next(),
     requireCsrf: (_req, _res, next) => next(),
   });
-  return { router, sync, checkSize };
+  function addBox(user: string, uploaded: StreamImportResult, label: string) {
+    const existing = videos(user).find((v) => v.sha256 === uploaded.sha256);
+    if (existing) return { id: existing.versionId, duplicate: true };
+    return { id: insert(user, uploaded, label, null, null, []).versionId, duplicate: false };
+  }
+  async function removeBox(user: string, version: string, retireDuplicates: () => void) {
+    const rec = videos(user).find((v) => v.versionId === version);
+    if (!rec) return;
+    directory(user, rec);
+    const affected = atomic(db, () => {
+      const keys = retire(user, rec, [], true);
+      retireDuplicates();
+      db.prepare('DELETE FROM personal_videos WHERE username=? AND version_id=?').run(user, rec.versionId);
+      fs.rmSync(rec.privatePath, { force: true });
+      return keys;
+    });
+    for (const key of affected) await reconcile(key);
+  }
+  return { router, sync, checkSize, media, addBox, removeBox, boxVersions };
 }

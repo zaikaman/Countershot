@@ -1,3 +1,4 @@
+import { atomic } from './store/database.js';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -17,46 +18,57 @@ export const invalidInvite = () =>
 
 export function accountDirectory(root: string) {
   const db = new DatabaseSync(path.join(root, 'accounts.sqlite'));
-  db.exec(`PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS accounts(
-      username TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, role TEXT NOT NULL,
-      welcomed INTEGER DEFAULT 0, invite TEXT UNIQUE, expires INTEGER, recovery TEXT, UNIQUE(workspace,role));
-    CREATE TABLE IF NOT EXISTS credentials(
-      username TEXT PRIMARY KEY REFERENCES accounts(username), hash TEXT NOT NULL, salt TEXT NOT NULL, params TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS members(
-      workspace TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('a','b')), username TEXT NOT NULL REFERENCES accounts(username),
-      invite TEXT UNIQUE, expires INTEGER, PRIMARY KEY(workspace,role), UNIQUE(workspace,username));
-    CREATE INDEX IF NOT EXISTS member_lookup ON members(username);
-    CREATE TABLE IF NOT EXISTS last_open(
-      username TEXT PRIMARY KEY, workspace TEXT NOT NULL,
-      FOREIGN KEY(workspace,username) REFERENCES members(workspace,username));
-    CREATE TABLE IF NOT EXISTS access_tokens(
-      token TEXT PRIMARY KEY, username TEXT NOT NULL, workspace TEXT NOT NULL, expiry INTEGER NOT NULL,
-      FOREIGN KEY(workspace,username) REFERENCES members(workspace,username));
-    CREATE INDEX IF NOT EXISTS token_expiry ON access_tokens(expiry);
-    INSERT OR IGNORE INTO members SELECT workspace,role,username,invite,expires FROM accounts;`);
-  // Existing personal installations kept credentials in the user's first role database.
-  for (const row of db
-    .prepare('SELECT * FROM accounts WHERE username NOT IN (SELECT username FROM credentials)')
-    .all()) {
-    const previous = new DatabaseSync(
-      path.join(root, String(row.workspace), String(row.role), 'store.sqlite'),
-      { readOnly: true },
-    );
-    try {
-      const old = previous
-        .prepare('SELECT password_hash,password_salt,kdf_params FROM owners WHERE username=?')
-        .get(row.username!);
-      if (!old) throw Error('Cannot locate previous account credentials.');
-      db.prepare('INSERT INTO credentials VALUES(?,?,?,?)').run(
-        row.username!,
-        old.password_hash!,
-        old.password_salt!,
-        old.kdf_params!,
-      );
-    } finally {
-      previous.close();
-    }
+  try {
+    db.exec('PRAGMA foreign_keys=ON');
+    atomic(db, () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS accounts(
+          username TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, role TEXT NOT NULL,
+          welcomed INTEGER DEFAULT 0, invite TEXT UNIQUE, expires INTEGER, recovery TEXT, UNIQUE(workspace,role));
+        CREATE TABLE IF NOT EXISTS guests(
+          username TEXT PRIMARY KEY REFERENCES accounts(username), email TEXT NOT NULL UNIQUE,
+          notices INTEGER NOT NULL DEFAULT 0 CHECK(notices IN (0,1)));
+        CREATE TABLE IF NOT EXISTS credentials(
+          username TEXT PRIMARY KEY REFERENCES accounts(username), hash TEXT NOT NULL, salt TEXT NOT NULL, params TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS members(
+          workspace TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('a','b')), username TEXT NOT NULL REFERENCES accounts(username),
+          invite TEXT UNIQUE, expires INTEGER, PRIMARY KEY(workspace,role), UNIQUE(workspace,username));
+        CREATE INDEX IF NOT EXISTS member_lookup ON members(username);
+        CREATE TABLE IF NOT EXISTS last_open(
+          username TEXT PRIMARY KEY, workspace TEXT NOT NULL,
+          FOREIGN KEY(workspace,username) REFERENCES members(workspace,username));
+        CREATE TABLE IF NOT EXISTS access_tokens(
+          token TEXT PRIMARY KEY, username TEXT NOT NULL, workspace TEXT NOT NULL, expiry INTEGER NOT NULL,
+          FOREIGN KEY(workspace,username) REFERENCES members(workspace,username));
+        CREATE INDEX IF NOT EXISTS token_expiry ON access_tokens(expiry);
+        INSERT OR IGNORE INTO members SELECT workspace,role,username,invite,expires FROM accounts;`);
+      // Existing personal installations kept credentials in the user's first role database.
+      for (const row of db
+        .prepare('SELECT * FROM accounts WHERE username NOT IN (SELECT username FROM credentials UNION SELECT username FROM guests)')
+        .all()) {
+        const previous = new DatabaseSync(
+          path.join(root, String(row.workspace), String(row.role), 'store.sqlite'),
+          { readOnly: true },
+        );
+        try {
+          const old = previous
+            .prepare('SELECT password_hash,password_salt,kdf_params FROM owners WHERE username=?')
+            .get(row.username!);
+          if (!old) throw Error('Cannot locate previous account credentials.');
+          db.prepare('INSERT INTO credentials VALUES(?,?,?,?)').run(
+            row.username!,
+            old.password_hash!,
+            old.password_salt!,
+            old.kdf_params!,
+          );
+        } finally {
+          previous.close();
+        }
+      }
+    });
+  } catch (error) {
+    db.close();
+    throw error;
   }
   const account = (user: string) =>
     db.prepare('SELECT * FROM accounts WHERE username=?').get(user) as Account | undefined;
