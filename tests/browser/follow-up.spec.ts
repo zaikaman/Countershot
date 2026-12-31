@@ -698,6 +698,11 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
   const expire = !!info.project.use.isMobile;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-retire-'));
   const server = createServer();
+  let openResponses = 0;
+  server.on('request', (_req, res) => {
+    openResponses++;
+    res.once('close', () => { openResponses--; });
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   if (!addr || typeof addr === 'string') throw Error();
@@ -757,10 +762,22 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
       db.close();
     }
     offset = 61 * 60000;
+    let retried = false;
     await expect
       .poll(
         async () => {
           await demo.tick();
+          // Chrome can close the tab before the last response finishes. The
+          // first sweep then reserves this slot for a retry after 15 seconds.
+          if (!retried && demo.slots.counts()[0]?.status === 'quarantine') {
+            expect(demo.slots.active()).toHaveLength(0);
+            expect(demo.slots.unused()).toHaveLength(0);
+            // Do not fast-forward the retry while media is still streaming.
+            if (openResponses === 0) {
+              offset += 16000;
+              retried = true;
+            }
+          }
           return demo.slots.unused().length;
         },
         { timeout: 12000 },
