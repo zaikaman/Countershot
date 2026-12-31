@@ -425,7 +425,7 @@ export function RequestMoment({
           </fieldset>
         )}
         {!direct && !available.length && (
-          <p className="cs-hint">No partner is connected for requests. You can still search your own videos.</p>
+          <p className="cs-hint">Search your own cameras at this instant. You don’t need to invite anyone.</p>
         )}
         {(direct || available.length > 0) && (
           <>
@@ -494,7 +494,7 @@ export function RequestMoment({
             disabled={sending}
             onClick={() => {
               location.hash = 'discoveries';
-              rememberMark(recording.versionId, Math.min(currentMs, recording.durationMs - 1));
+              rememberMark(recording.versionId, valid ? instantMs : Math.min(currentMs, recording.durationMs - 1));
             }}
           >
             Search my own library

@@ -2,6 +2,8 @@
 export interface SoloMatch {
   /** Automatic discovery whose playable range spans several verified windows. */
   joined?: true;
+  /** Approximate agreement only. Never expose a camera timestamp. */
+  clocksAgree?: true;
   sourceId: string;
   sourceVersionId: string;
   targetId: string;

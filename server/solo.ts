@@ -84,7 +84,7 @@ export function soloService(
     END;
   `),
   );
-  const memory = memorySearch(db, clock, undefined, prepared);
+  const memory = memorySearch(db, clock, undefined, prepared, complete);
   if (model) {
     // A legacy wish never authorized a provider. Keep it visible without silently sending a new request.
     db.exec(`UPDATE solo_wishes SET value=json_set(value,'$.status','needs_plan')
@@ -100,7 +100,8 @@ export function soloService(
       .map((r) => JSON.parse(String(r.metadata)) as RecordingVersionRecord)
       .filter((v) => !v.visualOnly);
   const signature = (items: RecordingVersionRecord[]) =>
-      digest(JSON.stringify([version, 'scan-4', items.map((r) => [r.versionId, r.sha256])]));
+      digest(JSON.stringify([version, 'scan-4', items.map((r: RecordingVersionRecord & { captureMs?: number }) =>
+        r.captureMs === undefined ? [r.versionId, r.sha256] : [r.versionId, r.sha256, r.captureMs])]));
   const wishes = (user: string) =>
     db
       .prepare('SELECT value,corpus FROM solo_wishes WHERE username=? ORDER BY rowid DESC')
@@ -236,7 +237,7 @@ export function soloService(
     }
     try {
       const entries = await load(true);
-      const { views, candidates } = ownerViews(entries);
+      const { views, candidates, hasEditAt } = ownerViews(entries);
       for (const { wish } of todo) {
         const source = entries.find((e) => e.video.versionId === wish.sourceVersionId);
         if (!source) throw changed();
@@ -274,6 +275,8 @@ export function soloService(
           expanded = !!focused && (answer.status === 'miss' || answer.status === 'weak');
           if (expanded) answer = await findAngle(source, eligible, wish, active, clock);
           active();
+          if (answer.status === 'miss' && hasEditAt(source, wish.instantMs))
+            answer = { status: 'copy' as const, match: null };
         } catch (error) {
           if (error === cancelled) continue;
           throw error;
@@ -294,7 +297,9 @@ export function soloService(
                 ? 'The same sound lined up in another recording.'
                 : answer.status === 'miss'
                   ? 'No new angle yet.'
-                  : 'The sound was unclear. Try a different instant.',
+                  : answer.status === 'copy'
+                    ? 'We found another copy of the same recording.'
+                    : 'The sound was unclear. Try a different instant.',
             },
           ].slice(-24),
           match: answer.match,

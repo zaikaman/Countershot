@@ -3,6 +3,8 @@ import { DEFAULT_MEDIA_LIMITS, MediaError, type MediaLimits } from './limits.js'
 import { runMediaCommand, validateLocalInputPath } from './process.js';
 
 export interface MediaProbeInfo {
+  /** Private hint for owner searches only. Never an upload or filesystem date. */
+  captureMs?: number;
   filePath: string;
   byteSize: number;
   formatName: string;
@@ -34,12 +36,13 @@ interface RawFfprobeStream {
   r_frame_rate?: string;
   sample_rate?: string;
   channels?: number;
-  tags?: { rotate?: string };
+  tags?: { rotate?: string; creation_time?: string };
   side_data_list?: Array<{ side_data_type?: string; rotation?: number }>;
 }
 
 interface RawFfprobeOutput {
   format?: {
+    tags?: { creation_time?: string };
     format_name?: string;
     duration?: string;
   };
@@ -234,7 +237,15 @@ export async function probeMediaFile(
   const rotationDeg = parseRotationDeg(videoStream);
   const swapped = Math.abs(rotationDeg) === 90;
 
+  // Camera clocks can be wrong. Only use corroborated, zoned container
+  // and track timestamps as hints. Ignore epoch defaults and future dates.
+  const raw = parsed.format?.tags?.creation_time;
+  const time = raw && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(raw) ? Date.parse(raw) : NaN;
+  const dated = time >= Date.UTC(1990, 0) && time <= Date.now() &&
+    time === Date.parse(videoStream.tags?.creation_time ?? '') &&
+    (!audioStream?.tags?.creation_time || time === Date.parse(audioStream.tags.creation_time));
   return {
+    ...(dated && options?.allowSilentLibraryVideo ? { captureMs: time } : {}),
     filePath: safePath,
     byteSize: stat.size,
     formatName,

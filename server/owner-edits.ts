@@ -73,9 +73,20 @@ export function ownerViews(entries: IndexedVideo[]) {
     if (parent) edits.set(clip, parent);
     else originals.push(clip);
   }
-  // Preserve upload order for automatic discovery. An explicit selection in
+  // Preserve upload order within each priority. An explicit selection in
   // an edit keeps its own clock and is never compared with its parent.
   const views = entries.filter(e => !edits.has(e));
+  // Start with likely concurrent cameras. Unknown or disagreeing clocks
+  // never exclude a recording or remove a competing sound match.
+  const concurrent = new Set<IndexedVideo>();
+  for (const a of views) {
+    const start = a.video.captureMs;
+    if (start === undefined) continue;
+    if (views.some(b => b !== a && b.video.captureMs !== undefined &&
+      b.video.captureMs < start + a.video.durationMs && start < b.video.captureMs + b.video.durationMs))
+      concurrent.add(a);
+  }
+  views.sort((a, b) => Number(concurrent.has(b)) - Number(concurrent.has(a)));
   return {
     views,
     candidates(source: IndexedVideo) {

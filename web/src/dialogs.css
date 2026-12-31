@@ -237,6 +237,7 @@ dialog.cs-duet {
 .cs-duet .cs-transport input { accent-color: #f8f8f6; }
 .cs-duet .moment-pin::after { background: #ff7454; }
 .cs-duet .cs-evidence { color-scheme: light; }
+.cs-duet .cs-evidence .cs-muted { color: var(--muted); }
 .cs-duet .cs-evidence .cs-button { color: var(--ink); background: var(--wash); }
 @media (max-width: 640px) and (orientation: portrait) {
   .cs-duet .cs-shared-caption { font-size: 1.06rem; line-height: 1.24; min-height: 2.48em; }

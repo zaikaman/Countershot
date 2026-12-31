@@ -65,6 +65,7 @@ export function Evidence({
             {personal.joined
               ? `The strongest section had ${personal.supportCount} matching sound cues. We joined sections where the timing stayed consistent.`
               : `We found ${personal.supportCount} matching sound cues and checked other possible timings.`}
+            {personal.clocksAgree && ' The recorded start times also agree with the sound alignment to within a second.'}
           </p>
         ) : (
           <p>

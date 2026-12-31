@@ -29,6 +29,8 @@ function summary(s: State) {
   if (s.status === 'off') return 'Bring in videos from your folders.';
   if (s.phase === 'choose') return 'Choose which videos to bring in.';
   if (s.phase === 'quota') return 'Your library is full. Free up space to continue.';
+  if (s.phase === 'download_denied')
+    return 'Box blocked a download. Exclude the video or retry the check to resume searches.';
   if (s.phase === 'retry') return 'Check interrupted. We’ll try again.';
   if (s.phase === 'checking')
     return s.total === null
@@ -135,8 +137,21 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
       .then((r) => {
         if (active) list(r.data);
       })
-      .catch(() => {
-        if (active) fail('Couldn’t open this folder. Go back or try again.');
+      .catch(async () => {
+        if (!active) return;
+        // A folder read itself can be the first request to lose the grant.
+        // Refresh the library immediately instead of waiting for the poll.
+        const latest = await client.request<State>('/api/box', { background: true }).catch(() => undefined);
+        if (!active) return;
+        if (latest?.data.status === 'reconnect') {
+          set(latest.data);
+          setBasis(latest.data);
+          list(undefined);
+          move([root]);
+          fail('');
+          show('about');
+          update.current();
+        } else fail('Couldn’t open this folder. Go back or try again.');
       });
     return () => {
       active = false;
@@ -269,7 +284,7 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
           <>
             <p>
               {state.grant === 'root_readwrite'
-                ? 'Box requires permission to read and write all files in your account to download videos. Countershot uses this connection only to read.'
+                ? 'Box will ask for read and write access across your account. Countershot uses this connection only to read.'
                 : 'Box will ask to let Countershot read files across your account. Some Box accounts block downloads with this permission.'}
             </p>
             <p>
@@ -334,8 +349,14 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
         {!stale && view === 'pick' && (
           <>
             <p>
-              Includes subfolders and new videos. Events can search by sound. You choose what to share.
+              Choose folders or your whole library. New videos and subfolders you own are included.
+              Uncheck items to leave them out.
             </p>
+            {state.phase === 'download_denied' && (
+              <p role="status" className="cs-alert">
+                Box refused a download. Uncheck the video or folder to resume searches. You can upload a copy in Library.
+              </p>
+            )}
             <div className="box-mode">
               <label>
                 <input
@@ -358,6 +379,10 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 All videos I own
               </label>
             </div>
+            <p role="status" className="cs-hint">
+              {all ? 'All owned videos' : scope.roots.length === 1 ? '1 folder selected' : scope.roots.length + ' folders selected'}
+              {scope.exclude.length > 0 && ' · ' + (scope.exclude.length === 1 ? '1 exclusion' : scope.exclude.length + ' exclusions')}
+            </p>
             <div className="box-path">
               {trail.length > 1 && (
                 <button
@@ -381,7 +406,7 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
             {page?.items.map((item) => {
               const dir = item.type === 'folder',
                 key = item.type + ':' + item.id;
-              const checked = inside ? !scope.exclude.includes(key) : scope.roots.includes(item.id);
+              const checked = inside ? !scope.exclude.includes(key) : dir && scope.roots.includes(item.id);
               return (
                 <div className="box-entry" key={key}>
                   <label>
@@ -439,19 +464,19 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
             <p className="cs-hint">
               H.264 MP4 under 30 MiB · AAC for sound.{' '}
               {state.selection
-                ? 'Unchecking a video removes its copy and ends clip access. Originals stay in Box.'
-                : 'Originals stay in Box.'}
+                ? 'Removing a selection deletes its copies and ends clip access. Originals stay in Box.'
+                : 'Originals stay in Box.'} Events you join can compare sound. You decide what to share.
             </p>
             {issue}
             <footer>
               <button
                 className="cs-button cs-button--primary"
-                disabled={busy || !scope.roots.length || !page || state.phase === 'checking'}
+                disabled={busy || !scope.roots.length || !page}
                 onClick={() => post('scope')}
               >
                 {state.selection ? 'Save selection' : 'Add to library'}
               </button>
-              {state.phase === 'checking' && <p role="status">Checking your Box videos. You can save changes when this finishes.</p>}
+              {state.phase === 'checking' && <p role="status">Saving changes restarts this check.</p>}
               {state.selection && (
                 <button
                   className="cs-quiet"

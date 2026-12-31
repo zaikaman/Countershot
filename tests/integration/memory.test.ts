@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { rankMemories } from '../../server/memory-rank.js';
 import { memorySearch } from '../../server/memory.js';
 import { digest } from '../../server/store/fixtures.js';
 
@@ -90,7 +91,8 @@ test('missing query evidence cannot silently become a keyword hit, reversed refe
   const db = library();
   const visual = Buffer.alloc(512, 1).toString('base64');
   let reply: unknown;
-  const service = memorySearch(db, Date.now, async body => 'question' in (body as object) ? reply : evidence);
+  const service = memorySearch(db, Date.now, async body => 'question' in (body as object) ? reply :
+    [...evidence, { at: 100, kind: 'visual', text: '', embedding: visual }]);
   t.after(async () => {
     await service.stop();
     db.close();
@@ -116,7 +118,7 @@ test('a silent recording never starts a sound or speech job', async (t) => {
   const jobs: unknown[] = [];
   const service = memorySearch(db, Date.now, async (body) => {
     jobs.push(body);
-    return [];
+    return [{ at: 100, kind: 'visual', text: '', embedding: Buffer.alloc(512, 1).toString('base64') }];
   });
   t.after(async () => {
     await service.stop();
@@ -219,4 +221,114 @@ test('inference errors remain unavailable, only selected inputs enter the job, a
   service.queue();
   await delay(20);
   assert.equal(calls, 3);
+});
+
+test('a paraphrase requires evidence, a missing cue stays absent and withdrawal cancels a late answer', async t => {
+  const db = library();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let blocked = false;
+  let signal: AbortSignal | undefined;
+  const service = memorySearch(db, Date.now, async (input, abort) => {
+    if (!('question' in (input as object))) return [
+      { ...evidence[0]!, kind: 'sound', text: 'Laughter', confidence: 0.93 },
+    ];
+    if (blocked) {
+      signal = abort;
+      await gate;
+    }
+    return { words: Buffer.alloc(384, 255).toString('base64'), visual: null };
+  });
+  t.after(async () => { release(); await service.stop(); db.close(); });
+  service.configure('one', ['sound']);
+  await until(() => service.status('one').ready === 1);
+  const ask = () => service.find('one', 'When did everyone chuckle?', () => {});
+  assert.equal((await ask())[0]?.at, 4100);
+  assert.deepEqual(await service.find('one', 'a truck horn', () => {}), []);
+  blocked = true;
+  const late = assert.rejects(ask(), /changed/);
+  await until(() => !!signal);
+  service.configure('one', []);
+  assert.equal(signal!.aborted, true);
+  release();
+  await late;
+  assert.equal(db.prepare('SELECT 1 FROM memory_evidence').get(), undefined);
+});
+
+test('invalid confidence and incomplete visual inference cannot publish an index', async t => {
+  const db = library();
+  const service = memorySearch(db, Date.now, async body =>
+    (body as { modes: string[] }).modes.includes('visual') ? [] : [
+      { ...evidence[0]!, kind: 'sound', text: 'Laughter', confidence: 3 },
+    ]);
+  t.after(async () => { await service.stop(); db.close(); });
+  for (const modes of [['sound'], ['visual']]) {
+    service.configure('one', modes);
+    await until(() => service.status('one').failed || service.status('one').ready > 0);
+    assert.equal(service.status('one').ready, 0);
+    assert.equal(service.status('one').failed, true);
+  }
+});
+
+test('a sound question needs more than a visually similar room', () => {
+  const visual = Buffer.alloc(512, 1).toString('base64');
+  const rows = [0, 500].map(at => ({ at, kind: 'visual' as const, text: '', embedding: visual }));
+  const ask = (prompt: string) => rankMemories(prompt, { words, visual }, [{ versionId: 'v', rows }]);
+  assert.equal(ask('a doorbell on the wall').length, 1);
+  assert.deepEqual(ask('a ringing doorbell'), []);
+  assert.deepEqual(ask('a dog barking'), []);
+  assert.deepEqual(ask('Who mentioned the doorbell?'), []);
+});
+
+test('a lost collection permission stops in-flight indexing without starving other owners', async t => {
+  const db = library();
+  let permitted = true;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  let active: AbortSignal | undefined;
+  const service = memorySearch(db, Date.now, async (_, signal) => {
+    active = signal;
+    calls++;
+    await gate;
+    return evidence;
+  }, undefined, user => user === 'two' || permitted);
+  t.after(async () => { release(); await service.stop(); db.close(); });
+  service.configure('one', ['captions']);
+  await until(() => calls === 1);
+  permitted = false;
+  service.configure('two', ['captions']);
+  assert.equal(active?.aborted, true);
+  release();
+  await until(() => service.status('two').ready === 1);
+  assert.equal(service.status('one').paused, true);
+  assert.equal(service.status('one').ready, 0);
+  permitted = true;
+  service.queue();
+  await until(() => service.status('one').ready === 1);
+  permitted = false;
+  await assert.rejects(service.find('one', 'oops', () => {}), /changed/);
+  assert.equal(calls, 3);
+});
+
+test('unrelated frames far apart or at one instant cannot support a visual result', () => {
+  const visual = Buffer.alloc(512, 1).toString('base64');
+  for (const gap of [0, 12000]) {
+    const rows = [0, gap].map(at => ({ at, kind: 'visual' as const, text: '', embedding: visual }));
+    assert.deepEqual(rankMemories('people holding a sign', { words, visual }, [{ versionId: 'v', rows }]), []);
+  }
+});
+
+test('a constant backdrop can suggest a scene but cannot locate an action', () => {
+  const visual = Buffer.alloc(512, 1).toString('base64');
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    at: 500 * i, kind: 'visual' as const, text: '', embedding: visual,
+  }));
+  const ask = (prompt: string) => rankMemories(prompt, { words, visual }, [{ versionId: 'v', rows }]);
+  assert.equal(ask('a whiteboard by the door').length, 1);
+  assert.deepEqual(ask('When did someone draw on the whiteboard?'), []);
+  assert.deepEqual(ask('someone walking through a door'), []);
+  for (const [i, row] of rows.entries())
+    if (i < 4 || i > 6) row.embedding = Buffer.alloc(512, 255).toString('base64');
+  assert.equal(ask('someone walking through a door').length, 1);
 });

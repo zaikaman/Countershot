@@ -36,6 +36,8 @@ export function ownerBoxConfig(env: NodeJS.ProcessEnv): OwnerBoxConfig | undefin
   return config;
 }
 
+export class BoxDownloadDenied extends Error {}
+
 const host = 'https://api.box.com';
 const secret = () => randomBytes(32).toString('base64url');
 const failure = () =>
@@ -242,6 +244,7 @@ export function ownerBoxAuth(db: DatabaseSync, origin: string, config: OwnerBoxC
     const r = await api(t.access, route, download);
     try {
       assert(b);
+      if (download && r.status === 403) throw new BoxDownloadDenied();
       if (r.status === 401)
         db.prepare("UPDATE owner_box SET status='reconnect' WHERE generation=? AND status='ready'").run(
           b.generation,

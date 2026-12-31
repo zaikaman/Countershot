@@ -65,6 +65,10 @@ test('a mandatory agent chooses the first tool, recovers a narrow miss and fails
   assert.equal(failure.state, 'incomplete');
   assert.equal(failure.attemptsUsed, 0);
   assert.equal(failure.canSave, false);
+  // A failed request cannot consume the previously authorized search or leak
+  // the original question to the provider.
+  assert.equal(((await (await owner.a('/wishes/' + id)).json()) as { state: string }).state, 'waiting');
+  assert.equal((await owner.a('/wishes', 'POST', { ...payload, modelConsent: 'other-provider' })).status, 409);
   assert.equal(calls, 3);
   assert.equal(db.prepare('select 1 from local_queries where wish_id=?').get(failure.wishId), undefined);
   assert.throws(() => safeSignals({ intent: 'after', variation: { whole: 'high' }, question: 'private' }));

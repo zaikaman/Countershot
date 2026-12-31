@@ -90,6 +90,9 @@ export function createWorkspaces(
   const passwords = passwordService();
   const cookieName = hosted ? '__Host-cs_workspace' : 'cs_workspace_' + address.port;
   const pool = workspacePool(root, origin, cookieName,model);
+  function paused(user: string): Set<string> {
+    return box ? box.pausedVersions(user) : library.boxVersions(user);
+  }
   const library = personalLibrary(root, db, async (key) => {
     try {
       const handle = await pool.acquire(key);
@@ -101,9 +104,10 @@ export function createWorkspaces(
     } catch {
       console.error('Recording cleanup will retry on the next pass.');
     }
-  });
+  }, paused);
   const box = boxConfig ? ownerBox(db, origin, boxConfig, library, room, (immediate = true, username) => {
     if (immediate) solo.queue();
+    else solo.memory.queue();
     events.changed(immediate,username);
   }, !!wakeToken) : undefined;
   // A missing Box configuration must not turn a previously connected collection into a complete one.
@@ -111,7 +115,7 @@ export function createWorkspaces(
     ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
     : undefined;
   const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
-  const solo = soloService(db, Date.now, undefined, complete, model, box?.pausedVersions ?? library.boxVersions, undefined, !!wakeToken);
+  const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken);
   const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken);
   const films = box && boxConfig?.exports
     ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)

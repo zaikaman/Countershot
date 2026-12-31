@@ -7,7 +7,7 @@ import express, { type Request } from 'express';
 import { ApiError, assertExactKeys } from './http/errors.js';
 import { atomic } from './store/database.js';
 import { digest, unauth } from './workspace-accounts.js';
-import { ownerBoxAuth, signedDownload, type OwnerBoxConfig } from './integrations/owner-box-auth.js';
+import { BoxDownloadDenied, ownerBoxAuth, signedDownload, type OwnerBoxConfig } from './integrations/owner-box-auth.js';
 import { ownerBoxCatalog, type BoxScope, type BoxVideo } from './integrations/owner-box-catalog.js';
 import { streamImportMp4 } from './media/import.js';
 import { INPUT_MAX_BYTES, MediaError } from './media/limits.js';
@@ -58,6 +58,8 @@ export function ownerBox(
         GROUP BY d.username,d.item HAVING count(*)=1;
     `));
   }
+  // A process may have stopped between pruning and physical erasure.
+  db.exec("UPDATE box_sync SET phase='retry',due=0 WHERE phase='withdrawing'");
   let closing = false;
   const pending = new Map<string, Promise<void>>();
   const disconnecting = new Map<string, Promise<void>>();
@@ -131,17 +133,12 @@ export function ownerBox(
   // A smaller selection is an explicit withdrawal. Do not defer it until a
   // possibly interrupted future inventory. Revoke all local versions before yielding.
   async function withdraw(user: string, scope?: BoxScope) {
-    const previous = db.prepare('SELECT metadata FROM box_catalog WHERE username=? AND item=?');
-    const removed = receipts(user).filter((r) => {
-      if (!scope || scope.exclude.includes('file:' + r.item)) return true;
-      const entry = previous.get(user, r.item);
-      if (!entry) return true;
-      const video = JSON.parse(String(entry.metadata)) as BoxVideo;
-      return (
-        !video.ancestors?.some((folder) => scope.roots.includes(folder)) ||
-        video.ancestors.some((folder) => scope.exclude.includes('folder:' + folder))
-      );
-    });
+    // choose() pruned the old listing synchronously. Only retained items
+    // may survive while the replacement scan waits for Box.
+    // Stop analysis before erasing a file that a worker may still have open.
+    changed(false, user);
+    const kept = db.prepare('SELECT 1 FROM box_catalog WHERE username=? AND item=?');
+    const removed = receipts(user).filter(r => !scope || !kept.get(user, r.item));
     await Promise.all(removed.map((r) => remove(user, r)));
   }
   function receipt(user: string, v: BoxVideo, local: string | null, outcome: string) {
@@ -166,6 +163,10 @@ export function ownerBox(
     room();
     library.checkSize(user, v.size);
     const response = await signedDownload(await s.download(v), config.request, guard);
+    if (response.status === 403) {
+      await response.body?.cancel();
+      throw new BoxDownloadDenied();
+    }
     ensure(response.status === 200 && !response.redirected && response.body);
     const reader = response.body.getReader(),
       hash = createHash('sha1');
@@ -237,7 +238,7 @@ export function ownerBox(
     if (
       !current ||
       closing ||
-      current.phase === 'removing' ||
+      ['removing', 'withdrawing'].includes(String(current.phase)) ||
       Date.now() < Number(current.due) ||
       auth.status(user) !== 'ready'
     )
@@ -248,6 +249,7 @@ export function ownerBox(
       if (
         current.phase === 'current' ||
         current.phase === 'skipped' ||
+        current.phase === 'download_denied' ||
         (current.phase === 'retry' && Number(current.failures) >= 3)
       )
         catalog.restart(user);
@@ -255,7 +257,9 @@ export function ownerBox(
       if (catalog.job(user)?.phase === 'scanning') {
         for (let i = 0; i < 10; i++) {
           ensure(!closing);
-          if (await catalog.step(user,lease?.check)) break;
+          const done = await catalog.step(user, lease?.check);
+          if (catalog.job(user)?.revision !== original.revision || closing) return;
+          if (done) break;
         }
         if (catalog.job(user)?.phase === 'scanning') return;
       }
@@ -285,6 +289,10 @@ export function ownerBox(
       lease?.check();
       if (closing || catalog.job(user)?.revision !== original.revision || sync(user)?.phase === 'removing')
         return;
+      if (err instanceof BoxDownloadDenied) {
+        set(user, 'download_denied', externalWake ? nextWake(Date.now()) : Date.now() + 900000);
+        return;
+      }
       const n = Number(current.failures) + 1;
       const quota = err instanceof ApiError && err.code === 'payload_too_large';
       set(user, quota ? 'quota' : 'retry', Date.now() + Math.min(900000, 15000 * 2 ** Math.min(n, 6)), n);
@@ -407,17 +415,26 @@ export function ownerBox(
     const user = userOf(req);
     const { roots, exclude, revision } = assertExactKeys(req.body, ['roots', 'exclude', 'revision']);
     requireCurrent(user, revision);
-    ensure(!pending.has(user));
+    ensure(sync(user)?.phase !== 'withdrawing');
     await catalog.choose(user, catalog.job(user)?.revision ?? null, { roots, exclude } as BoxScope, () => {
       userOf(req);
       requireCurrent(user, revision);
-      ensure(!pending.has(user));
+      ensure(sync(user)?.phase !== 'withdrawing');
     });
     set(user, 'withdrawing');
-    await withdraw(user, { roots, exclude } as BoxScope);
+    try {
+      await withdraw(user, { roots, exclude } as BoxScope);
+    } catch (error) {
+      if (sync(user)?.phase === 'withdrawing') set(user, 'retry', Date.now() + 15000);
+      throw error;
+    }
     ensure(sync(user)?.phase === 'withdrawing');
     set(user, 'checking');
-    queue(user);
+    // Let a superseded read release the per-owner slot. Its snapshot can
+    // no longer publish, and revocation never waits for the network.
+    const prior = pending.get(user);
+    if (prior) void prior.then(() => queue(user), () => queue(user));
+    else queue(user);
     res.json(status(user));
   });
   router.post('/check', (req, res) => {

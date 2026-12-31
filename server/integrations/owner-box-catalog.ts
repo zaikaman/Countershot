@@ -196,6 +196,16 @@ export function ownerBoxCatalog(db: DatabaseSync, auth: OwnerBoxAuth, clock = Da
         JSON.stringify({ roots: selected, exclude }),
         scan,
       );
+      // A new scan may be interrupted. Retire metadata outside the new
+      // permission immediately, including items with no import receipt.
+      const forgetItem = db.prepare('DELETE FROM box_catalog WHERE username=? AND item=?');
+      for (const row of db.prepare('SELECT item,metadata FROM box_catalog WHERE username=?').all(user)) {
+        const v = JSON.parse(String(row.metadata)) as BoxVideo;
+        if (exclude.includes('file:' + v.item) ||
+            !v.ancestors?.some(id => selected.includes(id)) ||
+            v.ancestors.some(id => exclude.includes('folder:' + id)))
+          forgetItem.run(user, row.item!);
+      }
       for (const root of selected) enqueue(scan, root, null);
     });
   }
@@ -232,9 +242,12 @@ export function ownerBoxCatalog(db: DatabaseSync, auth: OwnerBoxAuth, clock = Da
       .get(j.scan) as Page | undefined;
     check(p);
     await owner(b);
+    assert(b, j);
     const path = await chain(b, p.folder, scope);
+    assert(b, j);
     check(p.parent === null || path[1] === p.parent);
     const { entries, cursor } = await page(b, p.folder, p.cursor);
+    assert(b, j);
     const after = await chain(b, p.folder, scope);
     held();
     check(after.join('/') === path.join('/'));
@@ -285,7 +298,9 @@ export function ownerBoxCatalog(db: DatabaseSync, auth: OwnerBoxAuth, clock = Da
       guard();
       check(videos.includes(v) && !scope.exclude.includes('file:' + v.item));
       await owner(b);
+      guard();
       const e = (await data(b, 'files/' + v.item + '?fields=' + videoFields)) as Entry;
+      guard();
       check(valid(e, b));
       const ancestors = await chain(b, v.parent, scope);
       check(JSON.stringify(video(e, ancestors)) === JSON.stringify(v));

@@ -34,7 +34,8 @@ const serialize = (video: Entry) => ({
   revision: video.revision,
 });
 
-export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: string) => Promise<void>) {
+export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: string) => Promise<void>,
+  paused = (_user: string) => new Set<string>()) {
   const media = (user: string) => path.join(root, 'library', digest(user));
   // One atomic import. After this point the old role stores are projections
   // only. Never import a projection as an upload on a subsequent restart.
@@ -197,7 +198,9 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     return session.username;
   }
   function lookup(req: Request, id: string) {
-    return videos(owner(req), id)[0] ?? null;
+    const user = owner(req);
+    const rec = videos(user, id)[0];
+    return rec && !paused(user).has(rec.versionId) ? rec : null;
   }
   function checkSize(user: string, size: number) {
     if (videos(user).reduce((sum, v) => sum + v.byteSize, size) > limit) throw full();
@@ -212,7 +215,8 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
   ) {
     checkSize(user, uploaded.byteSize);
     const p = uploaded.probe;
-    const rec: RecordingVersionRecord = {
+    const rec: RecordingVersionRecord & { captureMs?: number } = {
+      ...(p.captureMs !== undefined ? { captureMs: p.captureMs } : {}),
       ...(!p.hasAudio ? { visualOnly: true as const } : {}),
       recordingId: 'rec-' + randomUUID(),
       versionId: 'ver-' + randomUUID(),
@@ -253,7 +257,8 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
   router.get('/recordings', (req, res) => {
     const user = owner(req);
     const imported = boxVersions(user);
-    res.json({ items: videos(user).map(v => ({
+    const blocked = paused(user);
+    res.json({ items: videos(user).filter(v => !blocked.has(v.versionId)).map(v => ({
       ...serialize(v), ...(imported.has(v.versionId) ? { fromBox: true } : {}),
     })) });
   });

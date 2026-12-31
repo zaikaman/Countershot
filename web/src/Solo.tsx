@@ -201,7 +201,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
     try {
       const { data } = await read();
       if (signal.aborted) return;
-      if (data.status !== 'ready' || !data.revision || ['skipped', 'quota'].includes(data.phase)) {
+      if (data.status !== 'ready' || !data.revision || ['skipped', 'quota', 'download_denied'].includes(data.phase)) {
         await refresh();
         setMessage('Review your Box connection and selected videos in Library.');
         setSettings(true);
@@ -509,6 +509,13 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
       {state?.enabled ? 'Retry check' : 'Turn on private discovery'}
     </button>
   );
+  const offer = (
+    <>
+      <p>We compare sound and recording times across your videos, including new ones. Small frame samples help rule out copies.</p>
+      <p>Only you see the matches. Patterns stay on this server until you remove the video or turn discovery off.</p>
+      {enable}
+    </>
+  );
   return (
     <div className={feature ? 'solo sample-moment' : 'solo'}>
       <div className="dash-head">
@@ -590,9 +597,19 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 {state.status === 'collection' ? 'Search paused' : 'Still looking'} · {pending[0]!.question || 'View waiting wishes'}
             </a>
           )}
+          {!prepared && hits.length > 0 && (
+            <button className="solo-incoming" type="button" onClick={() => {
+              const list = document.getElementById('personal-matches');
+              list?.focus({ preventScroll: true });
+              list?.scrollIntoView({ block: 'start' });
+            }}>
+              <Icon name="frames" />
+              {hits.length === 1 ? 'See the matching moment' : 'See ' + hits.length + ' matching moments'}
+            </button>
+          )}
           {state.memory && (page === 'discoveries' || (!prepared && state.memory.modes.length > 0)) && (
             <MemoryFinder
-              key={revision + state.memory.modes.join()}
+              key={revision + state.memory.modes.join() + !!state.memory.paused}
               status={state.memory}
               busy={busy}
               sample={!!prepared}
@@ -603,6 +620,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 setManual(null);
                 setResult(null);
                 setMessage('');
+                allow(undefined);
                 if (item.versionId === selected?.versionId) mark(ms);
                 else choose(item);
                 setTarget({ version: item.versionId, at: ms });
@@ -611,12 +629,11 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
           )}
           {!selected ? (
             <div className="solo-start">
-              <h2>One moment, two cameras.</h2>
-              <p>
-                Start with videos you already have. If they caught the same sound, you can watch the two
-                angles together.
-              </p>
-              <a className="cs-button cs-button--primary" href="#recordings">
+              <h2>{state.enabled ? 'Add two recordings of the same moment' : 'Find your other camera'}</h2>
+              {state.enabled ? (
+                <p>Private discovery is on. Add videos in Library and we’ll look for matching sound automatically.</p>
+              ) : offer}
+              <a className={'cs-button ' + (state.enabled ? 'cs-button--primary' : 'cs-button--secondary')} href="#recordings">
                 Open library
               </a>
             </div>
@@ -750,12 +767,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 ) : !state.enabled ? (
                   <>
                     <h2>What else was filmed?</h2>
-                    <p>
-                      Compare sound and small frame samples from your videos, including new uploads. Only you
-                      see the results.
-                    </p>
-                    <p>Patterns stay on this server until you remove the video or turn discovery off.</p>
-                    {enable}
+                    {offer}
                   </>
                 ) : (
                   <>
@@ -919,8 +931,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
               </div>
             </div>
           )}
-          {state.enabled && !feature && (
-            <section className="solo-find">
+          {state.enabled && !feature && (selected || state.status === 'collection') && (
+            <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches">
               <div className="row-title">
                 <h2>{home ? 'Found in your library' : 'Matching moments'}</h2>
                 <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>
@@ -943,7 +955,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
               ) : (
                 hits.map((m) => {
                   const item = find(m.sourceVersionId);
-                  return item && find(m.targetVersionId) ? (
+                  const other = find(m.targetVersionId);
+                  return item && other ? (
                     <article className="solo-line" key={[m.sourceId, m.targetId, m.startMs].join('/')}>
                       <video
                         muted
@@ -953,7 +966,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         src={media(item) + '#t=' + m.instantMs / 1000}
                       />
                       <div>
-                        <h3>{item.perspectiveLabel}</h3>
+                        <h3>{item.perspectiveLabel}{!prepared && ' & ' + other.perspectiveLabel}</h3>
                         <p>{prepared && 'Prepared discovery · '}{sec(m.instantMs)} · Two recordings line up</p>
                       </div>
                       <button className="cs-button cs-button--secondary" onClick={() => watch(m)}>
@@ -1001,7 +1014,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 <>
                   <p>
                     Remove private discovery results, patterns and wishes? Your original videos and friend
-                    permissions will stay in place.
+                    permissions will stay in place. {state.memory?.modes.length ? 'Word search stays on. You can erase it separately in Search settings.' : ''}
                   </p>
                   <button className="cs-quiet" onClick={() => setConfirm(false)}>
                     Keep discovery on

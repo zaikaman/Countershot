@@ -83,7 +83,7 @@ function tree() {
     sha1: createHash('sha1').update(bytes).digest('hex'),
   };
   const other = { ...video, id: '19', name: 'Second copy.mp4', file_version: { id: '329' } };
-  const controls = { denied: false, offline: false, moved: false, downloads: 0, empty: false, loop: false, duplicate: false };
+  const controls = { downloadDenied: false, denied: false, offline: false, moved: false, downloads: 0, empty: false, loop: false, duplicate: false, extra: false, stall: undefined as Promise<void> | undefined };
   p.cfg.request = async (input, init) => {
     const url = new URL(String(input));
     const here = url.pathname;
@@ -97,7 +97,8 @@ function tree() {
     if (controls.denied) return new Response(null, { status: 401 });
     assert.match(new Headers(init?.headers).get('authorization')!, /-a$/);
     if (here === '/2.0/files/17/content' || here === '/2.0/files/19/content') {
-      assert.equal(url.searchParams.get('version'), here.includes('/19/') ? '329' : '321');
+      if (controls.downloadDenied) return new Response(null, { status: 403 });
+      assert.equal(url.searchParams.get('version'), here.includes('/19/') ? '329' : video.file_version.id);
       return new Response(null, {
         status: 302,
         headers: { location: 'https://dl.boxcloud.com/download/fixture' },
@@ -111,12 +112,15 @@ function tree() {
     if (!match[2]) return Response.json(folder(f, f === '11' && !controls.moved ? '10' : '0'));
     const marker = url.searchParams.get('marker');
     if (f === '10' && !marker) return Response.json({ entries: [folder('11', '10')], next_marker: 'next' });
+    if (f === '10' && controls.stall) await controls.stall;
     if (f === '10' && controls.offline) return new Response(null, { status: 503 });
     if (f === '10' && controls.loop) return Response.json({ entries: [], next_marker: 'next' });
     const entries =
       f === '0'
-        ? [folder('10', '0'), { ...folder('12', '0'), owned_by: { id: '888' } }]
-        : f === '11' && !controls.empty
+        ? [folder('10', '0'), ...(controls.extra ? [folder('13', '0')] : []), { ...folder('12', '0'), owned_by: { id: '888' } }]
+        : f === '13' && controls.extra
+          ? [{ ...other, parent: { id: '13' } }, { ...video, id: '55', parent: { id: '13' }, owned_by: { id: '888' } }]
+          : f === '11' && !controls.empty
           ? [video, ...(controls.duplicate ? [other] : []), { ...video, id: '18', name: 'countershot-' + randomUUID() + '.mp4' }]
           : [];
     return Response.json({ entries, next_marker: null });
@@ -195,7 +199,7 @@ test('nested roots collapse, cursor resumes after restart, partial pages never r
   assert.equal(catalog.snapshot('a').videos.length, 0);
 });
 async function connectedWorkspace(t: TestContext) {
-  const { p, controls } = tree();
+  const { p, controls, video } = tree();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-owner-box-'));
   const { createServer } = await import('node:http');
   const server = createServer();
@@ -256,7 +260,7 @@ async function connectedWorkspace(t: TestContext) {
     headers: { ...headers, 'content-type': 'video/mp4', 'idempotency-key': randomUUID(), 'x-perspective-label': name },
     body: fs.readFileSync('fixtures/cleared/' + name + '.mp4'),
   });
-  return { first, call, p, controls, plans: () => plans, upgrade, upload };
+  return { first, call, p, controls, video, plans: () => plans, upgrade, upload };
 }
 test('Box reauthorization pauses only affected personal playback and preserves a saved result', async (t) => {
   const { first, call, controls, plans, upload } = await connectedWorkspace(t);
@@ -306,6 +310,10 @@ test('Box reauthorization pauses only affected personal playback and preserves a
   const paused = await waitForState(s => s.status === 'collection');
   assert.equal((await call('solo/playback', {...play, action: 'renew', sequence: 3})).status, 503);
   assert.equal((await call('solo/playback', {...play, source: play.grantAlias, grantAlias: play.source})).status, 503);
+  const library = await (await call('recordings')).json() as { items: { recordingId: string }[] };
+  assert.deepEqual(library.items.map(i => i.recordingId), [sourceId]);
+  assert.equal((await call('recordings/' + match.targetId + '/media')).status, 404);
+  assert.equal((await call('recordings/' + sourceId + '/media')).status, 200);
   assert.equal(paused.wishes[0]!.match, null);
   assert.deepEqual(paused.discoveries, []);
   controls.denied = false;
@@ -508,4 +516,84 @@ test('Box connection fails closed for disabled setup, expired state, lost sessio
   const through = p.history.length;
   await assert.rejects(auth.read(auth.identity('b'), 'users/me?fields=id'));
   assert.equal(p.history.length, through);
+});
+
+test('owned roots and full Box inventory respect nested exclusions, ownership and refresh', async t => {
+  const db = database();
+  t.after(() => db.close());
+  const { p, controls } = tree();
+  controls.extra = true;
+  const auth = ownerBoxAuth(db, origin, p.cfg, p.clock);
+  const state = new URL(auth.begin('a', 'session')).searchParams.get('state');
+  await auth.finish('a', 'session', state, 'a', guard);
+  const catalog = ownerBoxCatalog(db, auth);
+  async function select(roots: string[], exclude: string[]) {
+    await catalog.choose('a', catalog.job('a')?.revision ?? null, { roots, exclude });
+    for (let i = 0; i < 10; i++) if (await catalog.step('a')) break;
+    return catalog.snapshot('a').videos.map(v => v.item);
+  }
+  assert.deepEqual(await select(['11', '13'], []), ['17', '19']);
+  p.advance();
+  assert.deepEqual(await select(['0'], ['folder:11']), ['19']);
+  assert.equal(p.calls(), 1);
+  assert.deepEqual(await select(['0'], ['file:19']), ['17']);
+  assert.deepEqual(await select(['13'], []), ['19']);
+  await auth.disconnect('a');
+  assert.throws(() => catalog.snapshot('a'));
+});
+
+test('narrowing supersedes an unfinished inventory, erases excluded metadata and permits a later version', async t => {
+  const { first, call, controls, video, upload } = await connectedWorkspace(t);
+  const status = async () => (await (await call('box')).json()) as { phase: string; revision: string };
+  async function settled() {
+    for (let n = 0; n < 150; n++) {
+      const s = await status();
+      if (s.phase === 'current') return s;
+      await delay(40);
+    }
+    assert.fail('Box did not settle');
+  }
+  const items = async () => (await (await call('recordings')).json() as {
+    items: { recordingId: string; fromBox?: boolean }[];
+  }).items;
+  assert.equal((await upload('room-01')).status, 201);
+  await call('box/scope', { revision: first.revision, roots: ['0'], exclude: [] });
+  const { revision } = await settled();
+  const old = (await items()).find(i => i.fromBox)!;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  controls.stall = gate;
+  try {
+    await call('box/check', { revision });
+    assert.equal((await status()).phase, 'checking');
+    const result = await call('box/scope', { revision, roots: ['0'], exclude: ['folder:11'] });
+    assert.equal(result.status, 200);
+    assert.equal((await items()).length, 1);
+    assert.equal((await call('recordings/' + old.recordingId + '/media')).status, 404);
+  } finally {
+    release();
+  }
+  const next = await settled();
+  video.file_version.id = '322';
+  await call('box/scope', { revision: next.revision, roots: ['11'], exclude: [] });
+  const restored = await settled();
+  assert.notEqual((await items()).find(i => i.fromBox)!.recordingId, old.recordingId);
+  assert.equal(controls.downloads, 2);
+  await call('box/disconnect', { revision: restored.revision });
+  assert.deepEqual((await items()).map(i => !!i.fromBox), [false]);
+});
+
+test('a read-only Box download denial explains how to recover without claiming a miss', async t => {
+  const { call, first, controls } = await connectedWorkspace(t);
+  controls.downloadDenied = true;
+  await call('box/scope', { revision: first.revision, roots: ['10'], exclude: [] });
+  const status = async () => await (await call('box')).json() as { phase: string; revision: string };
+  for (let n = 0; n < 100 && (await status()).phase === 'checking'; n++) await delay(30);
+  const { phase, revision } = await status();
+  assert.equal(phase, 'download_denied');
+  assert.equal(controls.downloads, 0);
+  assert.equal((await (await call('solo/settings', { enabled: true })).json() as SoloState).status, 'collection');
+  assert.equal((await call('box/scope', { revision, roots: ['10'], exclude: ['file:17'] })).status, 200);
+  for (let n = 0; n < 100 && (await status()).phase === 'checking'; n++) await delay(30);
+  assert.equal((await status()).phase, 'current');
 });

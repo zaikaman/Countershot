@@ -40,6 +40,7 @@ test('automatic scans reuse one authorized recording and normalize overlapping s
   enabled = false;
   await assert.rejects(read(file, 4000, 12000), /Revoked/);
 });
+import { probeMediaFile } from '../../server/media/probe.js';
 import { similarFrames } from '../../server/personal-match.js';
 
 test('personal search survives restart, verifies an eight-second request and refuses mixed decoys', async (t) => {
@@ -215,6 +216,46 @@ test('personal search survives restart, verifies an eight-second request and ref
     '-map', '0:a:0', '-map_metadata', '-1', '-vf', 'scale=264:216', '-c:v', 'libx264', '-threads', '1',
     '-preset', 'fast', '-crf', '24', '-c:a', 'aac', '-b:a', '96k', editFile,
   ]);
+  // No invitation, saved search, provider plan or upload-time assumption.
+  const auto = await account('auto-only');
+  const callsBefore = calls;
+  const dated = path.join(root, 'dated.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', 'fixtures/cleared/room-01.mp4', '-c', 'copy',
+    '-metadata', 'creation_time=2023-05-01T10:00:02Z', dated]);
+  const initial = await auto.upload('dated', fs.readFileSync(dated));
+  await auto.upload('shorter', fs.readFileSync(editFile));
+  await auto.upload('silent', silent);
+  const datedSecond = path.join(root, 'dated-second.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', 'fixtures/cleared/seat-01.mp4', '-c', 'copy',
+    '-metadata', 'creation_time=2023-05-01T10:00:00Z', datedSecond]);
+  const second = await auto.upload('other camera', fs.readFileSync(datedSecond));
+  await auto.api('/settings', { enabled: true });
+  const automatic = await auto.prepared(3);
+  assert.deepEqual(automatic.wishes, []);
+  assert.equal(automatic.discoveries.length, 1);
+  assert.equal(automatic.discoveries[0]?.sourceId, initial);
+  assert.equal(automatic.discoveries[0]?.targetId, second);
+  assert.equal(automatic.discoveries[0]?.clocksAgree, true);
+  assert.ok(!JSON.stringify(automatic).includes('2023-05-01'));
+  await auto.upload('room-02');
+  await auto.upload('seat-02');
+  const incremental = await auto.prepared(5);
+  assert.deepEqual(incremental.wishes, []);
+  assert.ok(incremental.discoveries.some(m => m.sourceId === initial && m.clocksAgree));
+  assert.ok(incremental.discoveries.some(m => m.sourceId !== initial && !m.clocksAgree));
+  assert.equal(calls, callsBefore);
+  const metadata = await probeMediaFile(dated, undefined, { allowSilentLibraryVideo: true });
+  assert.equal(metadata.captureMs, Date.parse('2023-05-01T10:00:02Z'));
+  assert.equal((await probeMediaFile(editFile, undefined, { allowSilentLibraryVideo: true })).captureMs, undefined);
+  down = true;
+  await auto.api('/search', { ...query, sourceId: initial }, 503);
+  const overlapAfterFailure = (await auto.api()).discoveries[0]!;
+  assert.deepEqual(overlapAfterFailure, incremental.discoveries[0]);
+  await auto.api('/playback', {
+    source: overlapAfterFailure.sourceVersionId, grantAlias: overlapAfterFailure.targetVersionId,
+    grantRevision: 1, playId: randomUUID(), sequence: 1, action: 'start',
+  });
+  down = false;
   const edit = await third.upload('shorter', fs.readFileSync(editFile));
   const stillWaiting = await third.prepared(2);
   assert.deepEqual(stillWaiting.discoveries, []);

@@ -11,7 +11,7 @@ import type { StoredLandmark } from './store/features.js';
 import { recordingIsIntact, type RecordingVersionRecord } from './store/pairs.js';
 
 export interface IndexedVideo {
-  video: RecordingVersionRecord;
+  video: RecordingVersionRecord & { captureMs?: number };
   landmarks: StoredLandmark[];
   pictures: Uint8Array;
 }
@@ -211,9 +211,12 @@ export async function findAngle(
   const winner = candidates.find((c) => c.video.versionId === result.topCandidateAlias);
   if (!winner || result.shiftMs === null) return { status: 'incomplete', match: null };
   const bounds = deriveProposalBoundsOnB(result.shiftMs, lengthMs, instantRelMs, winner.video.durationMs);
-  if (!bounds) return { status: 'miss', match: null };
+  if (!bounds) return { status: 'weak', match: null };
   const offsetMs = result.shiftMs - startMs;
+  const a = source.video.captureMs, b = winner.video.captureMs;
   const match: SoloMatch = {
+    ...(a !== undefined && b !== undefined && Math.abs(a - b - offsetMs) <= 1000
+      ? { clocksAgree: true as const } : {}),
     sourceId: source.video.recordingId,
     sourceVersionId: source.video.versionId,
     targetId: winner.video.recordingId,

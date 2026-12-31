@@ -130,6 +130,7 @@ export function memorySearch(
   clock = Date.now,
   run = localModels(),
   prepared?: PreparedLookup,
+  permitted = (_user: string) => true,
 ) {
   const dir = process.env.COUNTERSHOT_MEMORY_MODELS;
   const python = process.env.COUNTERSHOT_MEMORY_PYTHON;
@@ -180,13 +181,14 @@ export function memorySearch(
     const s = settings(user);
     return {
       available: !!run,
+      ...(!permitted(user) ? { paused: true } : {}),
       modes: s ? JSON.parse(s.modes) : [],
       total: list(user).length,
       ready: ready(user),
       failed: !!s?.failures,
     };
   }
-  const jobs = new Map<string, AbortController>();
+  let indexing: { user: string; controller: AbortController; current: () => boolean } | undefined;
   const searches = new Map<string, AbortController>();
   let stopped = false;
   let work: Promise<void> | undefined;
@@ -196,17 +198,25 @@ export function memorySearch(
     captions
       ? db.prepare('SELECT cues_json FROM caption_tracks WHERE version_id=?').get(id)?.cues_json
       : undefined;
+  function nextRecording() {
+    const rows = db.prepare(`
+      SELECT o.rowid AS turn,o.*,p.metadata FROM memory_options o JOIN personal_videos p USING(username)
+      LEFT JOIN memory_evidence e ON e.version_id=p.version_id
+      WHERE e.version_id IS NULL AND o.due<=? AND o.failures<3
+      ORDER BY (o.rowid <= ?),o.rowid,p.rowid
+    `).iterate(clock(), lastOwner);
+    let skipped: string | undefined;
+    for (const row of rows) {
+      const user = String(row.username);
+      if (user === skipped) continue;
+      if (permitted(user)) return row as Settings & { metadata: string; turn: number };
+      skipped = user;
+    }
+  }
   async function build() {
     if (!run) return;
     while (!stopped) {
-      const s = db
-        .prepare(
-          `SELECT o.rowid AS turn,o.*,p.metadata FROM memory_options o JOIN personal_videos p USING(username)
-      LEFT JOIN memory_evidence e ON e.version_id=p.version_id
-      WHERE e.version_id IS NULL AND o.due<=? AND o.failures<3
-      ORDER BY (o.rowid <= ?),o.rowid,p.rowid LIMIT 1`,
-        )
-        .get(clock(), lastOwner) as (Settings & { metadata: string; turn: number }) | undefined;
+      const s = nextRecording();
       if (!s) return;
       // One recording per turn, including failures. A large earlier library
       // cannot monopolize the processor while other owners wait.
@@ -218,11 +228,11 @@ export function memorySearch(
       );
       const cues = modes.includes('captions') ? track(v.versionId) : undefined;
       const controller = new AbortController();
-      jobs.set(user, controller);
       function current() {
         return (
           !stopped &&
           !controller.signal.aborted &&
+          permitted(user) &&
           settings(user)?.generation === s!.generation &&
           !!db
             .prepare('SELECT 1 FROM personal_videos WHERE version_id=? AND username=? AND metadata=?')
@@ -230,6 +240,7 @@ export function memorySearch(
           (!modes.includes('captions') || track(v.versionId) === cues)
         );
       }
+      indexing = { user, controller, current };
       try {
         if (!(await recordingIsIntact(v))) throw changed();
         if (!current()) continue;
@@ -252,12 +263,15 @@ export function memorySearch(
         if (
           !Array.isArray(rows) ||
           rows.length > 1900 ||
+          (modes.includes('visual') && !rows.some(r => r.kind === 'visual')) ||
           rows.some(
             (r) =>
               !Number.isSafeInteger(r.at) ||
               r.at < 0 ||
               r.at >= v.durationMs ||
               !modes.includes(r.kind === 'caption' ? 'captions' : r.kind) ||
+              !['caption', 'speech', 'visual', 'sound'].includes(r.kind) ||
+              (r.kind === 'sound' && !(typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1)) ||
               typeof r.text !== 'string' ||
               r.text.length > 240 ||
               !validVector(r.embedding, r.kind === 'visual' ? 512 : 384),
@@ -280,14 +294,19 @@ export function memorySearch(
             user,
           );
       } finally {
-        jobs.delete(user);
+        indexing = undefined;
       }
     }
   }
   function queue() {
-    if(stopped||!run)return;
-    if(work){
-      requested=true;
+    if (stopped || !run) return;
+    // A collection change can withdraw a version while Python still has it open.
+    if (indexing && !indexing.current()) indexing.controller.abort();
+    for (const [user, controller] of searches) {
+      if (!permitted(user)) controller.abort();
+    }
+    if (work) {
+      requested = true;
       return;
     }
     // A new selection can arrive after the last empty read but before finally.
@@ -304,7 +323,7 @@ export function memorySearch(
       throw invalid();
     if (!run && input.length) throw unavailable();
     const modes = memoryModes.filter((m) => input.includes(m));
-    jobs.get(user)?.abort();
+    if (indexing?.user === user) indexing.controller.abort();
     searches.get(user)?.abort();
     atomic(db, () => {
       if (modes.length && settings(user)?.modes === JSON.stringify(modes)) {
@@ -325,7 +344,7 @@ export function memorySearch(
   async function find(user: string, raw: unknown, authorize: () => void) {
     if (!run || stopped || searches.has(user)) throw unavailable();
     const s = settings(user);
-    if (!s) throw changed();
+    if (!s || !permitted(user)) throw changed();
     if (typeof raw !== 'string' || !raw.trim() || raw.length > 200) throw invalid();
     const ids = list(user);
     if (!ids.length || ready(user) !== ids.length) throw changed();
@@ -338,7 +357,7 @@ export function memorySearch(
       const reply = visitor
         ? await visitor.ask(request, controller.signal).catch(() => { throw unavailable(); })
         : await run(request, controller.signal);
-      if (stopped || controller.signal.aborted) throw changed();
+      if (stopped || controller.signal.aborted || !permitted(user)) throw changed();
       authorize();
       if (
         settings(user)?.generation !== s.generation ||
@@ -369,7 +388,8 @@ export function memorySearch(
     queue,
     async stop() {
       stopped = true;
-      for (const c of [...jobs.values(), ...searches.values()]) c.abort();
+      indexing?.controller.abort();
+      for (const c of searches.values()) c.abort();
       await visitor?.stop();
       await work;
     },

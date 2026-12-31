@@ -107,7 +107,8 @@ export function MemoryFinder({
           <h2>What can we look for?</h2>
           <p>
             Choose what Countershot can analyze in your current and future uploads. The models run on this
-            server. Your questions aren’t saved.
+            server, including for Box videos you select. We discard these questions after each search.
+            A wish you save separately keeps its title.
           </p>
           {memoryModes.map((m) => (
             <label key={m}>
@@ -148,7 +149,9 @@ export function MemoryFinder({
       )}
       {enabled &&
         !editing &&
-        (!status.available || status.failed ? (
+        (status.paused ? (
+          <p role="status">Word search is paused until we can check your Box selection. <a href="#recordings">Open Library</a></p>
+        ) : !status.available || status.failed ? (
           <p role="alert">
             Word search couldn’t finish. You can still mark a moment below.{' '}
             {status.available && !sample && (

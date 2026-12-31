@@ -1,4 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createServer } from 'node:http';
+import { createHash, randomUUID } from 'node:crypto';
+import { createWorkspaces } from '../../server/workspaces.js';
+import { testPlanner } from '../support/workspace-planner.js';
+import { exportBox } from '../support/export-box.js';
+import { clearedUpload } from '../support/discovery.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -560,5 +566,225 @@ test('T109 reopen an approved pair outside the cut, switch during playback and r
     } finally {
       await dispose?.();
     }
+  }
+});
+
+test('US3 no invite, automatic Box discovery, private questions, narrowing and disconnection', async ({ page }, info) => {
+  const real = process.env.COUNTERSHOT_VERIFY_MODELS === '1';
+  test.setTimeout(real ? 240000 : 105000);
+  const box = exportBox();
+  const original = box.config.request;
+  const folder = (id: string, name: string, parent = '0') => ({
+    id, name, type: 'folder', parent: { id: parent }, owned_by: { id: '101' },
+    item_status: 'active', is_externally_owned: false,
+  });
+  const files = new Map<string, Buffer>();
+  const movie = async (id: string, parent: string, name: 'room-01' | 'seat-01' | 'room-02') => {
+    const { buffer } = await clearedUpload(name);
+    files.set(id, buffer);
+    return { ...folder(id, name + '.mp4', parent), type: 'file', file_version: { id: id + '1' },
+      size: buffer.length, sha1: createHash('sha1').update(buffer).digest('hex') };
+  };
+  const entries = [
+    folder('11', 'Workshop'), folder('12', 'Table'), folder('13', 'Outtakes', '11'),
+    await movie('21', '11', 'room-01'), await movie('22', '12', 'seat-01'), await movie('23', '13', 'room-02'),
+    { ...folder('15', 'Shared with me'), owned_by: { id: '404' } },
+  ];
+  const downloads: string[] = [];
+  let denied = true;
+  let offline = false;
+  box.config.request = async (input, init) => {
+    const url = new URL(String(input));
+    const match = url.pathname.match(/^\/2\.0\/(?:folders|files)\/(\d+)(?:\/(items|content))?$/);
+    if (!match) return original(input, init);
+    expect(init?.method).toBe('GET');
+    if (offline) return new Response(null, { status: 401 });
+    const id = match[1]!;
+    if (match[2] === 'items')
+      return Response.json({ entries: entries.filter(e => e.parent.id === id), next_marker: null });
+    if (match[2] === 'content') {
+      expect(url.searchParams.get('version')).toBe(id + '1');
+      downloads.push(id);
+      if (denied) return new Response(null, { status: 403 });
+      return new Response(Buffer.from(files.get(id)!));
+    }
+    return Response.json(entries.find(e => e.id === id));
+  };
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-journey-'));
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('No server');
+  const origin = 'http://127.0.0.1:' + address.port;
+  let plans = 0;
+  const workspace = createWorkspaces(root, origin, undefined, undefined, box.config, {
+    ...testPlanner,
+    async relay(input, signal) {
+      plans++;
+      expect(Object.keys(input).sort()).toEqual(['intent', 'variation']);
+      return testPlanner.relay!(input, signal);
+    },
+  });
+  server.on('request', workspace.app);
+  const action = (name: string) => button(page, name).click();
+  const visit = async (name: string) => {
+    if (info.project.use.isMobile) await action('Menu');
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: new RegExp('^' + name) }).click();
+  };
+  const capture = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const modal = await page.getByRole('dialog').count();
+    await page.screenshot({ path: info.outputPath(name + '.png'), fullPage: !modal, scale: 'css', animations: 'disabled' });
+  };
+  const count = (n: number) => expect(page.locator('.cs-recording-item')).toHaveCount(n, { timeout: 20000 });
+  const reveal = page.locator('.solo-line').getByRole('button', { name: 'Show both sides' });
+  try {
+    await page.route('https://account.box.com/**', async route => {
+      const url = new URL(route.request().url());
+      const callback = new URL(url.searchParams.get('redirect_uri')!);
+      expect(callback.href).toBe(origin + '/api/box/callback');
+      expect(url.searchParams.get('scope')).toBe('root_readonly');
+      callback.searchParams.set('state', url.searchParams.get('state')!);
+      callback.searchParams.set('code', 'disposable');
+      await route.fulfill({ status: 303, headers: { location: callback.href } });
+    });
+    await page.goto(origin);
+    await page.getByRole('link', { name: 'Create account' }).last().click();
+    await page.getByLabel('Your name').fill('Lee');
+    await page.getByLabel('Username').fill('lee');
+    await page.getByLabel('Password', { exact: true }).fill(randomUUID());
+    await action('Create account');
+    await action('Add my videos');
+    await expect(button(page, 'Connect Box')).toBeVisible();
+    await count(0);
+    await visit('Discoveries');
+    await expect(button(page, 'Turn on private discovery')).toBeVisible();
+    await capture('empty');
+    await action('Turn on private discovery');
+    await page.getByRole('link', { name: 'Open library', exact: true }).click();
+    await action('Connect Box');
+    await expect(page.getByRole('dialog')).toContainText('read files across your account');
+    await action('Continue to Box');
+    await page.getByLabel('Workshop', { exact: true }).check();
+    await expect(page.getByText('Shared with me', { exact: true })).toHaveCount(0);
+    await action('Open Workshop');
+    await page.getByLabel('Outtakes', { exact: true }).uncheck();
+    await action('Back to parent folder');
+    await page.getByLabel('Table', { exact: true }).check();
+    await expect(page.getByText(/2 folders selected.*1 exclusion/)).toBeVisible();
+    await capture('selection');
+    await action('Add to library');
+    await expect(page.getByText(/Box blocked a download/)).toBeVisible({ timeout: 15000 });
+    await count(0);
+    expect(downloads.splice(0)).toEqual(['21']);
+    await action('Manage');
+    await expect(page.getByRole('dialog')).toContainText('refused a download');
+    await capture('download-denied');
+    denied = false;
+    await action('Check now');
+    await count(2);
+    expect(downloads).toEqual(['21', '22']);
+    await visit('Discoveries');
+    await expect(reveal).toHaveCount(1, { timeout: 25000 });
+    expect(plans).toBe(0);
+    await button(page, 'See the matching moment').press('Enter');
+    await expect(page.getByRole('region', { name: 'Automatic matches' })).toBeFocused();
+    await capture('found');
+    await reveal.click();
+    const stage = page.getByRole('dialog', { name: 'Both sides' });
+    await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
+    await expect.poll(() => stage.locator('video').evaluateAll(videos =>
+      videos.filter(v => !(v as HTMLVideoElement).paused && !(v as HTMLVideoElement).muted).length)).toBe(1);
+    await action('How we found this');
+    await expect(page.getByRole('dialog', { name: 'How we found this' })).toContainText('matching sound cues');
+    await capture('evidence');
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'How we found this')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await visit('Wishes');
+    await expect(page.getByText(/After a search finds nothing/)).toBeVisible();
+    await visit('Discoveries');
+    const mark = page.getByRole('slider', { name: 'Mark an instant' });
+    if (real) {
+      await action('Find a moment with words');
+      for (const mode of [/Whisper/, /YAMNet/, /CLIP/]) await page.getByLabel(mode).check();
+      await capture('consent');
+      await action('Save choices');
+      const query = page.getByRole('searchbox', { name: 'What do you remember?' });
+      await expect(query).toBeVisible({ timeout: 120000 });
+      for (const [prompt, result, shot] of [
+        ['When did they mention the dolphin?', /Possible words.*dolphin/i, 'speech'],
+        ['When did everyone chuckle?', /Possible sound.*Laughter/i, 'sound'],
+        ['People sitting around a meeting table', /Similar nearby frames/, 'picture'],
+        ['When did someone draw on the whiteboard?', /No clear result/, 'absent-action'],
+        ['A ringing doorbell', /No clear result/, 'absent'],
+      ] as const) {
+        await query.fill(prompt);
+        await action('Find moments');
+        await expect(page.getByText(result).first()).toBeVisible({ timeout: 30000 });
+        await capture(shot);
+        if (shot === 'speech') {
+          await page.locator('.memory-hit').filter({ hasText: 'room-01' }).click();
+          await expect(mark).toHaveValue('7750');
+          await mark.press('ArrowRight');
+          await expect(mark).toHaveValue('7850');
+        }
+      }
+      await expect(page.locator('.memory-hit')).toHaveCount(0);
+      await action('Search settings');
+      await action('Turn off and erase search data');
+      await expect(query).toHaveCount(0);
+      await expect(reveal).toHaveCount(1);
+      expect(plans).toBe(0);
+    }
+    await visit('Library');
+    await action('Manage');
+    await page.getByLabel('All videos I own').check();
+    await action('Save selection');
+    await expect(page.getByText(/2 videos · Checked/)).toBeVisible({ timeout: 15000 });
+    expect(downloads).toEqual(['21', '22']);
+    offline = true;
+    await action('Manage');
+    await expect(page.getByRole('dialog', { name: 'Reconnect Box' })).toBeVisible({ timeout: 15000 });
+    await count(0);
+    offline = false;
+    await capture('reconnect');
+    await action('Continue to Box');
+    await expect(page.getByLabel('All videos I own')).toBeChecked();
+    await page.getByLabel('Selected folders').check();
+    await page.getByLabel('Workshop', { exact: true }).check();
+    await action('Save selection');
+    await count(1);
+    await visit('Discoveries');
+    await expect(reveal).toHaveCount(0);
+    await expect(mark).toHaveValue('10000');
+    for (let n = 0; n < 10; n++) await mark.press('ArrowRight');
+    await expect(mark).toHaveValue('11000');
+    await page.getByLabel('Name your wish (optional)').fill('Did another camera catch this answer?');
+    await expect(button(page, 'Search my library')).toBeDisabled();
+    await page.getByLabel(/Allow Test provider/).check();
+    await action('Search my library');
+    await action('Keep looking');
+    await expect(button(page, 'Cancel wish')).toBeVisible();
+    expect(plans).toBe(1);
+    await expect(page).toHaveURL(/#wishes$/);
+    await page.reload();
+    await expect(button(page, 'Cancel wish')).toBeVisible();
+    await expect(page.getByText('Did another camera catch this answer?', { exact: true })).toBeVisible();
+    await capture('waiting');
+    await visit('Library');
+    await action('Manage');
+    await action('Disconnect');
+    await action('Disconnect Box');
+    await count(0);
+    await expect(button(page, 'Connect Box')).toBeVisible();
+    await visit('Wishes');
+    await expect(page.getByText(/After a search finds nothing/)).toBeVisible();
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    server.close();
+    await workspace.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });

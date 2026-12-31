@@ -72,9 +72,15 @@ export function rankMemories(
   const auditory =
     terms.has('laugh') ||
     terms.has('clap') ||
-    /\b(hear|heard|speak\w*|sing\w*|sang|laugh\w*|say\w*|said|sound\w*|cheer\w*|scream\w*|talk\w*|music\w*|loud\w*|shout\w*|noise\w*|appla\w*)\b/i.test(
+    /\b(hear|heard|mention(?:s|ed|ing)?|ringing|rang|chimed?|chiming|bark(?:ing|ed|s)?|honk(?:ing|ed|s)?|buzz(?:ing|ed)?|speak\w*|sing\w*|sang|laugh\w*|say\w*|said|sound\w*|cheer\w*|scream\w*|talk\w*|music\w*|loud\w*|shout\w*|noise\w*|appla\w*)\b/i.test(
       target,
     );
+  // A static backdrop can answer a scene description. To locate a change
+  // in that scene, require a peak above the recording's usual similarity
+  // or independent support nearby (e.g. an action caption).
+  const action =
+    /\bwhen\s+(?:did|does|do)\b/i.test(target) ||
+    /\b(?:(?:walk|jump|open|turn|enter)(?:s|ed|ing)|(?:clos|mov|wav)(?:es|ed|ing)|(?:draw|stand|throw)(?:s|ing)|leaving|running|writing|drew|stood|threw|wrote)\b/i.test(target);
   type Candidate = MemoryHit & { score: number };
   const ranked: Candidate[] = [];
   for (const { versionId, rows } of items) {
@@ -92,8 +98,14 @@ export function rankMemories(
     const frames = rows.filter((r) => r.kind === 'visual');
     const visual = frames.map((r) => (image ? similarity(image, decode(r.embedding)) : 0));
     const background = visual.reduce((a, b) => a + b, 0) / Math.max(1, visual.length);
-    const frameMeans = visual.map((_, i) => {
-      const nearby = visual.slice(Math.max(0, i - 1), i + 2);
+    const adjacent = (i: number, k: number, limit: number) => {
+      const gap = Math.abs((frames[k]?.at ?? Infinity) - frames[i]!.at);
+      return gap > 0 && gap <= limit;
+    };
+    const frameMeans = visual.map((center, i) => {
+      // Long videos sample at most 240 frames. Two distant or duplicated
+      // timestamps cannot supply the neighboring picture evidence.
+      const nearby = [center, ...[i - 1, i + 1].filter(k => adjacent(i, k, 3000)).map(k => visual[k]!)];
       return nearby.length > 1 ? nearby.reduce((a, b) => a + b, 0) / nearby.length : 0;
     });
     const tags = rows
@@ -181,6 +193,7 @@ export function rankMemories(
       const center = visual[i]!;
       const mean = frameMeans[i]!;
       const backed = scored.some((c) => c.r.kind !== 'visual' && Math.abs(c.r.at - r.at) < 1300);
+      if (action && !backed && center - background < 0.025) continue;
       // A transient change can stand out against a long, otherwise similar scene.
       // Require support from another nearby frame even for a strong outlier.
       const transient =
@@ -189,7 +202,7 @@ export function rankMemories(
         center >= 0.25 &&
         center - background >= 0.045 &&
         [i - 1, i + 1].some(
-          (k) => Math.abs((frames[k]?.at ?? Infinity) - r.at) <= 1000 && visual[k]! >= 0.24,
+          (k) => adjacent(i, k, 1000) && visual[k] !== undefined && visual[k]! >= 0.24,
         );
       if (
         !transient &&

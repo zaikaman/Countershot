@@ -35,7 +35,7 @@ export function PlanningConsent({
           onChange={(e) => change(e.target.checked)}
         />
         <span>
-          Allow {provider} to choose where to start. It gets timing preferences and how much the sound varies.
+          Allow {provider} to choose where to start. This step is required for a new search. We send only your timing preference and how much the sound varies.
           We never send it your words or recordings.
         </span>
       </label>

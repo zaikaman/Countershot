@@ -48,8 +48,12 @@ export function ownerInference(run: Run): Run {
   }
   return async (payload, signal) => {
     const request = payload as { file?: string; modes?: string[]; duration?: number };
-    if (!request.file || !request.modes?.includes('visual') || request.modes.length === 1)
-      return execute(payload, signal);
+    if (!request.file || !request.modes?.includes('visual')) return execute(payload, signal);
+    if (request.modes.length === 1) {
+      const frames = await execute(payload, signal);
+      if (!Array.isArray(frames) || !frames.length) throw busy();
+      return frames;
+    }
     const other = await execute({ ...request, modes: request.modes.filter(m => m !== 'visual') }, signal);
     if (!Array.isArray(other)) throw busy();
     const frames = await execute({

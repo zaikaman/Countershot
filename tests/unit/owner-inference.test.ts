@@ -70,4 +70,5 @@ test('failure of either pass never returns a partial owner index', async () => {
   }
   const run = ownerInference(async () => []);
   await assert.rejects(run(recording, new AbortController().signal));
+  await assert.rejects(run({ ...recording, modes: ['visual'] }, new AbortController().signal));
 });

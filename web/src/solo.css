@@ -32,9 +32,20 @@
   padding: clamp(2rem, 7cqi, 5rem);
 }
 .solo-start p {
-  max-width: 37ch;
-  font-size: 1.13rem;
-  margin: 1rem 0 2rem;
+  max-width: 52ch;
+  font-size: 1.08rem;
+  margin-top: 1rem;
+}
+.solo-start .cs-button {
+  margin: 1.35rem .6rem 0 0;
+  max-width: 100%;
+}
+#personal-matches {
+  scroll-margin-block-start: 5rem;
+}
+.solo-line h3,
+.solo-title h2 {
+  overflow-wrap: anywhere;
 }
 .solo-start h2,
 .solo-panel h2 {
