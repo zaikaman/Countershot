@@ -1,0 +1,308 @@
+import { expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createWorkspaces } from '../../server/workspaces.js';
+import { demoApplication } from '../../server/demo/service.js';
+import { fakeIndex } from '../support/pinecone.js';
+import { testFolder } from '../support/demo-box.js';
+import { testPlanner } from '../support/workspace-planner.js';
+
+test('slow sample admission has a deadline and waits for an explicit retry', async ({ page }) => {
+  const app = express();
+  let starts = 0;
+  app.post('/api/demo/start', (_req, res) => {
+    if (++starts === 1) return;
+    res.status(500).json({ code: 'internal', message: 'Internal failure', action: 'Inspect server diagnostics.' });
+  });
+  app.use(express.static(path.resolve('dist/web-demo')));
+  const server = createServer(app);
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('No address');
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:' + address.port);
+    await expect.poll(() => starts).toBe(1);
+    await page.clock.fastForward(8100);
+    const status = page.getByRole('status');
+    await expect(status).toContainText('taking longer');
+    await page.clock.fastForward(40000);
+    await expect(status).toContainText('didn’t hear back');
+    await page.clock.fastForward(60000);
+    expect(starts).toBe(1);
+    await page.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(status).toContainText('Try again in a few minutes');
+    await expect(status).not.toContainText('diagnostics');
+    expect(starts).toBe(2);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('reset waits for a verified empty space and resumes after status interruptions', async ({ page }, info) => {
+  test.setTimeout(55000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-reset-'));
+  const server = createServer();
+  const { index } = fakeIndex();
+  const verify = index.checkInventory.bind(index);
+  const cleanup = Promise.withResolvers<void>();
+  let hold = false;
+  index.checkInventory = async (...args) => {
+    if (hold) await cleanup.promise;
+    return verify(...args);
+  };
+  let demo: Awaited<ReturnType<typeof demoApplication>> | undefined;
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('No address');
+    const origin = 'http://127.0.0.1:' + address.port;
+    demo = await demoApplication(
+      path.join(root, 'demo'), origin,
+      { boxes: [testFolder().box], index },
+      Date.now() + 3600000, Date.now, undefined, testPlanner,
+    );
+    server.on('request', demo.app);
+    const admissions: number[] = [];
+    page.on('response', (reply) => {
+      if (reply.url().endsWith('/api/demo/start')) admissions.push(reply.status());
+    });
+    await page.goto(origin);
+    const title = page.getByRole('heading', { name: 'Who’s laughing?' });
+    await expect(title).toBeVisible({ timeout: 12000 });
+    const previous = demo.slots.active()[0]!.generation;
+    const reset = page.getByRole('button', { name: 'Reset sample' });
+    await reset.first().click();
+    hold = true;
+    await reset.last().click();
+    const waiting = page.getByText(/We’ll check again automatically/);
+    await expect(waiting).toBeVisible();
+    expect(demo.slots.active()).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath('reset-wait.png'), scale: 'css' });
+    await page.route('**/api/demo/status', (route) => route.fulfill({ status: 502 }), { times: 2 });
+    cleanup.resolve();
+    await expect(title).toBeVisible({ timeout: 22000 });
+    expect(admissions).toEqual([200, 503, 200]);
+    expect(demo.slots.active()[0]!.generation).not.toBe(previous);
+    await expect(page.getByRole('button', { name: 'Reload' })).toHaveCount(0);
+    const delayed = page.getByText(/Updates are delayed/);
+    await expect(delayed).toBeVisible({ timeout: 8000 });
+    await page.screenshot({ path: info.outputPath('reset-return.png'), scale: 'css' });
+    await expect(delayed).toHaveCount(0, { timeout: 8000 });
+  } finally {
+    cleanup.resolve();
+    server.closeAllConnections();
+    server.close();
+    await demo?.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test('Try Countershot opens a separate populated visit and resumes without passing owner state', async ({
+  page,
+}, info) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-entry-'));
+  const front = createServer(),
+    sample = createServer();
+  const bind = async (server: ReturnType<typeof createServer>) => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw Error('No address');
+    return addr.port;
+  };
+  const ownerOrigin = 'http://127.0.0.1:' + (await bind(front));
+  const sampleOrigin = 'http://localhost:' + (await bind(sample));
+  let app: ReturnType<typeof createWorkspaces> | undefined;
+  let demo: Awaited<ReturnType<typeof demoApplication>> | undefined;
+  try {
+    app = createWorkspaces(
+      path.join(root, 'owner'),
+      ownerOrigin,
+      undefined,
+      undefined,
+      undefined,
+      testPlanner,
+      sampleOrigin,
+    );
+    demo = await demoApplication(
+      path.join(root, 'demo'),
+      sampleOrigin,
+      { boxes: [testFolder().box], index: fakeIndex().index },
+      Date.now() + 3600000,
+      Date.now,
+      undefined,
+      testPlanner,
+    );
+    front.on('request', app.app);
+    sample.on('request', demo.app);
+    await page.goto(ownerOrigin);
+    const signup = page.locator('.cover').getByRole('link', { name: 'Create account' });
+    await expect(signup).toHaveAttribute('href', '/signup');
+    const entry = page.getByRole('link', { name: 'Try Countershot' });
+    await expect(entry).toHaveAttribute('rel', 'noreferrer');
+    await entry.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Who’s laughing?' })).toBeVisible({ timeout: 12000 });
+    expect(new URL(page.url()).origin).toBe(sampleOrigin);
+    expect(await page.evaluate(() => document.referrer)).toBe('');
+    await expect(page.getByRole('button', { name: 'Find the other angle' })).toBeDisabled();
+    const initialSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 700 });
+    const enlarged = await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+    const wordmark = page.locator('.side-logo .cs-wordmark');
+    await expect(wordmark).toBeVisible();
+    expect(await wordmark.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element.lastChild!);
+      return text.getClientRects().length;
+    })).toBe(1);
+    await page.getByRole('button', { name: 'Adjust timing' }).press('Enter');
+    const times = page.locator('#request-times input');
+    await expect(times).toHaveCount(3);
+    const boxes = await times.evaluateAll((inputs) =>
+      inputs.map((input) => input.getBoundingClientRect().toJSON()),
+    );
+    for (let i = 1; i < boxes.length; i++) {
+      expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom);
+      expect(boxes[i].right).toBeLessThanOrEqual(320);
+    }
+    await page.getByRole('button', { name: 'Use automatic timing' }).click();
+    await enlarged.evaluate((node) => node.remove());
+    await page.setViewportSize(initialSize);
+    const expiry = await page.getByText(/^This sample ends/).innerText();
+    await page.getByRole('link', { name: 'Search your own library' }).click();
+    await expect(page.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 12000 });
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.getByRole('button', { name: 'Show both sides' }).click();
+    const player = page.getByRole('dialog', { name: 'Both sides' });
+    await expect(player.locator('video')).toHaveCount(2);
+    await expect(player.getByRole('button', { name: 'Replay', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(player.getByRole('button', { name: 'Jump to chosen moment' })).toBeInViewport({ ratio: 1 });
+    await player.getByRole('button', { name: 'Back to my video' }).click();
+    await page.setViewportSize(initialSize);
+    await page.getByRole('button', { name: 'Another laugh', exact: true }).click();
+    const original = page.getByLabel('Your recording · Another laugh');
+    await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(10);
+    const marker = page.getByRole('slider', { name: 'Mark an instant' });
+    await marker.press('ArrowRight');
+    await expect(marker).toHaveValue('10100');
+    await page.getByLabel('Name your wish (optional)').fill('Private draft');
+    const consent = page.getByRole('checkbox', { name: /Allow Test provider/ });
+    await consent.check();
+    await page.reload();
+    await expect(marker).toHaveValue('10100');
+    await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(10.1);
+    await expect(page.getByLabel('Name your wish (optional)')).toHaveValue('');
+    await expect(consent).not.toBeChecked();
+    const playhead = page.locator('.cs-marker-bar:visible .cs-marker-diamond');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      await marker.focus();
+      await expect(playhead).toBeVisible();
+      const colors = await playhead.evaluate((element) => {
+        const line = getComputedStyle(element);
+        const head = getComputedStyle(element, '::before');
+        return [line.backgroundColor, head.backgroundColor, line.outlineColor];
+      });
+      expect(colors[0]).toEqual(colors[1]);
+      expect(colors[0]).not.toEqual(colors[2]);
+    }
+    await page.emulateMedia({ forcedColors: 'none', colorScheme: 'light' });
+    const fresh = await page.context().newPage();
+    await page.close();
+    await fresh.goto(ownerOrigin);
+    await fresh.getByRole('link', { name: 'Try Countershot' }).click();
+    await expect(fresh.getByText(expiry, { exact: true })).toBeVisible();
+    const ids: string[] = [];
+    await fresh.route('**/wishes', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const reply = await route.fetch();
+      expect(reply.ok()).toBeTruthy();
+      ids.push((await reply.json()).wishId);
+      if (ids.length === 1) return route.abort('failed');
+      return route.fulfill({ response: reply });
+    });
+    const permission = fresh.getByRole('checkbox', { name: /Allow Test provider/ });
+    const submit = fresh.getByRole('button', { name: 'Find the other angle' });
+    await permission.check();
+    await submit.click();
+    await expect(fresh.getByText(/We couldn’t confirm your search/)).toBeVisible();
+    await expect(permission).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    await permission.check();
+    await submit.click();
+    await expect(fresh.getByRole('button', { name: 'Keep looking' })).toBeVisible();
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[0]).toEqual(ids[1]);
+    await expect(fresh.locator('.cs-sr-only[role="status"]')).toHaveText('No other angle yet');
+    const switchRole = fresh.getByRole('button', { name: 'Switch to Jo' });
+    let allowSave!: () => void;
+    const saving = new Promise<void>(resolve => { allowSave = resolve; });
+    await fresh.route('**/api/wishes/*/save', async route => {
+      await saving;
+      await route.continue();
+    }, { times: 1 });
+    const sent = fresh.waitForRequest('**/api/wishes/*/save');
+    await fresh.getByRole('button', { name: 'Keep looking' }).click();
+    await sent;
+    try {
+      await expect(switchRole).toBeDisabled({ timeout: 1500 });
+    } finally {
+      allowSave();
+    }
+    await expect(switchRole).toBeEnabled();
+    await expect(fresh.getByRole('button', { name: 'Saved wishes (2)' })).toBeVisible();
+    await switchRole.click();
+    await expect(fresh.getByRole('button', { name: 'Add to Box' })).toHaveCount(2);
+    await fresh.screenshot({ path: info.outputPath('returned-visit.jpg'), scale: 'css', fullPage: true });
+    let releaseInbox!: () => void;
+    const held = new Promise<void>((resolve) => { releaseInbox = resolve; });
+    await fresh.route('**/api/reviews', async (route) => {
+      await held;
+      await route.continue();
+    }, { times: 1 });
+    const menu = fresh.getByRole('button', { name: 'Menu', exact: true });
+    if (await menu.isVisible()) await menu.click();
+    await fresh.getByRole('link', { name: /^Inbox/ }).click();
+    try {
+      await expect(fresh.getByText('Checking for clips to review…')).toBeVisible();
+      await expect(fresh.getByText('No new clips from Box to review.')).toHaveCount(0);
+    } finally {
+      releaseInbox();
+    }
+    await expect(fresh.getByText('No new clips from Box to review.')).toBeVisible();
+    await fresh.goto(ownerOrigin);
+    await fresh.locator('.cover').getByRole('link', { name: 'Create account' }).click();
+    await fresh.getByLabel('Your name').fill('Kai');
+    await fresh.getByLabel('Username').fill('kai-today');
+    await fresh.getByLabel('Password', { exact: true }).fill('private test account only');
+    await fresh.getByRole('button', { name: 'Create account' }).click();
+    await fresh.getByText('Add my videos', { exact: true }).click();
+    await expect(fresh.getByText('No recordings added yet.')).toBeVisible();
+    expect(
+      await fresh
+        .context()
+        .cookies(ownerOrigin)
+        .then((c) => c.some((x) => x.name.includes('countershot_demo'))),
+    ).toBe(false);
+    expect(
+      await fresh
+        .context()
+        .cookies(sampleOrigin)
+        .then((c) => c.some((x) => x.name.includes('cs_workspace'))),
+    ).toBe(false);
+    await fresh.close();
+  } finally {
+    for (const server of [front, sample]) {
+      server.closeAllConnections();
+      server.close();
+    }
+    await demo?.stop();
+    await app?.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

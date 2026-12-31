@@ -10,6 +10,7 @@ const repoRoot = path.resolve(webRoot, '..');
 
 export default defineConfig(({ mode }) => {
   const isSample = mode === 'sample';
+  const isDemo = mode === 'demo';
 
   return {
     root: webRoot,
@@ -17,7 +18,7 @@ export default defineConfig(({ mode }) => {
     envPrefix: 'VITE_',
     plugins: [
       react(),
-      !isSample && {
+      !isSample && !isDemo && {
         name: 'opening-frame',
         transformIndexHtml: {
           order: 'pre',
@@ -26,18 +27,20 @@ export default defineConfig(({ mode }) => {
             .replace('<!-- opening -->', readFileSync(path.join(webRoot, 'opening.html'), 'utf8')),
         },
       },
-      isSample && {
-        name: 'sample-entry',
+      (isSample || isDemo) && {
+        name: 'isolated-entry',
         transformIndexHtml: {
           order: 'pre',
-          handler: (html) => html.replace('/src/main.tsx', '/src/Sample.tsx'),
+          handler: (html) => html.replace('/src/main.tsx', isDemo ? '/src/DemoEntry.tsx' : '/src/Sample.tsx'),
         },
       },
-      isSample && {
-        name: 'sample-release',
+      (isSample || isDemo) && {
+        name: 'isolated-release',
         generateBundle(_options, bundle) {
           const hash = createHash('sha256');
           for (const name of Object.keys(bundle).sort()) {
+            if (isDemo && !/\.(html|css|js|woff2|svg)$/.test(name))
+              throw Error('Unexpected static demo asset');
             const file = bundle[name]!;
             hash.update(name).update(file.type === 'chunk' ? file.code : file.source);
           }
@@ -47,7 +50,7 @@ export default defineConfig(({ mode }) => {
           this.emitFile({
             type: 'asset',
             fileName: 'version.json',
-            source: JSON.stringify({ role: 'sample', buildId, artifact }),
+            source: JSON.stringify({ role: isDemo ? 'demo' : 'sample', buildId, artifact }),
           });
         },
       },
@@ -58,7 +61,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      outDir: path.resolve(repoRoot, isSample ? 'dist/web-sample' : 'dist/web'),
+      outDir: path.resolve(repoRoot, isDemo ? 'dist/web-demo' : isSample ? 'dist/web-sample' : 'dist/web'),
+      ...(isDemo ? { assetsInlineLimit: 0 } : {}),
       emptyOutDir: true,
       sourcemap: false,
       assetsDir: 'assets',
