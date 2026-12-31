@@ -302,6 +302,7 @@ export function Landing({
 }
 
 export function Access({
+  magic,
   guestAccess,
   mode,
   signup,
@@ -315,6 +316,7 @@ export function Access({
 }: {
   mode: string;
   guestAccess?: boolean;
+  magic?: React.ReactNode;
   signup: boolean;
   restricted: boolean;
   setupOpen: boolean;
@@ -363,6 +365,7 @@ export function Access({
                   ? 'Welcome back to your private library.'
                   : 'Use your private owner credentials.'}
           </p>
+          {!joining && !create && !recover && magic}
           {guestAccess && !joining && !create && !recover && <a className="cs-button cs-button--secondary" href={'/guest'+(eventLink?location.hash:'')}>Sign in as a guest by email</a>}
           {error && (
             <p className="cs-alert" role="alert">

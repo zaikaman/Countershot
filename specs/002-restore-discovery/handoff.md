@@ -1,10 +1,15 @@
 # Discovery handoff • 31 December 2026 UTC
 
-**Agent 5 — Event discovery and mobile essentials, T072–T075 only.** Local `main` from `dbf2ede`. See [tasks](tasks.md) and [Agent 5 evidence](evidence.md#agent-5--event-discovery-and-mobile-essentials-t072t075). No push, deployment, cloud file change, hosted visitor run or paid model call.
+**Agent 5.5 completed T084–T088 on local main from `c71e293`.** See [V8 evidence](evidence.md#v8-account-partners), [operations](../../docs/operations.md#002-t084--account-partners-only) and [account instructions](../../docs/private-search-and-guests.md#find-a-spoken-phrase). No push or deployment.
 
 ## Hackathon routing
 
-**Next pass: Agent 5.5 (T084–T088)** in [tasks.md](tasks.md) for opt-in Deepgram and optional WorkOS on real accounts ([partner contract](contracts/partners.md), [V8](quickstart.md)). Keep both providers off in the visitor sample and legacy sample.
+**Next up is Agent 6, T076–T079 only.** Follow [tasks](tasks.md). Keep Try Countershot and the legacy sample signup-free, with both new services off. Check changed partner screens against V8. Preserve the local speech choice and separate draft, invitation, sharing, withdrawal and export decisions. Keep enterprise work deferred.
+
+- Local desktop and emulated phone V8 passed with doubles and with providers disabled. The account service also reached real providers directly in separate controlled checks. Six seconds of synthetic Spanish cost $0.00043 before credits. WorkOS staging proved two Magic Auth exchanges and received both redacted decisions. Leave the staging organization, two reserved test users and schema definitions for the operator. The action schemas are project-wide. The loopback redirect was removed.
+- Agent 7 owns T080/T083 hosted gates. Confirm production credentials, email delivery, permitted retention, organization, billing, egress, rollback and deployment authorization before enabling anything. No compatible account Sprite was available for discovery. Keep existing grants, planner restrictions, visitor STOP and cleanup controls. Do not reuse the staging key on the public service. Reuse existing Box and Pinecone evidence where unchanged. No physical handset, new Box or Pinecone live trial, production sign-in or hosted V8 in this pass.
+
+**Previous Agent 5 pass** used local `main` from `dbf2ede`. See [Agent 5 evidence](evidence.md#agent-5--event-discovery-and-mobile-essentials-t072t075).
 
 ## Agent 5 → Agent 5.5 summary
 

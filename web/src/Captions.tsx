@@ -279,3 +279,61 @@ export function SharedCaptions({cues, view, elapsed, enabled}: {
     elapsed < Math.min(cue.endMs, view.endA) - view.startA);
   return <p className="cs-shared-caption">{active ? active.text : null}</p>;
 }
+
+export function DraftPreview({
+  src,
+  cues,
+  hits,
+  phrase,
+}: {
+  src: string;
+  cues: CaptionCue[];
+  hits: number[];
+  phrase: string;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [at, seek] = useState(hits[0] ?? 0);
+  const current = cues.find((c) => c.startMs <= at && c.endMs > at);
+  return (
+    <div className="speech-preview">
+      <video
+        aria-label="Private draft preview"
+        ref={video}
+        controls
+        muted
+        playsInline
+        src={src}
+        onLoadedMetadata={(e) => {
+          e.currentTarget.currentTime = (hits[0] ?? 0) / 1000;
+        }}
+        onTimeUpdate={(e) => seek(Math.round(e.currentTarget.currentTime * 1000))}
+      />
+      <div className="speech-line">{current?.text}</div>
+      <p role="status">
+        {phrase
+          ? hits.length
+            ? 'Matches for “' + phrase + '”'
+            : 'No matching phrase in this draft.'
+          : 'Review the timing before using these words.'}
+      </p>
+      <div className="memory-buttons">
+        {(phrase ? hits : cues.map((c) => c.startMs)).map((ms, i) => (
+          <button
+            type="button"
+            className="cs-quiet"
+            key={i}
+            onClick={() => {
+              if (video.current) {
+                video.current.currentTime = ms / 1000;
+                seek(ms);
+                video.current.focus();
+              }
+            }}
+          >
+            {(ms / 1000).toFixed(2)} s{!phrase && ' · ' + cues[i]!.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

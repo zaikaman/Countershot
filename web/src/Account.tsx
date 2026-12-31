@@ -287,10 +287,14 @@ export function Account({
     setKey('');
     setStatus({ action, message: '', error: false });
     try {
-      const { data } = await client.request<{ key?: string }>('/api/account', {
+      const { data } = await client.request<{ key?: string; url?:string }>('/api/account', {
         method: 'POST',
         body: { ...body, action, ...(action === 'notices' && {enabled: !profile.guest?.notices}) },
       });
+      if (action==='authkit' && data.url) {
+        location.assign(data.url);
+        return;
+      }
       if (action === 'password') {
         const channel = new BroadcastChannel('countershot-account');
         channel.postMessage('changed');
@@ -333,6 +337,12 @@ export function Account({
     <section className="account-settings">
       <h1>Account</h1>
       <p className="cs-hint" style={{overflowWrap:'anywhere'}}>Signed in as {profile.guest?.email ?? '@'+session.username}</p>
+      {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
+        <h2>Passwordless sign-in</h2>
+        <p>Verify {profile.guest ? 'your guest email' : 'an email you control'} with WorkOS. Choose “Email sign-in code” to connect it. Your usual sign-in still works.</p>
+        <button className="cs-button cs-button--secondary" disabled={busy}>Connect WorkOS</button>
+        {notice('authkit')}
+      </form> : <p className="cs-hint">{profile.authKit ? 'WorkOS connected. You can sign in with an email code.' : 'WorkOS sign-in is unavailable.'}</p>}
       <form id="rename" onSubmit={(e) => void submit(e)}>
         <label className="cs-field">
           Your name

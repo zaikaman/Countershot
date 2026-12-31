@@ -253,3 +253,18 @@ export function rankMemories(
   }
   return best;
 }
+
+// Keep hosted text out of embeddings, saved wishes and alignment. Match across cue boundaries.
+export function phraseTimes(words: { text: string; startMs: number }[], phrase: string) {
+  const tokens = (s: string) =>
+    s
+      .normalize('NFD')
+      .toLowerCase()
+      .replace(/\p{M}/gu, '')
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+  const query = tokens(phrase);
+  const sequence = words.flatMap((w) => tokens(w.text).map((text) => ({ text, at: w.startMs })));
+  return query.length
+    ? sequence.filter((_, i) => query.every((t, j) => t === sequence[i + j]?.text)).map((w) => w.at)
+    : [];
+}

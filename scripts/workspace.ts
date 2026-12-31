@@ -5,6 +5,7 @@ import { closeDefaultAnalysisWorkerPool } from '../server/media/analysis-worker.
 import { guestMail } from '../server/guest-mail.js';
 import { ownerBoxConfig } from '../server/integrations/owner-box-auth.js';
 import { hostedPlanner } from '../server/agent/hosted.js';
+import { partnerConfig } from '../server/integrations/partners.js';
 const port = Number(process.env.PORT ?? 4100);
 const origin = process.env.COUNTERSHOT_ORIGIN ?? 'http://127.0.0.1:' + port;
 const root = process.env.COUNTERSHOT_WORKSPACES ?? path.join(os.homedir(), '.countershot', 'workspaces');
@@ -20,6 +21,9 @@ if (hosted && (process.env.COUNTERSHOT_MEMORY_MODELS || process.env.COUNTERSHOT_
       process.platform !== 'linux')
     throw Error('Hosted word search requires the isolated account worker.');
 }
+const partners = partnerConfig(process.env, origin);
+delete process.env.DEEPGRAM_API_KEY;
+delete process.env.WORKOS_API_KEY;
 const wakeToken = process.env.COUNTERSHOT_WAKE_TOKEN;
 delete process.env.COUNTERSHOT_WAKE_TOKEN;
 if (process.env.COUNTERSHOT_WAKE_INTERVAL && (process.env.COUNTERSHOT_WAKE_INTERVAL !== '900' || !wakeToken))
@@ -47,6 +51,7 @@ const service = createWorkspaces(
   process.env.COUNTERSHOT_DEMO_URL,
   hosted && process.env.COUNTERSHOT_DEMO_URL ? process.env.COUNTERSHOT_DEMO_SHA256 : undefined,
   wakeToken,
+  partners,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),

@@ -3,6 +3,7 @@ import { registerRecordingVersion } from '../../server/store/pairs.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { partnerConfig } from '../../server/integrations/partners.js';
 import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -410,4 +411,59 @@ test('US2 only an independent scheduler can claim due scopes and replay a redact
   assert.equal(receipt.trigger, 'scheduled');
   assert.equal(receipt.completed, 0);
   assert.equal(receipt.nextDue, null);
+});
+
+test('only an explicitly authorized HTTPS account can configure partner operations', () => {
+  const origin = 'https://countershot.fly.dev';
+  const env = {
+    WORKOS_API_KEY: randomUUID(),
+    WORKOS_CLIENT_ID: 'client_test',
+    WORKOS_REDIRECT_URI: origin + '/auth/workos/callback',
+    WORKOS_AUDIT_ORGANIZATION_ID: 'org_test',
+    DEEPGRAM_API_KEY: randomUUID(),
+  };
+  assert.deepEqual(partnerConfig(env, origin), {});
+  const enabled = {
+    ...env,
+    DEEPGRAM_ENABLED: 'true',
+    WORKOS_AUTH_ENABLED: 'true',
+    WORKOS_AUDIT_ENABLED: 'true',
+  };
+  assert.deepEqual(partnerConfig(enabled, 'http://127.0.0.1:4100'), {});
+  assert.deepEqual(partnerConfig(enabled, 'https://countershot-demo-test.sprites.app'), {});
+  assert.deepEqual(partnerConfig({ ...enabled, WORKOS_REDIRECT_URI: origin + '/wrong' }, origin), {});
+  assert.deepEqual(
+    partnerConfig(
+      { ...enabled, WORKOS_API_KEY: 'sk_test_' + randomUUID(), WORKOS_AUDIT_CONTEXT_VERIFIED: 'true' },
+      origin,
+    ),
+    {},
+  );
+  const configured = partnerConfig(
+    {
+      ...enabled,
+      DEEPGRAM_APPROVED_SECONDS: '45',
+      DEEPGRAM_RETENTION_VERIFIED: 'true',
+      WORKOS_AUDIT_CONTEXT_VERIFIED: 'true',
+    },
+    origin,
+  );
+  assert.equal(configured.speech?.seconds, 45);
+  assert.ok(configured.auth && configured.audit);
+  assert.throws(
+    () =>
+      createWorkspaces(
+        'unused',
+        origin,
+        { publicRegistration: true },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        configured,
+      ),
+    /managed search agent/,
+  );
 });

@@ -7,6 +7,7 @@ export type Friend = {
   pending: number | null;
 };
 export type Profile = {
+  authKit?: 'linked'|'available';
   guest?: { email: string; notices: boolean; mail: boolean };
   partner: string | null;
   welcomed: boolean;

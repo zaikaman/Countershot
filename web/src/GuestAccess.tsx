@@ -3,7 +3,53 @@ import { ClientApiError, type ApiClient } from './client';
 import { Wordmark } from './Identity';
 import { photos } from './photos';
 
-export function GuestAccess({ client, signedIn }: { client: ApiClient; signedIn: () => void }) {
+export function MagicSignIn({
+  client,
+  invite,
+  name = '',
+}: {
+  client: ApiClient;
+  invite: string;
+  name?: string;
+}) {
+  const [error, fail] = useState('');
+  const [busy, wait] = useState(false);
+  async function start() {
+    wait(true);
+    try {
+      const { data } = await client.request<{ url: string }>('/api/authkit', {
+        method: 'POST',
+        body: { invite, name },
+      });
+      location.assign(data.url);
+    } catch (e) {
+      fail(
+        e instanceof ClientApiError
+          ? e.message + ' ' + e.action
+          : 'WorkOS is unavailable. Try your usual sign-in.',
+      );
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="cs-button cs-button--secondary"
+        disabled={busy}
+        onClick={() => void start()}
+      >
+        Sign in with WorkOS
+      </button>
+      <p className="cs-hint">
+        Choose “Email sign-in code” on WorkOS. Existing members can connect it in Account first.
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClient; signedIn: () => void;authKit:boolean;mail:boolean }) {
   const [params] = useState(() => new URLSearchParams(location.hash.slice(1)));
   const event = params.get('event') ?? '';
   const invite = /^[\w-]{32}$/.test(event) ? event : '';
@@ -103,7 +149,7 @@ export function GuestAccess({ client, signedIn }: { client: ApiClient; signedIn:
           ) : (
             <>
               <p>
-                {verify
+                {!mail ? 'New guests, enter your name first. After signing in, you decide whether to join.' : verify
                   ? 'Enter the address that received this link. Only continue if you requested it.'
                   : invite
                     ? 'We’ll email you a private link. See who invited you and choose whether to join before any videos are compared.'
@@ -124,6 +170,8 @@ export function GuestAccess({ client, signedIn }: { client: ApiClient; signedIn:
                   />
                 </label>
               )}
+              {!verify && authKit && <MagicSignIn client={client} invite={invite} name={name}/>}
+              {mail && <>
               <label className="cs-field">
                 Email address
                 <input
@@ -153,6 +201,7 @@ export function GuestAccess({ client, signedIn }: { client: ApiClient; signedIn:
                     ? 'Sign in'
                     : 'Email me a link'}
               </button>
+              </>}
               {verify ? (
                 <button
                   type="button"

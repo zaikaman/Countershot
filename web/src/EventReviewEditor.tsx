@@ -73,6 +73,10 @@ function Audience({ event: g, me, feed, clip: c, sample }: Props) {
             </strong>{' '}
             for playback until {date(c.expiry)}? They can record their screen. New members won’t get access.
           </p>
+          {!sample && feed.home?.auditEnabled && <p className="cs-hint">
+            WorkOS records approvals and withdrawals with the time, revision and private IDs for you and this cut.
+            Your video and captions stay here.
+          </p>}
           <button
             className={primary}
             disabled={!!feed.busy}

@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { speechDrafts } from '../../server/integrations/deepgram.js';
+import { speechCues } from '../../server/media/captions.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -331,4 +333,143 @@ test('a constant backdrop can suggest a scene but cannot locate an action', () =
   for (const [i, row] of rows.entries())
     if (i < 4 || i > 6) row.embedding = Buffer.alloc(512, 255).toString('base64');
   assert.equal(ask('someone walking through a door').length, 1);
+});
+
+test('only current owner consent sends mono PCM, publishes searchable timed drafts and erases them', async (t) => {
+  const db = library();
+  db.exec('ALTER TABLE personal_videos ADD COLUMN revision INTEGER DEFAULT 1');
+  let calls = 0,
+    aborted = false;
+  const speech = speechDrafts(
+    db,
+    {
+      seconds: 80,
+      key: 'unit',
+      send: async (url, init) => {
+        calls++;
+        const target = new URL(String(url));
+        assert.equal(target.searchParams.get('language'), 'es');
+        assert.equal(target.searchParams.get('mip_opt_out'), 'true');
+        assert.equal(target.searchParams.get('channels'), '1');
+        assert.ok(!target.href.includes('room-01'));
+        assert.ok(init!.body instanceof Uint8Array && init!.body.byteLength <= 20000 * 32);
+        if (calls === 1) return new Response('', { status: 429 });
+        if (calls === 3)
+          await new Promise<void>((resolve) =>
+            init!.signal!.addEventListener('abort', () => {
+              aborted = true;
+              resolve();
+            }),
+          );
+        return Response.json({
+          results: {
+            channels: [
+              {
+                alternatives: [
+                  {
+                    transcript: 'Qué alegría',
+                    words: [
+                      { start: 1, end: 1.1, word: 'qué', punctuated_word: '¡Qué' },
+                      { start: 1.1, end: 1.5, word: 'alegría', punctuated_word: 'alegría!' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      },
+    },
+    () => true,
+  );
+  t.after(() => db.close());
+  const act = (revision: string, user = 'one') => speech.analyze(user, 'one', revision, 'es', () => {});
+  await assert.rejects(act('', 'two'));
+  assert.equal(calls, 0);
+  await assert.rejects(act(''), /unavailable/);
+  assert.throws(() => speech.read('one', 'one', '', 'hola'));
+  const revision = () => speech.status('one')!.items[0]!.revision;
+  await act(revision());
+  assert.throws(() => speech.read('two', 'one', revision(), 'hola'));
+  const result = speech.read('one', 'one', revision(), 'QUE alegria');
+  assert.deepEqual(result.hits, [1000]);
+  assert.equal(result.cues[0]!.endMs, 1500);
+  assert.deepEqual(speech.read('one', 'one', revision(), 'alegría').hits, [1100]);
+  speech.remove('one', 'one', revision());
+  assert.throws(() => speech.read('one', 'one', revision(), 'hola'));
+  await assert.rejects(act(''));
+  const pending = act(revision());
+  await until(() => calls === 3);
+  speech.remove('one', 'one', revision());
+  await assert.rejects(pending);
+  assert.ok(aborted);
+  assert.equal(db.prepare('SELECT cues_json FROM caption_tracks').get()!.cues_json, '[]');
+  assert.equal(db.prepare('SELECT words FROM private_speech').get()!.words, null);
+  db.exec('DELETE FROM personal_videos');
+  assert.equal(db.prepare('SELECT count(*) n FROM private_speech').get()!.n, 0);
+});
+test('word timing is complete, plain and bounded even for dense speech', () => {
+  const many = Array.from({ length: 401 }, (_, i) => ({
+    startMs: i * 100,
+    endMs: i * 100 + 100,
+    text: 'mot',
+  }));
+  assert.equal(
+    speechCues(many, 40100)
+      .map((c) => c.text)
+      .join(' ')
+      .split(' ').length,
+    401,
+  );
+  for (const text of ['<script>', 'x'.repeat(241), ''])
+    assert.throws(() => speechCues([{ ...many[0]!, text }], 40100));
+  assert.throws(() =>
+    speechCues(
+      many.map((w) => ({ ...w, text: 'x'.repeat(130) })),
+      40100,
+    ),
+  );
+  assert.throws(() => speechCues(many, 40090));
+});
+
+test('malformed words never publish, failed sends consume the cap and replacement erases consent', async (t) => {
+  const db = library();
+  let calls = 0;
+  const speech = speechDrafts(
+    db,
+    {
+      key: 'unit',
+      seconds: 20,
+      send: async () => {
+        calls++;
+        return Response.json({
+          results: {
+            channels: [
+              {
+                alternatives: [
+                  { transcript: 'bonjour monde', words: [{ word: 'bonjour', start: 1, end: 1.4 }] },
+                ],
+              },
+            ],
+          },
+        });
+      },
+    },
+    () => true,
+  );
+  t.after(() => db.close());
+  await assert.rejects(
+    speech.analyze('one', 'one', '', 'fr', () => {}),
+    /complete timed draft/,
+  );
+  const first = speech.status('one').items[0]!;
+  assert.equal(first.state, 'failed');
+  assert.throws(() => speech.read('one', 'one', first.revision, 'bonjour'));
+  await assert.rejects(
+    speech.analyze('one', 'one', first.revision, 'fr', () => {}),
+    /unavailable/,
+  );
+  assert.equal(calls, 1);
+  db.exec("UPDATE personal_videos SET metadata=json_set(metadata,'$.durationMs',18000) WHERE username='one'");
+  assert.deepEqual(speech.status('one').items, []);
 });

@@ -1,3 +1,4 @@
+import type { speechDrafts } from './integrations/deepgram.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -131,6 +132,7 @@ export function memorySearch(
   run = localModels(),
   prepared?: PreparedLookup,
   permitted = (_user: string) => true,
+  speech?: ReturnType<typeof speechDrafts>,
 ) {
   const dir = process.env.COUNTERSHOT_MEMORY_MODELS;
   const python = process.env.COUNTERSHOT_MEMORY_PYTHON;
@@ -181,6 +183,7 @@ export function memorySearch(
     const s = settings(user);
     return {
       available: !!run,
+      ...(speech && { speech:speech.status(user) }),
       ...(!permitted(user) ? { paused: true } : {}),
       modes: s ? JSON.parse(s.modes) : [],
       total: list(user).length,
@@ -299,6 +302,7 @@ export function memorySearch(
     }
   }
   function queue() {
+    speech?.sweep();
     if (stopped || !run) return;
     // A collection change can withdraw a version while Python still has it open.
     if (indexing && !indexing.current()) indexing.controller.abort();
@@ -390,6 +394,7 @@ export function memorySearch(
       stopped = true;
       indexing?.controller.abort();
       for (const c of searches.values()) c.abort();
+      await speech?.stop();
       await visitor?.stop();
       await work;
     },

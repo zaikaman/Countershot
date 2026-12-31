@@ -319,6 +319,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   }, [client]);
   const preparing =
     state?.status === 'indexing' ||
+    !!state?.memory?.speech?.items.some(r=>r.state==='working') ||
     !!(state?.memory?.modes.length && state.memory.ready < state.memory.total && !state.memory.failed);
   useEffect(() => {
     const current = request.current;

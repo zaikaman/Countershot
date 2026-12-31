@@ -71,7 +71,16 @@ export interface PrivateEvent {
   reviews: EventReview[];
   moments: EventMoment[];
 }
+export interface CutDecision {
+  cut:string;
+  action:'cut.approved'|'cut.revoked';
+  revision:number;
+  occurred:number;
+  delivery:'local'|'pending'|'delivered'|'unconfirmed';
+}
 export interface EventHome {
+  decisions?: CutDecision[];
+  auditEnabled?: boolean;
   planner?: string;
   me: string;
   events: PrivateEvent[];

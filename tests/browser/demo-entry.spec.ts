@@ -129,6 +129,11 @@ test('Try Countershot opens a separate populated visit and resumes without passi
   let app: ReturnType<typeof createWorkspaces> | undefined;
   let demo: Awaited<ReturnType<typeof demoApplication>> | undefined;
   try {
+    let partnerCalls=0;
+    const forbidden = async () => { partnerCalls++; throw Error('Unexpected partner call'); };
+    page.context().on('request',r=>{
+      if (/api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
+    });
     app = createWorkspaces(
       path.join(root, 'owner'),
       ownerOrigin,
@@ -136,7 +141,11 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       undefined,
       undefined,
       testPlanner,
-      sampleOrigin,
+      sampleOrigin,undefined,undefined,{
+        speech:{key:'unit',seconds:30,send:forbidden},
+        auth:{client:'client_test',key:'unit',callback:ownerOrigin+'/auth/workos/callback',send:forbidden},
+        audit:{key:'unit',organization:'org_test',send:forbidden},
+      },
     );
     demo = await demoApplication(
       path.join(root, 'demo'),
@@ -369,6 +378,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
         .then((c) => c.some((x) => x.name.includes('cs_workspace'))),
     ).toBe(false);
     await fresh.close();
+    expect(partnerCalls).toBe(0);
   } finally {
     for (const server of [front, sample]) {
       server.closeAllConnections();

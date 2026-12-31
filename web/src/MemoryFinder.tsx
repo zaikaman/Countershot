@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { memoryModes, type MemoryHit, type MemoryMode, type MemoryStatus } from '@shared/memory';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { DraftPreview, type CaptionCue } from './Captions';
+import { speechLanguages, type SpeechStatus, memoryModes, type MemoryHit, type MemoryMode, type MemoryStatus } from '@shared/memory';
 import { ClientApiError, type ApiClient } from './client';
 import { Icon } from './Identity';
 import type { RecordingItem } from './Library';
@@ -49,7 +50,9 @@ export function MemoryFinder({
   const seq = useRef(0);
   const enabled = status.modes.length > 0;
   const prepared = status.total === status.ready;
-  if (!status.available && !enabled) return null;
+  const speech = !sample && status.speech && <SpeechFinder client={client} status={status.speech}
+    paused={!!status.paused} recordings={recordings.filter(r=>!r.visualOnly)}/>;
+  if (!status.available && !enabled) return speech || null;
   async function setModes(modes: MemoryMode[]) {
     seq.current++;
     show(undefined);
@@ -86,6 +89,7 @@ export function MemoryFinder({
   }
   return (
     <section className="memory" aria-label="Search by description">
+      {speech}
       {!sample && (
         <div className="memory-bar">
           <button type="button" className="cs-quiet" aria-expanded={editing} onClick={() => edit(!editing)}>
@@ -122,8 +126,8 @@ export function MemoryFinder({
             </label>
           ))}
           <p>
-            Search data, including any transcripts, stays here until you remove the recording or turn off word
-            search. Changing sources rebuilds this data. Original videos and captions stay in your library.
+            These local indexes stay here until you remove a recording or turn off word search.
+            Changing sources rebuilds them. Withdraw Deepgram drafts separately for each recording.
           </p>
           <div className="memory-buttons">
             {status.available && (
@@ -249,5 +253,211 @@ export function MemoryFinder({
           </>
         ))}
     </section>
+  );
+}
+
+function SpeechFinder({
+  status,
+  client,
+  recordings,
+  paused,
+}: {
+  status: SpeechStatus;
+  client: ApiClient;
+  recordings: RecordingItem[];
+  paused: boolean;
+}) {
+  const [id, select] = useState('');
+  const item = recordings.find((r) => r.versionId === id) ?? recordings[0];
+  if (!item) return null;
+  return (
+    <details className="memory speech-tools">
+      <summary>Search spoken words by language</summary>
+      <label className="cs-field">
+        Recording
+        <select className="cs-input" value={item.versionId} onChange={(e) => select(e.target.value)}>
+          {recordings.map((r) => (
+            <option value={r.versionId} key={r.versionId}>
+              {r.perspectiveLabel} · {seconds(r.durationMs)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <SpeechRecording
+        key={item.versionId + paused}
+        item={item}
+        client={client}
+        status={status}
+        paused={paused}
+      />
+    </details>
+  );
+}
+
+function SpeechRecording({
+  item,
+  client,
+  status,
+  paused,
+}: {
+  item: RecordingItem;
+  client: ApiClient;
+  status: SpeechStatus;
+  paused: boolean;
+}) {
+  const { versionId } = item;
+  const [local, setLocal] = useState<SpeechStatus>();
+  const [baseline, setBaseline] = useState(status);
+  const [language, choose] = useState('es');
+  const [error, fail] = useState('');
+  const [busy, wait] = useState(false);
+  const [draft, preview] = useState<{ cues: CaptionCue[]; hits: number[]; phrase: string }>();
+  const sequence = useRef(0);
+  const [sending, send] = useState(false);
+  // Expose withdrawal while a slow submission is still waiting for the provider.
+  useEffect(() => {
+    if (!sending) return;
+    const n = sequence.current;
+    const refresh = setInterval(() => {
+      void client
+        .request<{ memory: MemoryStatus }>('/api/solo', { background: true })
+        .then(({ data }) => {
+          if (
+            sequence.current === n &&
+            data.memory.speech?.items.some((r) => r.versionId === versionId && r.state === 'working')
+          )
+            setLocal(data.memory.speech);
+        })
+        .catch(() => {
+          /* The original submission reports the outcome. */
+        });
+    }, 750);
+    return () => clearInterval(refresh);
+  }, [client, sending, versionId]);
+  const current = (s: SpeechStatus) => s.items.find((r) => r.versionId === versionId);
+  const row = current(local ?? status);
+  if (JSON.stringify(current(status)) !== JSON.stringify(current(baseline))) {
+    setBaseline(status);
+    setLocal(undefined);
+    if (row?.revision !== current(status)?.revision) preview(undefined);
+  }
+  const revision = row?.revision ?? '';
+  async function act(action: 'find' | 'deepgram' | 'withdraw', phrase = '') {
+    const n = ++sequence.current;
+    send(action === 'deepgram');
+    fail('');
+    wait(true);
+    preview(undefined);
+    try {
+      const body = { action, versionId, revision, language, phrase };
+      const path = '/api/solo/memory/speech';
+      if (action === 'find') {
+        const { data } = await client.request<{ cues: CaptionCue[]; hits: number[] }>(path, {
+          method: 'POST',
+          body,
+        });
+        if (sequence.current === n) preview({ ...data, phrase });
+      } else {
+        const { data } = await client.request<SpeechStatus>(path, { method: 'POST', body });
+        if (sequence.current === n) setLocal(data);
+      }
+    } catch (e) {
+      if (sequence.current === n) {
+        fail(
+          e instanceof ClientApiError
+            ? e.message + ' ' + e.action
+            : 'Speech search was interrupted. Try again.',
+        );
+        const fresh = await client.request<{ memory: MemoryStatus }>('/api/solo').catch(() => undefined);
+        if (fresh && sequence.current === n) setLocal(fresh.data.memory.speech);
+      }
+    } finally {
+      if (sequence.current === n) {
+        ++sequence.current;
+        wait(false);
+        send(false);
+      }
+    }
+  }
+  return (
+    <>
+      {paused && <p>Speech search is paused until we can check your Box selection.</p>}
+      {row?.state === 'ready' && !paused ? (
+        <>
+          <p>
+            Private Deepgram draft · {speechLanguages[row.language as keyof typeof speechLanguages]}. Your
+            saved captions stay separate.
+          </p>
+          <form
+            className="memory-query"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act('find', String(new FormData(e.currentTarget).get('phrase')).trim());
+            }}
+          >
+            <label>
+              Spoken phrase
+              <input
+                className="cs-input"
+                type="search"
+                name="phrase"
+                maxLength={200}
+                placeholder="Leave blank to review all lines"
+              />
+            </label>
+            <button className="cs-button cs-button--primary" disabled={busy}>
+              Search draft
+            </button>
+          </form>
+          {draft && <DraftPreview {...draft} src={mediaPath(item)} />}
+        </>
+      ) : row?.state === 'working' ? (
+        <p role="status">Preparing your private draft…</p>
+      ) : !status.enabled ? (
+        <p>Deepgram is unavailable. You can still mark a moment manually.</p>
+      ) : (
+        !paused && (
+          <>
+            <p>
+              Deepgram receives only mono audio from this recording. We opt out of training and audio or
+              transcript retention. Request metadata may remain. Withdraw to erase the private draft and
+              speech index here.
+            </p>
+            <div className="memory-query">
+              <label>
+                Spoken language
+                <select className="cs-input" value={language} onChange={(e) => choose(e.target.value)}>
+                  {Object.entries(speechLanguages).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="cs-button cs-button--primary"
+                disabled={busy}
+                onClick={() => void act('deepgram')}
+              >
+                {busy ? 'Preparing draft…' : 'Send audio to Deepgram'}
+              </button>
+            </div>
+          </>
+        )
+      )}
+      {row && row.state !== 'off' && (
+        <div className="memory-buttons">
+          <button className="cs-quiet" onClick={() => void act('withdraw')}>
+            Withdraw and erase speech
+          </button>
+        </div>
+      )}
+      {row?.state === 'off' && <p role="status">Speech withdrawn. Your saved captions are unchanged.</p>}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        row?.state === 'failed' && <p role="alert">No draft was saved. Try again when ready.</p>
+      )}
+    </>
   );
 }

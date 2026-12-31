@@ -25,6 +25,8 @@ export function accountDirectory(root: string) {
         CREATE TABLE IF NOT EXISTS accounts(
           username TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, role TEXT NOT NULL,
           welcomed INTEGER DEFAULT 0, invite TEXT UNIQUE, expires INTEGER, recovery TEXT, UNIQUE(workspace,role));
+        CREATE TABLE IF NOT EXISTS workos_identities(
+          subject TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE REFERENCES accounts(username) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS guests(
           username TEXT PRIMARY KEY REFERENCES accounts(username), email TEXT NOT NULL UNIQUE,
           notices INTEGER NOT NULL DEFAULT 0 CHECK(notices IN (0,1)));

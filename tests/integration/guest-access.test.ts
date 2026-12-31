@@ -12,7 +12,7 @@ import type { GuestMailer } from '../../server/guest-access.js';
 import { guestMail } from '../../server/guest-mail.js';
 import type { EventHome } from '../../shared/events.js';
 
-async function guestServer(t: TestContext, deliver?: GuestMailer) {
+async function guestServer(t: TestContext, deliver?: GuestMailer, send?: typeof fetch) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-guest-'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -24,7 +24,8 @@ async function guestServer(t: TestContext, deliver?: GuestMailer) {
     letters.push(m);
     await deliver?.(m);
   };
-  let work = createWorkspaces(root, origin, undefined, mail,undefined,testPlanner);
+  let work = createWorkspaces(root, origin, undefined, mail,undefined,testPlanner,undefined,undefined,undefined,
+    send ? {auth:{client:'client_test',key:randomUUID(),callback:origin+'/auth/workos/callback',send}} : {});
   server.on('request', work.app);
   t.after(async () => {
     server.close();
@@ -66,7 +67,7 @@ async function guestServer(t: TestContext, deliver?: GuestMailer) {
     work = createWorkspaces(root, origin, undefined, mail, undefined, testPlanner);
     server.on('request', work.app);
   }
-  return { root, letters, call, login, host, creds, event, g, renew, restart };
+  return { origin, root, letters, call, login, host, creds, event, g, renew, restart };
 }
 
 test('guest links require proof and current invitation, never link accounts, and survive restart', async (t) => {
@@ -207,4 +208,64 @@ test('guest mail requires explicit activation and validates the implicit TLS por
   assert.equal(typeof guestMail(enabled), 'function');
   for (const port of ['0', ' 465', '65536', '465.0', '465x', ''])
     assert.throws(() => guestMail({ ...enabled, COUNTERSHOT_SMTP_PORT: port }), /Invalid guest mail port/);
+});
+
+test('AuthKit binds both proofs, rotates sessions, rejects replay and never consumes an event', async (t) => {
+  let subject = 'user_host',
+    verified = true,
+    exchanges = 0;
+  const { origin, host, call, renew } = await guestServer(t, undefined, async (url, init) => {
+    assert.equal(String(url), 'https://api.workos.com/user_management/authenticate');
+    assert.equal(JSON.parse(String(init?.body)).code_verifier.length, 43);
+    exchanges++;
+    return Response.json({
+      authentication_method: 'MagicAuth',
+      access_token: randomUUID(),
+      user: { id: subject, email: 'same@example.test', email_verified: verified },
+    });
+  });
+  const invite = await renew();
+  async function start(link = false) {
+    const r = link
+      ? await call('account', { action: 'authkit' }, host.headers)
+      : await call('authkit', { invite, name: 'Kai' });
+    const target = new URL(((await r.json()) as { url: string }).url);
+    assert.ok(!target.href.includes(invite));
+    assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
+    const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
+    const url = origin + '/auth/workos/callback?code=unit&state=' + target.searchParams.get('state');
+    return (wrong = false) =>
+      fetch(url, {
+        redirect: 'manual',
+        headers: { Cookie: wrong ? '' : cookie + (link ? '; ' + host.headers.Cookie : '') },
+      });
+  }
+  const link = await start(true);
+  assert.equal((await link()).headers.get('location'), '/app#account');
+  await call('account', undefined, host.headers, 401);
+  assert.equal((await link()).status, 403);
+  const login = await start();
+  assert.equal((await login(true)).status, 403);
+  assert.equal(exchanges, 1);
+  const result = await (await start())();
+  assert.equal(result.headers.get('location'), '/app#event=' + invite);
+  const headers = { Cookie: result.headers.get('set-cookie')!.split(';')[0]! };
+  assert.equal(
+    ((await (await call('session', undefined, headers)).json()) as { username: string }).username,
+    host.username,
+  );
+  subject = 'user_other';
+  verified = false;
+  assert.equal((await (await start())()).status, 403);
+  verified = true;
+  const guest = await (await start())();
+  const h = { Cookie: guest.headers.get('set-cookie')!.split(';')[0]! };
+  const session = (await (await call('session', undefined, h)).json()) as {
+    username: string;
+    csrfToken: string;
+  };
+  assert.notEqual(session.username, host.username);
+  assert.deepEqual(((await (await call('events', undefined, h)).json()) as EventHome).events, []);
+  await call('session', undefined, { ...h, 'X-CSRF-Token': session.csrfToken }, 204, 'DELETE');
+  await call('account', undefined, h, 401);
 });

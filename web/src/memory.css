@@ -131,3 +131,11 @@
     height: auto;
   }
 }
+
+.speech-tools summary { cursor:pointer; font-weight:650; padding:.85rem 0; }
+.speech-tools select { width:100%; margin-top:.4rem; min-height:48px; text-overflow:ellipsis; }
+.speech-tools .memory-buttons,.speech-tools .memory-query { margin-block:1rem; }
+.speech-tools button { white-space:normal; height:auto; min-height:44px; max-width:100%; }
+.speech-preview video { display:block; width:100%; max-height:45vh; background:#181819; }
+.speech-line { padding:.65rem; min-height:3rem; background:#181819; color:white; text-align:center; }
+.speech-preview .memory-buttons { max-height:12rem; overflow:auto; }

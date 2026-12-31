@@ -144,18 +144,20 @@ export function guestAccess(
         .get(email) as Seat | undefined;
       if (existing) return existing;
       if (!invite) throw expired();
-      const username = 'guest-' + randomBytes(5).toString('hex'),
-        workspace = randomUUID(),
-        name = String(issued.name);
-      db.prepare("INSERT INTO accounts(username,name,workspace,role,welcomed) VALUES(?,?,?,'a',1)").run(
-        username,
-        name,
-        workspace,
-      );
-      db.prepare("INSERT INTO members(workspace,role,username) VALUES(?,'a',?)").run(workspace, username);
-      db.prepare('INSERT INTO guests(username,email) VALUES(?,?)').run(username, email);
-      return { username, name, workspace, role: 'a' };
+      return createGuest(email,String(issued.name));
     });
+  }
+  function createGuest(email: string, name: string): Seat {
+    const username = 'guest-' + randomBytes(5).toString('hex'),
+      workspace = randomUUID();
+    db.prepare("INSERT INTO accounts(username,name,workspace,role,welcomed) VALUES(?,?,?,'a',1)").run(
+      username,
+      name,
+      workspace,
+    );
+    db.prepare("INSERT INTO members(workspace,role,username) VALUES(?,'a',?)").run(workspace, username);
+    db.prepare('INSERT INTO guests(username,email) VALUES(?,?)').run(username, email);
+    return { username, name, workspace, role: 'a' };
   }
   function setNotices(user: string, enabled: unknown) {
     if (typeof enabled !== 'boolean' || (enabled && !mail)) throw offline();
@@ -225,6 +227,8 @@ export function guestAccess(
   void tick();
   return {
     profile,
+    validInvite,
+    createGuest,
     request,
     claim,
     setNotices,

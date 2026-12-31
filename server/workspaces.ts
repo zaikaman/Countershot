@@ -1,7 +1,10 @@
+import { authKit } from './integrations/workos.js';
+import { speechDrafts } from './integrations/deepgram.js';
+import type { Partners } from './integrations/partners.js';
 import fs from 'node:fs';
 import { visitorAvailability } from './demo/host.js';
 import path from 'node:path';
-import { reconciliation, type Lease } from './reconciliation.js';
+import { auditHistory, reconciliation, type Lease } from './reconciliation.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import { assertSafeBootstrapRoot, renewInvitations, type BootstrapMaterial } from '../scripts/bootstrap.js';
@@ -55,6 +58,7 @@ export function createWorkspaces(
   demoOrigin?: string,
   demoRelease?: string,
   wakeToken?: string,
+  partners: Partners = {},
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');
@@ -115,8 +119,10 @@ export function createWorkspaces(
     ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
     : undefined;
   const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
-  const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken);
-  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken);
+  const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
+    speechDrafts(db, partners.speech, complete));
+  const history = auditHistory(db, partners.audit);
+  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history);
   const films = box && boxConfig?.exports
     ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)
     : undefined;
@@ -195,7 +201,8 @@ export function createWorkspaces(
   };
   if (!wakeToken) tick(false);
   const timer = setInterval(tick, 300000);
-  const reset = setInterval(() => limits.clear(), 60000);
+  const kit = partners.auth && authKit(partners.auth,token,cookieName+'_workos');
+  const reset = setInterval(() => { limits.clear(); kit?.clear(); }, 60000);
   timer.unref();
   reset.unref();
   function limit(key: string, count: number) {
@@ -256,7 +263,9 @@ export function createWorkspaces(
         limit > 12
       )
         throw new ApiError('bad_request', 'Invalid wake.', 'Check the run ID and batch size.');
-      res.json(await scheduler.run({ runId, limit }, scheduled));
+      const receipt = await scheduler.run({ runId, limit }, scheduled);
+      await history.tick();
+      res.json(receipt);
     },
   );
   app.use((req, res, next) => {
@@ -281,6 +290,7 @@ export function createWorkspaces(
     res.json({
       status: 'ok',
       registration: true,
+      ...(partners.auth && { authKit: true }),
       ...(demoOrigin && { demoOrigin }),
       ...(mail && { guestAccess: true }),
       ...(box && { boxDiscovery: true }),
@@ -308,7 +318,7 @@ export function createWorkspaces(
       cookieName,
       tokenPrefix: a.workspace + '.' + a.role + '.',
     });
-  function enter(req: Request, res: Response, cluster: LocalCluster, a: Seat, expires?: number) {
+  function enter(req: Request, res: Response, cluster: LocalCluster, a: Seat, expires?: number, redirect?:string) {
     const store = cluster.stores[a.role].db;
     const owner = store
       .prepare(
@@ -332,6 +342,7 @@ export function createWorkspaces(
       );
       db.prepare('INSERT OR REPLACE INTO last_open VALUES(?,?)').run(a.username, a.workspace);
     });
+    if (redirect) return res.redirect(303,redirect);
     res.json(info);
   }
   app.post(
@@ -438,6 +449,79 @@ export function createWorkspaces(
     const home = await pool.open(guest.workspace, res);
     return enter(req, res, home, guest);
   });
+  if (kit) {
+    const existingSession = (req: Request) =>
+      db.prepare('SELECT username FROM access_tokens WHERE token=? AND expiry>?').get(token(req), Date.now())
+        ?.username;
+    app.post('/api/authkit', strictJsonBody({ maxBytes: 1024 }), (req, res) => {
+      limit('authkit:' + clientIp(req), 15);
+      if (existingSession(req)) throw kit.denied();
+      const body = assertExactKeys(req.body, ['invite', 'name']);
+      const invite = guests.validInvite(body.invite);
+      kit.start(req, res, { invite, name: body.name ? checkName(body.name) : '' });
+    });
+    app.get('/auth/workos/callback', async (req, res) => {
+      limit('callback:' + clientIp(req), 30);
+      try {
+        const { intent, subject, email } = await kit.finish(req);
+        const { invite, name, link } = intent;
+        if (existingSession(req) !== link) throw kit.denied();
+        guests.validInvite(invite);
+        const bound = db.prepare('SELECT username FROM workos_identities WHERE subject=?').get(subject);
+        if (link && bound) throw kit.denied();
+        const user = link ?? bound?.username;
+        // A returning owner may have switched workspaces since registration.
+        const active = link && db.prepare('SELECT workspace FROM access_tokens WHERE token=?').get(token(req));
+        const last = user && db.prepare('SELECT workspace FROM last_open WHERE username=?').get(String(user));
+        const workspace = active ? active.workspace : last ? last.workspace : undefined;
+        const a = user
+          ? workspace
+            ? seat(String(user), String(workspace))
+            : account(String(user))
+          : undefined;
+        if (!a && (user || !invite || !name)) throw kit.denied();
+        room();
+        const identity =
+          a ??
+          atomic(db, () => {
+            // A matching mailbox alone never authorizes linking an existing guest.
+            const fresh = guests.createGuest(email, name);
+            db.prepare('INSERT INTO workos_identities VALUES(?,?)').run(subject, fresh.username);
+            return fresh;
+          });
+        const home = await pool.open(identity.workspace, res);
+        if (existingSession(req) !== link || intent.expires <= Date.now()) throw kit.denied();
+        guests.validInvite(invite);
+        if (link) {
+          const guest = guests.profile(link);
+          if (!sessionFor(home, identity).lookupSession(req) || (guest && guest.email !== email))
+            throw kit.denied();
+          db.prepare('INSERT INTO workos_identities VALUES(?,?)').run(subject, link);
+        }
+        enter(
+          req,
+          res,
+          home,
+          identity,
+          undefined,
+          link
+            ? '/app#account'
+            : invite
+              ? '/app#event=' + invite
+              : guests.profile(identity.username)
+                ? '/app#events'
+                : '/app',
+        );
+      } catch {
+        res
+          .status(403)
+          .type('html')
+          .send(
+            '<title>Sign in again</title><p>Passwordless sign-in could not finish. Use your usual sign-in and connect WorkOS in Account.</p><a href="/login">Back to sign in</a>',
+          );
+      }
+    });
+  }
   const uploads = new Map<string, Promise<void>>();
   app.use(async (req, res, next) => {
     if (!req.path.startsWith('/api/')) return next();
@@ -640,6 +724,7 @@ export function createWorkspaces(
         partner: list.find((m) => m.id === id)?.partner ?? null,
         welcomed: !!me.welcomed,
         hasRecovery: !!me.recovery,
+        ...(kit && {authKit:db.prepare('SELECT 1 FROM workos_identities WHERE username=?').get(user) ? 'linked' : 'available'}),
         ...(guest && { guest: { email: guest.email, notices: !!guests.profile(user)?.notices, mail: !!mail } }),
         current: id,
         spaces: list,
@@ -660,6 +745,8 @@ export function createWorkspaces(
         'enabled',
       ]);
       const action = body.action;
+      if (kit && action === 'authkit' && !scope)
+        return kit.start(req,res,{link:user,invite:'',name:''});
       if (guest && action === 'notices') {
         guests.setNotices(user, body.enabled);
         return res.json(profile());
@@ -797,6 +884,7 @@ export function createWorkspaces(
       clearInterval(timer);
       clearInterval(reset);
       await pending;
+      await history.stop();
       await guests.stop();
       films?.stop();
       await box?.stop();

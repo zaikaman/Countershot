@@ -892,6 +892,17 @@ export function Events(props: Props) {
       ) : (
         <Index {...props} />
       )}
+      {!props.sample && !!home?.decisions?.length && !route.startsWith('event=') && (
+        <details className="ev-history">
+          <summary>Your sharing history</summary>
+          <p>Only you can see these recent decisions across events. Access changes immediately, even if WorkOS is offline.</p>
+          <ol>{home.decisions.map(d=><li key={d.cut+d.revision}>
+            <strong>{d.action==='cut.approved'?'Approved':'Withdrew access'} · {date(d.occurred)}</strong>
+            <span>Cut {d.cut.slice(0,8)} · Revision {d.revision}</span>
+            <span>{{local:'Saved here only',pending:'WorkOS pending',delivered:'Delivered to WorkOS',unconfirmed:'WorkOS delivery unconfirmed'}[d.delivery]}</span>
+          </li>)}</ol>
+        </details>
+      )}
     </section>
   );
 }

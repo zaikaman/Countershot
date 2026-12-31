@@ -85,7 +85,13 @@ function legacyAccount(root: string) {
         WHERE username='alex'`).run(user.hash!, user.salt!, user.params!);
       assert.equal(update.changes, 1);
     });
-    db.exec(`DROP TABLE IF EXISTS wake_schema;
+    db.exec(`DROP TABLE IF EXISTS cut_decisions;
+      DROP TABLE IF EXISTS audit_owners;
+      DROP TABLE IF EXISTS workos_identities;
+      DROP TRIGGER IF EXISTS forget_speech;
+      DROP TABLE IF EXISTS private_speech;
+      DROP TABLE IF EXISTS speech_usage;
+      DROP TABLE IF EXISTS wake_schema;
       DROP TABLE IF EXISTS wake_work;
       DROP TABLE IF EXISTS wake_runs;
       DELETE FROM access_tokens;
@@ -252,6 +258,8 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
           Number(upgraded));
       }
       assert.equal(db.prepare('SELECT count(*) AS n FROM credentials JOIN guests USING(username)').get()!.n, 0);
+      if (upgraded) for (const table of ['workos_identities','private_speech','cut_decisions','audit_owners'])
+        assert.equal(db.prepare('SELECT count(*) n FROM '+table).get()!.n,0);
       if (upgraded) assert.equal(db.prepare('SELECT version FROM wake_schema').get()!.version, 1);
       if (upgraded) assert.equal(db.prepare('SELECT max(version) v FROM event_schema').get()!.v, 2);
       assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('wake_runs','wake_work')").get()!.n, upgraded ? 2 : 0);

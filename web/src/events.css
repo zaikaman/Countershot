@@ -412,3 +412,9 @@ a.ev-row,
     grid-auto-rows: clamp(8rem, 24dvh, 17rem);
   }
 }
+
+.ev-history { margin-top:2rem; max-width:65ch; }
+.ev-history summary { padding:.85rem 0; cursor:pointer; font-weight:650; }
+.ev-history ol { padding:0; }
+.ev-history li { display:grid; gap:.3rem; padding:.85rem 0; border-bottom:1px solid var(--line); }
+.ev-history span { color:var(--muted); }

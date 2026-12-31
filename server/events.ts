@@ -105,6 +105,7 @@ export function eventService(
   model?:ModelSetup,
   complete: (user: string) => boolean = () => true,
   externalWake = false,
+  history?: ReturnType<typeof import('./reconciliation.js').auditHistory>,
 ) {
   if(model && (!model.provider || !model.model || model.mode!=='relay'|| !model.relay))throw Error('Event agent unavailable');
   const dir = path.join(root, 'event-cuts');
@@ -381,7 +382,7 @@ export function eventService(
       }
       events.push(view);
     }
-    return { me: user, events, ...(model?.provider?{planner:model.provider}:{}) };
+    return { me: user, events, ...(history && {decisions:history.list(user),auditEnabled:history.enabled}), ...(model?.provider?{planner:model.provider}:{}) };
   }
   function propose(w: Wish, m: Member, video: Video, instant: number, start: number, end: number) {
     requireValid(
@@ -1057,6 +1058,8 @@ export function eventService(
           "UPDATE event_clips SET state='declined',file=NULL,hash=NULL,approved=NULL,revision=revision+1 WHERE id=?",
         ).run(c.id);
       }
+      if (a.action==='approve' || a.action==='revoke')
+        history?.record(user,c.id,c.revision+1,a.action==='approve'?'cut.approved':'cut.revoked');
     }
     return invite;
   }
@@ -1133,6 +1136,7 @@ export function eventService(
         inflight.delete(task);
       }
     } else invite = atomic(db, () => mutate(req, user, a));
+    if (a.action==='approve' || a.action==='revoke') void history?.tick();
     cleanup();
     res.json({ ...home(self(req)), invite });
   });

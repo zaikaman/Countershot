@@ -82,3 +82,30 @@ export function validateCaptionCues(raw: unknown, durationMs: number): { ok: tru
   }
   return { ok: true, cues: parsed };
 }
+
+// Prefer short phrases. Repack dense speech before rejecting the entire draft.
+export function speechCues(words: CaptionCue[], duration: number) {
+  let prior = 0;
+  for (const word of words) {
+    if (!validateCaptionCues([word], duration).ok || word.startMs < prior)
+      throw Error('Invalid speech timing');
+    prior = word.endMs;
+  }
+  for (const width of [70, 140, MAX_CUE_TEXT_LEN]) {
+    const cues: CaptionCue[] = [];
+    for (const word of words) {
+      const last = cues.at(-1);
+      if (
+        last &&
+        last.text.length + word.text.length + 1 <= width &&
+        (width === MAX_CUE_TEXT_LEN || (word.startMs - last.endMs < 750 && word.endMs - last.startMs <= 5000))
+      ) {
+        last.text += ' ' + word.text;
+        last.endMs = word.endMs;
+      } else cues.push({ ...word });
+    }
+    const parsed = validateCaptionCues(cues, duration);
+    if (parsed.ok && cues.length) return parsed.cues;
+  }
+  throw Error('Speech cannot fit the draft');
+}

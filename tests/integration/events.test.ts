@@ -17,6 +17,7 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   assert.ok(address && typeof address !== 'string');
   const origin = 'http://127.0.0.1:' + address.port;
   let calls = 0;
+  const attempts: {key:string;body:string}[] = [];
   const open = () =>
     createWorkspaces(root, origin, undefined, undefined, undefined, {
       provider: 'event-provider',
@@ -28,7 +29,11 @@ test('event waits across restart, checks actual clips, snapshots the audience an
         assert.equal(JSON.stringify(signals).includes('sketch'), false);
         return 'whole';
       },
-    });
+    },undefined,undefined,undefined,{audit:{key:randomUUID(),organization:'org_private',send:async (url,init)=>{
+      assert.equal(String(url),'https://api.workos.com/audit_logs/events');
+      attempts.push({key:new Headers(init!.headers).get('idempotency-key')!,body:String(init!.body)});
+      return new Response(null,{status:attempts.length===1 ? 503 : 204});
+    }}});
   let service = open();
   server.on('request', service.app);
   t.after(async () => {
@@ -165,6 +170,8 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   await b.api(approve, 409);
   approve.eventRevision = (await b.read()).revision;
   await b.api(approve);
+  assert.deepEqual((await a.api()).decisions,[]);
+  assert.equal((await b.api()).decisions?.[0]?.action,'cut.approved');
   const angle = (await a.read()).moments.find((m) => m.origin === 'wish')!.angles[0]!;
   assert.equal(angle.durationMs, 6000);
   assert.equal((await c.read()).moments.length, 0);
@@ -186,6 +193,22 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   assert.equal((await a.call(undefined, media)).status, 404);
   assert.equal((await a.call({ ...play, action: 'renew', sequence: 2 }, playPath)).status, 404);
   assert.equal((await a.read()).moments.length, 0);
+  for(let i=0;i<60 && attempts.length<3;i++) await delay(100);
+  assert.equal(attempts.length,3);
+  const keys=new Set(attempts.map(a=>a.key));
+  assert.equal(keys.size,2);
+  const approved=attempts.filter(a=>a.body.includes('cut.approved'));
+  assert.equal(approved.length,2);
+  assert.deepEqual(approved[0],approved[1]);
+  for (const {body} of attempts) {
+    assert.doesNotMatch(body,/ev-|sketch|room-01|seat-01|December|@|https:|token|email|\d+\.\d+\.\d+\.\d+/i);
+    const payload=JSON.parse(body);
+    assert.equal(payload.organization_id,'org_private');
+    assert.deepEqual(Object.keys(payload.event).sort(),['action','actor','context','metadata','occurred_at','targets']);
+    assert.ok(payload.event.metadata.revision>1);
+  }
+  assert.deepEqual((await b.api()).decisions?.map(d=>[d.action,d.delivery]),
+    [['cut.revoked','delivered'],['cut.approved','delivered']]);
   await b.api({ action: 'leave', eventId, revision: (await b.read()).revision });
   assert.equal((await b.api()).events.length, 0);
   await a.api({ action: 'leave', eventId, revision: (await a.read()).revision });

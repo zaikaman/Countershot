@@ -50,6 +50,7 @@ export function soloService(
   pausedVersions = (_user: string) => new Set<string>(),
   preparedScan?: { sourceDigest: string; window: { startMs: number; instantMs: number; endMs: number } },
   externalWake = false,
+  speech?: ReturnType<typeof import('./integrations/deepgram.js').speechDrafts>,
 ) {
   if (model) {
     if (!model.provider || !model.relay || model.mode !== 'relay' || !model.model)
@@ -84,7 +85,7 @@ export function soloService(
     END;
   `),
   );
-  const memory = memorySearch(db, clock, undefined, prepared, complete);
+  const memory = memorySearch(db, clock, undefined, prepared, complete, speech);
   if (model) {
     // A legacy wish never authorized a provider. Keep it visible without silently sending a new request.
     db.exec(`UPDATE solo_wishes SET value=json_set(value,'$.status','needs_plan')
@@ -485,6 +486,24 @@ export function soloService(
     return session.username;
   }
   router.get('/', (req, res) => res.json(state(owner(req))));
+  if (speech)
+    router.post('/memory/speech', async (req, res) => {
+      const user = owner(req);
+      const { action, versionId, revision, language, phrase } = assertExactKeys(req.body, [
+        'action',
+        'versionId',
+        'revision',
+        'language',
+        'phrase',
+      ]);
+      if (action === 'find') return res.json(speech.read(user, versionId, revision, phrase));
+      if (action === 'withdraw') speech.remove(user, versionId, revision);
+      else if (action === 'deepgram')
+        await speech.analyze(user, versionId, revision, language, () => owner(req));
+      else throw new ApiError('bad_request', 'Unknown speech operation.', 'Reload your recordings.');
+      owner(req);
+      res.json(speech.status(user));
+    });
   router.post('/memory/settings', (req, res) => {
     const user = owner(req);
     const { modes } = assertExactKeys(req.body, ['modes']);

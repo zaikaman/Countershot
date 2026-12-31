@@ -46,6 +46,22 @@ The Python test is separate from `npm run verify` and requires the pinned local 
 
 Each search embeds the new question. The Linux sample starts a separate process on the first question in a visit. Later questions reuse that visit’s models until 60 seconds of inactivity, cancellation, failure, timeout or retirement. Only the question and a flag for visual search enter this pipe. The process has no operation to load a recording. Personal libraries continue to use one process per request. Looking for another camera still requires separate permission and a successful planner decision.
 
+## Find a spoken phrase
+
+On an account with [Deepgram enabled](operations.md#002-t084--account-partners-only), open **Discoveries → Search spoken words by language**. Select one permitted recording and its spoken language (English, Spanish, French or German). Review the [audio disclosure](privacy.md#private-speech-drafts) and choose **Send audio to Deepgram**. Each new version needs a separate choice.
+
+Enter words in the original language, such as “hola mundo”, and choose **Search draft**. Leave the field empty to review the whole draft. Choose a time to jump to that phrase and play muted. Check the words and timing against the original. Searches match consecutive words across caption lines, ignoring case and accents. There is no translation. Drafts never replace authored captions. Choose **Withdraw and erase speech** to remove a draft or stop processing.
+
+An unavailable service or invalid timing leaves no partial result. Retry explicitly or use the existing local controls. A recording whose speech cannot fit in 200 lines of 240 characters needs a shorter source. Box access must remain current. Only the sound matcher can confirm a second camera. Preview the actual cut and audience before sharing. Saving to Box still needs a separate choice.
+
+## Return with a WorkOS code
+
+When enabled, sign in as usual and choose **Account → Connect WorkOS**. Choose **Email sign-in code** at WorkOS and verify the address in the same browser within ten minutes. Guests must use their existing guest address. Verify only an address you control. Continue to use your password, recovery key or existing guest link as applicable.
+
+Next time choose **Sign in with WorkOS**. A new guest starts with a valid invitation and supplies a name. Check the invitation and decide separately whether to join. If the return expires, reopen the invitation and start again. Signing out ends the Countershot session.
+
+After reviewing and sharing an event cut, open **Events → Your sharing history** to check the last 100 decisions across your events. A pending or unconfirmed audit delivery cannot delay withdrawal. Decisions saved locally while delivery was disabled stay local. See [operator setup](operations.md#002-t084--account-partners-only) for separate switches, verification and rollback. Both sample experiences stay independent of these services.
+
 ## Guest delivery
 
 Production uses Gmail SMTP on port 465. The operator confirmed receipt and sign-in for both an invitation and a fresh return link on December 30 UTC. Set `COUNTERSHOT_GUEST_MAIL=enabled` and supply `COUNTERSHOT_SMTP_HOST`, `COUNTERSHOT_SMTP_USER`, `COUNTERSHOT_SMTP_PASSWORD` and `COUNTERSHOT_MAIL_FROM` through private server configuration. Use implicit TLS with a valid certificate. Port 465 is the default. Set `COUNTERSHOT_SMTP_PORT` only for a different implicit TLS port. Never put these settings in frontend code. The sender address is visible to recipients.

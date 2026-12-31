@@ -16,7 +16,7 @@ import { ReviewInbox } from './ReviewInbox';
 import { WishStatus, type WishSummary } from './WishStatus';
 import './styles.css';
 import { Landing, Access } from './Entry';
-import { GuestAccess } from './GuestAccess';
+import { GuestAccess, MagicSignIn } from './GuestAccess';
 import { Dashboard, Sidebar } from './Dashboard';
 import { Solo } from './Solo';
 import { resumeVersion } from './discovery-position';
@@ -430,6 +430,7 @@ function App() {
       : '',
   );
   const [loading, setLoading] = useState(true),
+    [authKit,setAuthKit] = useState(false),
     [guestAccess,setGuestAccess] = useState(false),
     [boxDiscovery,setBoxDiscovery] = useState(false),
     [boxFilms,setBoxFilms] = useState(false),
@@ -470,6 +471,7 @@ function App() {
           registration?: boolean;
           demoOrigin?: string;
           guestAccess?: boolean;
+          authKit?: boolean;
           boxDiscovery?: boolean;
           boxFilms?: boolean;
           privateSetup?: boolean;
@@ -484,6 +486,7 @@ function App() {
             (location.protocol === 'https:'
               ? /^https:\/\/countershot-demo-[a-z0-9]+\.sprites\.app$/.test(visitor)
               : /^http:\/\/localhost:[1-9]\d{0,4}$/.test(visitor))) setDemoOrigin(visitor);
+        setAuthKit(!!data.authKit);
         setGuestAccess(!!data.guestAccess);
         setBoxDiscovery(!!data.boxDiscovery);
         setBoxFilms(!!data.boxFilms);
@@ -650,12 +653,13 @@ function App() {
   }
   if (loading) return null;
   if (!session) {
-    if (guestAccess && (mode === 'guest' || (mode === 'signup' && eventHash)))
-      return <GuestAccess client={client} signedIn={()=>notifyOtherTabs('switch')} />;
+    if ((guestAccess || authKit) && (mode === 'guest' || (mode === 'signup' && eventHash)))
+      return <GuestAccess authKit={authKit} mail={guestAccess} client={client} signedIn={()=>notifyOtherTabs('switch')} />;
     if (!error && ((!mode && signup) || mode === 'about'))
       return <Landing signup={signup} restricted={restricted} setupOpen={setupOpen} demoOrigin={demoOrigin} />;
     return (
       <Access
+        magic={authKit && <MagicSignIn client={client} invite={eventHash.slice(7)}/>}
         guestAccess={guestAccess}
         mode={restricted && !setupOpen && !invitation && mode === 'signup' ? 'login' : mode}
         restricted={restricted}

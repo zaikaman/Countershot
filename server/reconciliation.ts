@@ -1,3 +1,6 @@
+import type { CutDecision } from '../shared/events.js';
+import type { Partners } from './integrations/partners.js';
+import { deliverAudit } from './integrations/workos.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { ApiError } from './http/errors.js';
@@ -178,4 +181,112 @@ export function reconciliation(db: DatabaseSync, source: string, clock = Date.no
     });
   }
   return { run };
+}
+
+// Local decisions commit with the cut. The bounded outbox never participates in playback.
+export function auditHistory(db: DatabaseSync, config: Partners['audit'], clock = Date.now) {
+  atomic(db, () =>
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS audit_owners(
+      username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE, actor TEXT UNIQUE NOT NULL);
+    CREATE TABLE IF NOT EXISTS cut_decisions(
+      id TEXT PRIMARY KEY,actor TEXT REFERENCES audit_owners(actor) ON DELETE CASCADE,
+      cut TEXT NOT NULL,revision INTEGER NOT NULL,action TEXT NOT NULL,occurred INTEGER NOT NULL,
+      payload TEXT,delivery TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,due INTEGER,
+      UNIQUE(cut,revision));
+    CREATE INDEX IF NOT EXISTS audit_due ON cut_decisions(due);
+    CREATE INDEX IF NOT EXISTS audit_private ON cut_decisions(actor,occurred);
+  `),
+  );
+  function record(user: string, cut: string, revision: number, action: CutDecision['action']) {
+    db.prepare('INSERT OR IGNORE INTO audit_owners VALUES(?,?)').run(user, randomUUID());
+    const actor = String(db.prepare('SELECT actor FROM audit_owners WHERE username=?').get(user)!.actor);
+    const occurred = clock();
+    const payload =
+      config &&
+      JSON.stringify({
+        organization_id: config.organization,
+        event: {
+          action,
+          occurred_at: new Date(occurred).toISOString(),
+          actor: { type: 'owner', id: actor },
+          targets: [{ type: 'cut', id: cut }],
+          metadata: { revision },
+          context: { location: 'Countershot account service' },
+        },
+      });
+    db.prepare(
+      `INSERT INTO cut_decisions(id,actor,cut,revision,action,occurred,payload,delivery,due)
+      VALUES(?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      randomUUID(),
+      actor,
+      cut,
+      revision,
+      action,
+      occurred,
+      payload ?? null,
+      config ? 'pending' : 'local',
+      config ? occurred : null,
+    );
+  }
+  function list(user: string) {
+    return db
+      .prepare(
+        `SELECT cut,revision,action,occurred,delivery FROM cut_decisions JOIN audit_owners USING(actor)
+      WHERE username=? ORDER BY occurred DESC,cut_decisions.rowid DESC LIMIT 100`,
+      )
+      .all(user) as unknown as CutDecision[];
+  }
+  let work: Promise<void> | undefined;
+  let stopped = false;
+  async function drain(provider: NonNullable<Partners['audit']>) {
+    for (let i = 0; i < 4 && !stopped; i++) {
+      // A crash after remote acceptance can replay only the same bytes within the idempotency window.
+      const row = db
+        .prepare(
+          `UPDATE cut_decisions SET attempts=attempts+1,due=?
+        WHERE id=(SELECT id FROM cut_decisions WHERE due<=? ORDER BY due,rowid LIMIT 1)
+        RETURNING id,payload,attempts,occurred`,
+        )
+        .get(clock() + 30000, clock());
+      if (!row) break;
+      const id = String(row.id),
+        body = String(row.payload),
+        attempt = Number(row.attempts);
+      const allowed =
+        attempt <= 4 &&
+        clock() - Number(row.occurred) < 23 * 3600000 &&
+        JSON.parse(body).organization_id === provider.organization;
+      const sent = allowed && (await deliverAudit(provider, id, body).catch(() => false));
+      const retry = !sent && allowed && attempt < 4;
+      db.prepare('UPDATE cut_decisions SET delivery=?,due=? WHERE id=?').run(
+        sent ? 'delivered' : retry ? 'pending' : 'unconfirmed',
+        retry ? clock() + 1000 * 10 ** (attempt - 1) : null,
+        id,
+      );
+    }
+  }
+  function tick() {
+    if (!config || stopped) return;
+    return (work ??= Promise.resolve()
+      .then(() => drain(config))
+      .catch(() => console.error('Audit delivery interrupted.'))
+      .finally(() => {
+        work = undefined;
+      }));
+  }
+  const timer = config && setInterval(tick, 1000);
+  timer?.unref();
+  return {
+    record,
+    list,
+    tick,
+    enabled: !!config,
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      await work;
+    },
+  };
 }

@@ -21,6 +21,10 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
   };
   const ca = await browser.newContext(options),
     cb = await browser.newContext(options);
+  let partnerCalls=0;
+  for (const context of [ca,cb]) context.on('request',r=>{
+    if (/api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
+  });
   const a = await ca.newPage(),
     b = await cb.newPage();
   const press = (p: Page, name: string | RegExp) =>
@@ -145,6 +149,7 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     await press(a, 'Switch to Jo');
     await press(a, 'Start new sample');
     await expect(a.getByText('Simulating Alex')).toBeVisible();
+    expect(partnerCalls).toBe(0);
   } finally {
     await ca.close();
     await cb.close();
