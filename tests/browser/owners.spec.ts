@@ -227,11 +227,15 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
     console.log(info.project.name, 'offline stop ms', Date.now() - offline);
     await expect(button(a, 'Replay')).toHaveCount(0);
     if (await open.isVisible()) {
+      await expect.poll(() => a.evaluate(() => navigator.onLine)).toBe(false);
+      const starts = actions.length;
       await open.press('Enter');
       await expect(a.getByText(/We couldn’t confirm access/)).toBeVisible();
       await expect(stage).toHaveCount(0);
+      expect(actions).toHaveLength(starts);
     }
     await ca.setOffline(false);
+    await expect.poll(() => a.evaluate(() => navigator.onLine)).toBe(true);
     await press(a, 'Refresh status');
     await open.press('Enter');
     await expect(button(a, 'Play')).toBeEnabled();

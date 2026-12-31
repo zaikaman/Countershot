@@ -2,7 +2,7 @@
 
 ## Public visitor service
 
-[Try Countershot](https://countershot.fly.dev/) is open with [operator-managed shutdown](operations.md#visitor-service-and-manual-shutdown). The earlier service had been retired with STOP, no cleanup grant, no scheduler and no account link configuration. The new deployment pins the independent visitor manifest `e4ddbb12610f466eabda1a6ba00d13ac0f923f464f5e26fdb17d7d9a45fbffb8` on both hosts. The [hosted record](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) distinguishes the five-session UI run from the final manual window smoke check. The AMI challenge is the tested media. Featured-pair V7 remains separate.
+[Try Countershot](https://countershot.fly.dev/) is open with [operator-managed shutdown](operations.md#visitor-service-and-manual-shutdown). The earlier service had been retired with STOP, no cleanup grant, no scheduler and no account link configuration. The new deployment pins the independent visitor manifest `e63c11d063d50c9dd36ee7d152134dc4594dae9c137e362caaeeec82a3850494` on both hosts. The [hosted record](../specs/002-restore-discovery/evidence.md#production-visitor-and-connector-checks) distinguishes the five-session UI run from the final manual window smoke check. The AMI challenge is the tested media. Featured-pair V7 remains separate.
 
 The production account integration uses direct Deepgram and WorkOS routes. Fly connector probes were isolated from it. The visitor service uses its own Box, Pinecone data plane and planner connectors. A separate Box cleanup app handles receipt-bound deletion. Both newer account services remain unavailable to visitors.
 

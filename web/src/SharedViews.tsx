@@ -171,6 +171,12 @@ export function SharedPlayer({
   }, [session, fallback]);
   function open() {
     if (!recording) return;
+    // Reopening offline can race media loading against the permission request.
+    // Keep the access warning visible without mounting either video.
+    if (navigator.onLine === false) {
+      setMessage('We couldn’t confirm access. Check your connection and open the view again.');
+      return;
+    }
     const video = original.current;
     const same = video?.dataset.version === wish.sourceVersionId ? video : null;
     const play = !!same && !same.paused;
