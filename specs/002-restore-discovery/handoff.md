@@ -1,5 +1,11 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**GO for the live judge journey.** [Try Countershot](https://countershot.fly.dev/) is open. [408e7b9](https://github.com/zaikaman/Countershot/actions/runs/53022790187) passed all 371 checks and CI. [Production evidence](evidence.md#production-visitor-follow-up) covers Fly v31, Sprite `789d331e…`, two independent full visits, revocation, cleanup and rollback. Documentation-only pushes can advance the Fly release number. Check the [release audit](../../docs/release-audit.md#public-visitor-service) for the tested build and deployment history.
+
+At 19:25 UTC admission was available with five slots free and 385 planner attempts remaining. The operator owns [monitoring and manual shutdown](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse hosted Deepgram and WorkOS evidence for the unchanged account paths. No physical phone test. No film publication, social post or contest submission. Keep the private captures under ignored `receipts/final-visitor-002/`.
+
+## Earlier local visitor follow-up
+
 **Local visitor follow-up on main at `eed445b`.** After the family reveal, open the wedding wish, add recordings as Jo, then review in Inbox. Watch as Alex returns to the original wish. [Local evidence](evidence.md#visitor-story-follow-up) covers all three viewport sizes, the affected run and corrected checks. No push, deployment or new live trial. Keep the existing release in place. If a new release is authorized, verify the clean candidate and check the hosted visitor path separately.
 
 ## Hosted release
