@@ -4,6 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { createServer } from 'node:http';
+import { closeDefaultAnalysisWorkerPool } from './media/analysis-worker.js';
 import express from 'express';
 import { validateSampleConfig, isInsideOrEqual } from './config.js';
 import { Visitors } from './store/sample.js';
@@ -118,5 +119,7 @@ export async function startSample(env: NodeJS.ProcessEnv, clock = Date.now, test
 if (isMainThread && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const app = await startSample(process.env);
   console.log('Sample ready at ' + app.origin + '/sample/');
-  process.once('SIGTERM', () => void app.close());
+  const shutdown = () => void app.close().finally(closeDefaultAnalysisWorkerPool);
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }

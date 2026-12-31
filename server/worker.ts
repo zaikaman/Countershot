@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { closeDefaultAnalysisWorkerPool } from './media/analysis-worker.js';
 import { loadRoleConfig, type RoleConfig } from './config.js';
 import { openRoleDatabase } from './store/database.js';
 import { recoverExpiredLeases } from './store/jobs.js';
@@ -100,6 +101,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('Worker failed. Check role, configuration and pending work.');
     process.exitCode = 1;
   } finally {
+    await closeDefaultAnalysisWorkerPool();
     clearTimeout(timeout);
   }
 }

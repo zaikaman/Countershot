@@ -29,8 +29,10 @@ export async function renderFilm(
   start: number,
   ms: number,
   signal: AbortSignal,
+  rightStart = 0,
 ) {
   requireDuration(ms);
+  if (!Number.isSafeInteger(rightStart) || rightStart < 0 || rightStart % 40) throw Error('Invalid right clip');
   const disk = fs.statfsSync(file);
   if (disk.bavail * disk.bsize < RENDER_MAX_BYTES) throw Error('No space for a film');
   const { completeEndUs } = await pictureBounds(file, start, start + ms, signal);
@@ -40,7 +42,7 @@ export async function renderFilm(
   const span = ms / 1000,
     u = start / 1000;
   const left = `settb=AVTB,trim=start=${u}:end=${completeEndUs / 1e6},setpts=PTS-${u}/TB,fps=25:start_time=0,tpad=stop_mode=clone:stop_duration=${span},trim=end_frame=${ms / 40},${frame}`;
-  const right = `trim=end_frame=${ms / 40},setpts=PTS-STARTPTS,${frame}`;
+  const right = `trim=start_frame=${rightStart / 40}:end_frame=${(rightStart + ms) / 40},setpts=PTS-STARTPTS,${frame}`;
   const audio = `atrim=start=${u}:end=${(start + ms) / 1000},asetpts=PTS-${u}/TB,aresample=48000:first_pts=0,atrim=end_sample=${ms * 48}`;
   await runMediaCommand({
     binary: 'ffmpeg',

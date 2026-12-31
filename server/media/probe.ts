@@ -102,7 +102,7 @@ function parseSecondsToMs(raw: string | undefined, fallback = 0): number {
 export async function probeMediaFile(
   filePath: string,
   limits?: Partial<MediaLimits>,
-  options?: { signal?: AbortSignal; workDir?: string },
+  options?: { signal?: AbortSignal; workDir?: string; allowSilentLibraryVideo?: boolean },
 ): Promise<MediaProbeInfo> {
   const effective: MediaLimits = { ...DEFAULT_MEDIA_LIMITS, ...limits };
   const safePath = validateLocalInputPath(filePath);
@@ -158,8 +158,10 @@ export async function probeMediaFile(
   if (!formatTokens.includes('mp4') || !hasMp4FtypBox(safePath)) {
     throw new MediaError(
       'unsupported_media',
-      `Unsupported container "${formatName || 'unknown'}". Only MP4 (H.264/AAC) is accepted.`,
-      'Convert the recording to normal-speed MP4 (H.264/AAC) under 30 MiB.',
+      'This file isn’t an MP4.',
+      options?.allowSilentLibraryVideo
+        ? 'Export an H.264 MP4 under 30 MiB. Use AAC if it has sound.'
+        : 'Export an H.264 MP4 with AAC audio under 30 MiB.',
     );
   }
 
@@ -171,10 +173,12 @@ export async function probeMediaFile(
     throw new MediaError(
       'missing_video',
       'Recording has no video track.',
-      'Choose a normal-speed MP4 recording with both H.264 video and AAC audio.',
+      options?.allowSilentLibraryVideo
+        ? 'Choose an MP4 with H.264 video.'
+        : 'Choose a normal-speed MP4 recording with both H.264 video and AAC audio.',
     );
   }
-  if (!audioStream) {
+  if (!audioStream && !options?.allowSilentLibraryVideo) {
     throw new MediaError(
       'missing_audio',
       'Recording has no audio track for sound matching.',
@@ -183,12 +187,16 @@ export async function probeMediaFile(
   }
 
   const videoCodec = (videoStream.codec_name ?? '').toLowerCase();
-  const audioCodec = (audioStream.codec_name ?? '').toLowerCase();
-  if (videoCodec !== 'h264' || audioCodec !== 'aac') {
+  const audioCodec = (audioStream?.codec_name ?? '').toLowerCase();
+  if (videoCodec !== 'h264' || (audioStream && audioCodec !== 'aac')) {
     throw new MediaError(
       'unsupported_media',
-      `Unsupported codecs (video: ${videoCodec || 'none'}, audio: ${audioCodec || 'none'}). Required: H.264 and AAC.`,
-      'Re-export the recording as MP4 with H.264 video and AAC audio.',
+      videoCodec === 'hevc'
+        ? 'This video uses HEVC (H.265).'
+        : videoCodec !== 'h264' ? 'This video format isn’t supported.' : 'This audio format isn’t supported.',
+      audioStream
+        ? 'Export a copy as an H.264 MP4 with AAC audio, then choose the copy.'
+        : 'Export a copy as an H.264 MP4, then choose the copy.',
     );
   }
 
@@ -212,7 +220,7 @@ export async function probeMediaFile(
   }
 
   const durationMs = parseSecondsToMs(
-    parsed.format?.duration ?? videoStream.duration ?? audioStream.duration,
+    parsed.format?.duration ?? videoStream.duration ?? audioStream?.duration,
     0,
   );
   if (durationMs <= 0) {
@@ -232,7 +240,7 @@ export async function probeMediaFile(
     formatName,
     durationMs,
     hasVideo: true,
-    hasAudio: true,
+    hasAudio: !!audioStream,
     videoCodec,
     audioCodec,
     width,
@@ -242,8 +250,8 @@ export async function probeMediaFile(
     rotationDeg,
     frameRate,
     videoStartMs: parseSecondsToMs(videoStream.start_time, 0),
-    audioStartMs: parseSecondsToMs(audioStream.start_time, 0),
-    audioSampleRateHz: Number(audioStream.sample_rate ?? 0),
-    audioChannels: audioStream.channels ?? 0,
+    audioStartMs: parseSecondsToMs(audioStream?.start_time, 0),
+    audioSampleRateHz: Number(audioStream?.sample_rate ?? 0),
+    audioChannels: audioStream?.channels ?? 0,
   };
 }

@@ -6,6 +6,8 @@ import { after, before, describe, it } from 'node:test';
 import { AnalysisWorkerError, AnalysisWorkerPool } from '../../server/media/analysis-worker.js';
 import { compareLandmarksBatch, DEFAULT_THRESHOLDS } from '../../server/media/compare.js';
 import { extractSpectralLandmarks } from '../../server/media/features.js';
+import { mediaScope } from '../../server/media/process.js';
+import { DEFAULT_MEDIA_LIMITS } from '../../server/media/limits.js';
 import { startTestCluster, type TestCluster } from '../support/cluster.js';
 
 function makeSignal(durationMs: number, sr = 16_000): Float32Array {
@@ -38,6 +40,7 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
       faultWorkerPath,
       [
         "import { parentPort } from 'node:worker_threads';",
+        'if (process.env.COUNTERSHOT_WORKER_FIXTURE || process.execArgv.length) process.exit(43);',
         'parentPort.on("message", (msg) => {',
         '  const mode = msg.windowEndMs;',
         '  if (mode === 111) process.exit(42);',
@@ -63,7 +66,64 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('matches pure extraction and comparison output while isolating caller buffers and reporting bounds', async () => {
+  it('keeps account process settings out of reused threads and leaves source audio intact', async (t) => {
+    const previous = process.env.COUNTERSHOT_WORKER_FIXTURE;
+    process.env.COUNTERSHOT_WORKER_FIXTURE = 'parent only';
+    const pool = new AnalysisWorkerPool({ workerScriptPath: faultWorkerPath, maxWorkers: 1 });
+    t.after(async () => {
+      if (previous === undefined) delete process.env.COUNTERSHOT_WORKER_FIXTURE;
+      else process.env.COUNTERSHOT_WORKER_FIXTURE = previous;
+      await pool.close();
+    });
+    const samples = new Float32Array(16000).fill(0.25);
+    for (const windowStartMs of [0, 500]) {
+      const result = await pool.runExtract({
+        kind: 'extract', samples, sampleRateHz: 16000, windowStartMs, windowEndMs: windowStartMs + 500,
+      });
+      assert.equal(result.landmarks[0]?.hash, 7);
+      assert.equal(samples.length, 16000);
+      assert.ok(samples.every((v) => v === 0.25));
+    }
+  });
+
+  it('shutdown rejects running, queued and later requests without starting a replacement', async () => {
+    const pool = new AnalysisWorkerPool({ workerScriptPath: faultWorkerPath, maxWorkers: 1, maxQueue: 1 });
+    const start = (windowEndMs: number) => pool.runExtract({
+      kind: 'extract', samples: new Float32Array(8000), sampleRateHz: 16000, windowStartMs: 0, windowEndMs,
+    });
+    const done = Promise.allSettled([start(222), start(500)]);
+    assert.equal(pool.getStats().queued, 1);
+    await Promise.all([pool.close(), pool.close()]);
+    const results = [...await done, ...await Promise.allSettled([start(500)])];
+    assert.deepEqual(results.map(r => r.status === 'rejected' ? r.reason.code : r.status),
+      ['cancelled', 'cancelled', 'cancelled']);
+    assert.equal(pool.getStats().active, 0);
+    assert.equal(pool.getStats().queued, 0);
+  });
+
+  it('visitor retirement cancels both queued forms of analysis without interrupting a different owner', async (t) => {
+    const pool = new AnalysisWorkerPool({ workerScriptPath: faultWorkerPath, maxWorkers: 1, maxQueue: 2 });
+    t.after(() => pool.close());
+    const request = {
+      kind: 'extract' as const, samples: new Float32Array(8000), sampleRateHz: 16000, windowStartMs: 0, windowEndMs: 333,
+    };
+    const other = pool.runExtract(request);
+    const stop = new AbortController();
+    const jobs = mediaScope.run({ signal: stop.signal, limits: DEFAULT_MEDIA_LIMITS }, () =>
+      Promise.allSettled([
+        pool.runExtract(request, new AbortController().signal),
+        pool.runCompare({ kind: 'compare', queryLandmarks: [], candidates: [], batchIndex: 0,
+          lengthMs: 500, instantRelMs: 200, batchTotal: 1, thresholds: DEFAULT_THRESHOLDS }),
+      ]));
+    assert.equal(pool.getStats().queued, 2);
+    stop.abort();
+    assert.equal(pool.getStats().queued, 0);
+    const results = await jobs;
+    assert.deepEqual(results.map(r => r.status === 'rejected' ? r.reason.code : r.status), ['cancelled', 'cancelled']);
+    assert.equal((await other).landmarks[0]?.hash, 1);
+  });
+
+  it('matches pure extraction and comparison output while isolating caller buffers and reporting bounds', async (t) => {
     const pool = new AnalysisWorkerPool({
       maxWorkers: 1,
       maxQueue: 2,
@@ -72,6 +132,7 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
       maxYoungGenerationSizeMb: 64,
     });
     const stats = pool.getStats();
+    t.after(() => pool.close());
     assert.equal(stats.maxWorkers, 1);
     assert.equal(stats.maxQueue, 2);
     assert.equal(stats.maxOldGenerationSizeMb, 256);
@@ -118,7 +179,7 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
     assert.equal(pool.getStats().queued, 0);
   });
 
-  it('enforces queue saturation, active/queued cancellation, timeout, crash recovery and keeps HTTP responsive', async () => {
+  it('enforces queue saturation, active/queued cancellation, timeout, crash recovery and keeps HTTP responsive', async (t) => {
     const pool = new AnalysisWorkerPool({
       maxWorkers: 1,
       maxQueue: 1,
@@ -126,6 +187,7 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
       workerScriptPath: faultWorkerPath,
     });
     const tiny = new Float32Array(160);
+    t.after(() => pool.close());
 
     // 1. Queue saturation: 1 active + 1 queued succeed; 3rd rejects with queue_full while /health stays fast.
     const j1 = pool.runExtract({ kind: 'extract', samples: tiny, sampleRateHz: 16_000, windowStartMs: 0, windowEndMs: 333 });
@@ -174,6 +236,7 @@ describe('AnalysisWorkerPool extraction, comparison, backpressure, cancellation,
       timeoutMs: 120,
       workerScriptPath: faultWorkerPath,
     });
+    t.after(() => fastTimeoutPool.close());
     await assert.rejects(
       () => fastTimeoutPool.runExtract({ kind: 'extract', samples: tiny, sampleRateHz: 16_000, windowStartMs: 0, windowEndMs: 222 }),
       (err: unknown) => err instanceof AnalysisWorkerError && err.code === 'timeout',

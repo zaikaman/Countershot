@@ -111,6 +111,116 @@ async function acquireSlot(maxConcurrent: number, signal?: AbortSignal): Promise
   };
 }
 
+interface WinProbeEntry {
+  aborted: boolean;
+  resolve: (rss: number | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+let winProbeProc: ReturnType<typeof spawn> | undefined;
+let winProbeBuf = '';
+let winProbeIdleTimer: ReturnType<typeof setTimeout> | undefined;
+const winProbePending: WinProbeEntry[] = [];
+let winProbeExitHookRegistered = false;
+
+function teardownWinProbe(): void {
+  if (winProbeIdleTimer) {
+    clearTimeout(winProbeIdleTimer);
+    winProbeIdleTimer = undefined;
+  }
+  const proc = winProbeProc;
+  winProbeProc = undefined;
+  winProbeBuf = '';
+  while (winProbePending.length > 0) {
+    const entry = winProbePending.shift()!;
+    clearTimeout(entry.timer);
+    if (!entry.aborted) {
+      entry.aborted = true;
+      entry.resolve(null);
+    }
+  }
+  if (proc) {
+    try {
+      proc.stdin?.end();
+    } catch {
+      // Ignore already closed stream.
+    }
+    try {
+      proc.kill();
+    } catch {
+      // Ignore already exited probe.
+    }
+  }
+}
+
+function scheduleWinProbeIdleCleanup(): void {
+  if (winProbeIdleTimer) {
+    clearTimeout(winProbeIdleTimer);
+  }
+  if (!winProbeProc || winProbePending.length > 0) {
+    winProbeIdleTimer = undefined;
+    return;
+  }
+  winProbeIdleTimer = setTimeout(() => {
+    winProbeIdleTimer = undefined;
+    if (winProbePending.length === 0) {
+      teardownWinProbe();
+    }
+  }, 5000);
+  winProbeIdleTimer.unref();
+}
+
+function ensureWinProbe(): ReturnType<typeof spawn> | undefined {
+  if (winProbeProc && winProbeProc.exitCode === null && !winProbeProc.killed) {
+    return winProbeProc;
+  }
+  teardownWinProbe();
+  if (!winProbeExitHookRegistered) {
+    winProbeExitHookRegistered = true;
+    process.once('exit', () => teardownWinProbe());
+  }
+  const script =
+    "$ErrorActionPreference='SilentlyContinue';while(($l=[Console]::In.ReadLine()) -ne $null){if($l -eq ''){continue};try{$p=[System.Diagnostics.Process]::GetProcessById([int]$l);if($p -and -not $p.HasExited){[Console]::Out.WriteLine($p.WorkingSet64)}else{[Console]::Out.WriteLine('0')}}catch{[Console]::Out.WriteLine('0')}}";
+  try {
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      shell: false,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    proc.unref();
+    (proc.stdin as { unref?: () => void } | null)?.unref?.();
+    (proc.stdout as { unref?: () => void } | null)?.unref?.();
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      winProbeBuf += chunk.toString('utf8');
+      const lines = winProbeBuf.split(/\r?\n/);
+      winProbeBuf = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const entry = winProbePending.shift();
+        if (!entry) continue;
+        clearTimeout(entry.timer);
+        if (!entry.aborted) {
+          entry.aborted = true;
+          const num = Number(trimmed);
+          entry.resolve(Number.isFinite(num) && num > 0 ? num : null);
+        }
+      }
+      scheduleWinProbeIdleCleanup();
+    });
+    proc.on('error', () => {
+      if (winProbeProc === proc) teardownWinProbe();
+    });
+    proc.on('exit', () => {
+      if (winProbeProc === proc) teardownWinProbe();
+    });
+    winProbeProc = proc;
+    return proc;
+  } catch {
+    return undefined;
+  }
+}
+
 function readProcessRssBytes(pid: number): { promise: Promise<number | null>; cancel: () => void } {
   if (process.platform === 'linux') {
     let cancelled = false;
@@ -136,36 +246,49 @@ function readProcessRssBytes(pid: number): { promise: Promise<number | null>; ca
     };
   }
   if (process.platform === 'win32') {
-    let probeChild: ReturnType<typeof execFile> | undefined;
+    if (winProbeIdleTimer) {
+      clearTimeout(winProbeIdleTimer);
+      winProbeIdleTimer = undefined;
+    }
+    const proc = ensureWinProbe();
+    if (!proc?.stdin?.writable) {
+      return { promise: Promise.resolve(null), cancel: () => {} };
+    }
+    let entryRef: WinProbeEntry | undefined;
     const promise = new Promise<number | null>((resolve) => {
-      probeChild = execFile(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.WorkingSet64 }`,
-        ],
-        { timeout: 1500, windowsHide: true },
-        (err, stdout) => {
-          if (err) {
-            resolve(null);
-            return;
-          }
-          const trimmed = stdout.trim();
-          const num = Number(trimmed);
-          resolve(Number.isFinite(num) && num > 0 ? num : null);
-        },
-      );
+      const timer = setTimeout(() => {
+        // Persistent helper timed out; reset it so later probes remain unblocked.
+        if (entryRef && !entryRef.aborted) {
+          entryRef.aborted = true;
+          resolve(null);
+          teardownWinProbe();
+        }
+      }, 1500);
+      timer.unref();
+      entryRef = { aborted: false, resolve, timer };
+      winProbePending.push(entryRef);
+      try {
+        proc.stdin!.write(`${pid}\n`);
+      } catch {
+        clearTimeout(timer);
+        if (!entryRef.aborted) {
+          entryRef.aborted = true;
+          const idx = winProbePending.indexOf(entryRef);
+          if (idx >= 0) winProbePending.splice(idx, 1);
+          resolve(null);
+        }
+        teardownWinProbe();
+      }
     });
     return {
       promise,
       cancel: () => {
-        try {
-          probeChild?.kill('SIGKILL');
-        } catch {
-          // Ignore already-exited probe.
+        if (entryRef && !entryRef.aborted) {
+          entryRef.aborted = true;
+          clearTimeout(entryRef.timer);
+          entryRef.resolve(null);
         }
+        scheduleWinProbeIdleCleanup();
       },
     };
   }
@@ -194,6 +317,27 @@ function killChildProcess(pid: number | undefined, killFn: () => boolean): void 
   } catch {
     // Ignore already-exited race.
   }
+}
+
+function buildFfmpegArgs(rawArgs: string[], scoped: boolean): string[] {
+  const envThreads = process.env.COUNTERSHOT_FFMPEG_THREADS;
+  const threadCap = envThreads && /^[1-9]\d*$/.test(envThreads) ? envThreads : scoped ? '1' : null;
+  if (!threadCap) {
+    return rawArgs;
+  }
+  const adjusted = [...rawArgs];
+  if (envThreads) {
+    for (let i = 0; i < adjusted.length - 1; i += 1) {
+      if (adjusted[i] === '-threads') {
+        adjusted[i + 1] = threadCap;
+      }
+    }
+  }
+  const prefix = ['-threads', threadCap, '-filter_threads', threadCap];
+  if (envThreads && adjusted.includes('-filter_complex')) {
+    prefix.push('-filter_complex_threads', threadCap);
+  }
+  return [...prefix, ...adjusted];
 }
 
 export const mediaScope = new AsyncLocalStorage<{ limits: MediaLimits; signal: AbortSignal }>();
@@ -242,13 +386,20 @@ export async function runMediaCommand(options: MediaCommandOptions): Promise<Med
       }
 
       const args =
-        scope && options.binary === 'ffmpeg'
-          ? ['-threads', '1', '-filter_threads', '1', ...options.args]
-          : options.args;
+        options.binary === 'ffmpeg' ? buildFfmpegArgs(options.args, Boolean(scope)) : options.args;
       const child = spawn(options.binary, args, {
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
+        // Decoders never need the account server's provider or mail credentials.
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP,
+          TMPDIR: process.env.TMPDIR,
+          LC_ALL: 'C',
+        },
       });
 
       const stdoutChunks: Buffer[] = [];

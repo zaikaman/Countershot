@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Request } from 'express';
+import type { Readable } from 'node:stream';
+import type { IncomingHttpHeaders } from 'node:http';
 import { INPUT_MAX_BYTES, MediaError } from './limits.js';
 import { probeMediaFile, type MediaProbeInfo } from './probe.js';
 
@@ -18,8 +19,8 @@ export interface StreamImportResult {
  * atomically publishes into `<mediaDir>` only after probe passes. Cleans up temp files on every failure.
  */
 export async function streamImportMp4(
-  req: Request,
-  options: { mediaDir: string; maxBytes?: number },
+  req: Readable & { headers: IncomingHttpHeaders },
+  options: { mediaDir: string; maxBytes?: number; allowSilentLibraryVideo?: boolean },
 ): Promise<StreamImportResult> {
   const maxBytes = options.maxBytes ?? INPUT_MAX_BYTES;
   const contentType = String(req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
@@ -109,7 +110,9 @@ export async function streamImportMp4(
       );
     }
 
-    const probe = await probeMediaFile(tempPath, { inputMaxBytes: maxBytes });
+    const probe = await probeMediaFile(tempPath, { inputMaxBytes: maxBytes }, {
+      allowSilentLibraryVideo: options.allowSilentLibraryVideo === true,
+    });
     const sha256 = hash.digest('hex');
     const finalPath = path.join(options.mediaDir, `rec-${crypto.randomUUID()}.mp4`);
     fs.renameSync(tempPath, finalPath);

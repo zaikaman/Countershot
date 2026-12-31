@@ -23,6 +23,41 @@ export async function extractPcmWindow(
   limits?: Partial<MediaLimits>,
   options?: { signal?: AbortSignal; workDir?: string; silenceRmsThreshold?: number },
 ): Promise<ExtractedPcmWindow> {
+  const data = await decodePcm(filePath, windowStartMs, windowEndMs, limits, options);
+  return normalizeWindow(data, options?.silenceRmsThreshold);
+}
+
+// For consecutive automatic scans of one owner's original only. Do not use this
+// reader for a wish, a shared recording or any other limited authorization.
+export function ownerScanReader(file: string, durationMs: number, guard: () => void) {
+  let decoded: Awaited<ReturnType<typeof decodePcm>> | undefined;
+  return async (filePath: string, start: number, end: number) => {
+    guard();
+    if (filePath !== file) throw Error('Changed scan source');
+    const bounds = validateInterval(start, end, durationMs);
+    if (end - start > 8000) throw Error('Unexpected scan window');
+    if (!decoded || start < decoded.bounds.startMs || end > decoded.bounds.endMs) {
+      decoded = await decodePcm(file, start, Math.min(start + 28000, durationMs));
+      guard();
+    }
+    const { sampleRateHz, samples } = decoded;
+    const first = Math.floor(((start - decoded.bounds.startMs) / 1000) * sampleRateHz);
+    const last = first + Math.floor(((end - start) / 1000) * sampleRateHz);
+    const slice = samples.slice(first, last);
+    return normalizeWindow({
+      samples: slice, bounds, sampleRateHz,
+      blockCount: Math.ceil(slice.length / DEFAULT_MEDIA_LIMITS.pcmBlockSamples),
+    });
+  };
+}
+
+async function decodePcm(
+  filePath: string,
+  windowStartMs: number,
+  windowEndMs: number,
+  limits?: Partial<MediaLimits>,
+  options?: { signal?: AbortSignal; workDir?: string },
+) {
   const effective: MediaLimits = { ...DEFAULT_MEDIA_LIMITS, ...limits };
   const probe = await probeMediaFile(filePath, effective, options);
   const bounds = validateInterval(windowStartMs, windowEndMs, probe.durationMs);
@@ -116,6 +151,20 @@ export async function extractPcmWindow(
     },
   });
 
+  const samples = new Float32Array(totalSamples);
+  let cursor = 0;
+  for (const part of collected) {
+    samples.set(part, cursor);
+    cursor += part.length;
+  }
+  return { samples, bounds, sampleRateHz, blockCount };
+}
+
+function normalizeWindow(
+  { samples, bounds, sampleRateHz, blockCount }: Awaited<ReturnType<typeof decodePcm>>,
+  threshold = SILENCE_RMS_THRESHOLD,
+): ExtractedPcmWindow {
+  const totalSamples = samples.length;
   if (totalSamples === 0) {
     throw new MediaError(
       'quiet_interval',
@@ -124,16 +173,8 @@ export async function extractPcmWindow(
     );
   }
 
-  const samples = new Float32Array(totalSamples);
-  let cursor = 0;
   let sum = 0;
-  for (const part of collected) {
-    samples.set(part, cursor);
-    cursor += part.length;
-    for (let i = 0; i < part.length; i += 1) {
-      sum += part[i] ?? 0;
-    }
-  }
+  for (let i = 0; i < totalSamples; i++) sum += samples[i]!;
 
   const dcOffset = sum / totalSamples;
   let sqSum = 0;
@@ -147,7 +188,6 @@ export async function extractPcmWindow(
   }
 
   const rms = Math.sqrt(sqSum / totalSamples);
-  const threshold = options?.silenceRmsThreshold ?? SILENCE_RMS_THRESHOLD;
   if (rms < threshold) {
     throw new MediaError(
       'quiet_interval',

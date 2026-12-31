@@ -75,15 +75,19 @@ if (!isMainThread && parentPort) {
   port.on('message', (msg: WorkerRequest) => {
     try {
       if (msg.kind === 'extract') {
-        const res = extractSpectralLandmarks(
-          msg.samples,
-          msg.sampleRateHz,
-          msg.windowStartMs,
-          msg.windowEndMs,
-          msg.maxLandmarks !== undefined ? { maxLandmarks: msg.maxLandmarks } : undefined,
-        );
-        // Drop input buffer reference before replying.
-        port.postMessage({ ok: true, kind: 'extract', data: res } satisfies WorkerResponse);
+        try {
+          const res = extractSpectralLandmarks(
+            msg.samples,
+            msg.sampleRateHz,
+            msg.windowStartMs,
+            msg.windowEndMs,
+            msg.maxLandmarks !== undefined ? { maxLandmarks: msg.maxLandmarks } : undefined,
+          );
+          port.postMessage({ ok: true, kind: 'extract', data: res } satisfies WorkerResponse);
+        } finally {
+          // This is the transferred slice, never the owner's original buffer.
+          msg.samples.fill(0);
+        }
       } else if (msg.kind === 'compare') {
         const res = compareLandmarksBatch({
           queryLandmarks: msg.queryLandmarks,
@@ -179,6 +183,9 @@ export class AnalysisWorkerPool {
     origWindowEndMs?: number | undefined;
   }> = [];
   private active = 0;
+  private stopping?: Promise<void>;
+  private readonly idleWorkers: Array<{ worker: Worker; detachIdle: () => void }> = [];
+  private readonly liveWorkers = new Set<Worker>();
 
   constructor(options?: AnalysisWorkerPoolOptions) {
     this.maxWorkers = Math.max(1, options?.maxWorkers ?? 1);
@@ -209,7 +216,7 @@ export class AnalysisWorkerPool {
 
   async runExtract(req: WorkerExtractRequest, signal?: AbortSignal): Promise<ExtractedLandmarks> {
     const minimal = buildMinimalExtractPayload(req);
-    const raw = (await this.enqueue(minimal, signal ?? mediaScope.getStore()?.signal, req.windowStartMs, req.windowEndMs)) as ExtractedLandmarks;
+    const raw = (await this.enqueue(minimal, signal, req.windowStartMs, req.windowEndMs)) as ExtractedLandmarks;
     return {
       extractorVersion: raw.extractorVersion,
       startMs: req.windowStartMs,
@@ -229,7 +236,9 @@ export class AnalysisWorkerPool {
     origWindowStartMs?: number,
     origWindowEndMs?: number,
   ): Promise<ExtractedLandmarks | BatchComparisonResult> {
-    if (signal?.aborted) {
+    const scope = mediaScope.getStore()?.signal;
+    if (scope && scope !== signal) signal = signal ? AbortSignal.any([scope, signal]) : scope;
+    if (this.stopping || signal?.aborted) {
       return Promise.reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled.'));
     }
     if (this.active >= this.maxWorkers && this.queue.length >= this.maxQueue) {
@@ -250,6 +259,7 @@ export class AnalysisWorkerPool {
           if (idx >= 0) {
             this.queue.splice(idx, 1);
             entry.cleanupAbort?.();
+            if (req.kind === 'extract') req.samples.fill(0);
             reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled while queued.'));
           }
         };
@@ -262,7 +272,7 @@ export class AnalysisWorkerPool {
   }
 
   private pump(): void {
-    while (this.active < this.maxWorkers && this.queue.length > 0) {
+    while (!this.stopping && this.active < this.maxWorkers && this.queue.length > 0) {
       const job = this.queue.shift()!;
       job.cleanupAbort?.();
       job.cleanupAbort = undefined;
@@ -284,51 +294,127 @@ export class AnalysisWorkerPool {
     }
   }
 
+  close(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    const workers = [...this.liveWorkers];
+    this.stopping = Promise.all(workers.map(worker => worker.terminate())).then(() => {});
+    for (const job of this.queue.splice(0)) {
+      job.cleanupAbort?.();
+      if (job.req.kind === 'extract') job.req.samples.fill(0);
+      job.reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled.'));
+    }
+    while (this.idleWorkers.length > 0) {
+      const idle = this.idleWorkers.pop()!;
+      idle.detachIdle();
+    }
+    this.liveWorkers.clear();
+    return this.stopping;
+  }
+
+  private acquireWorker(): Worker {
+    while (this.idleWorkers.length > 0) {
+      const entry = this.idleWorkers.pop()!;
+      entry.detachIdle();
+      if (this.liveWorkers.has(entry.worker)) {
+        entry.worker.ref();
+        return entry.worker;
+      }
+    }
+    // Reused threads must not retain a previous visitor's request context
+    // or inherit account service credentials.
+    const worker = mediaScope.exit(() => new Worker(this.workerScriptPath, {
+      env: {},
+      execArgv: [],
+      resourceLimits: {
+        maxOldGenerationSizeMb: this.maxOldGenerationSizeMb,
+        maxYoungGenerationSizeMb: this.maxYoungGenerationSizeMb,
+      },
+    }));
+    this.liveWorkers.add(worker);
+    return worker;
+  }
+
+  private releaseWorker(worker: Worker, reusable: boolean): void {
+    if (this.stopping) return;
+    if (!reusable || this.idleWorkers.length >= this.maxWorkers) {
+      this.liveWorkers.delete(worker);
+      void worker.terminate();
+      return;
+    }
+    const evict = () => {
+      detachIdle();
+      const idx = this.idleWorkers.findIndex((entry) => entry.worker === worker);
+      if (idx >= 0) this.idleWorkers.splice(idx, 1);
+      this.liveWorkers.delete(worker);
+    };
+    const onIdleError = () => {
+      evict();
+      void worker.terminate();
+    };
+    const onIdleExit = () => {
+      evict();
+    };
+    const onIdleMessage = () => {
+      evict();
+      void worker.terminate();
+    };
+    const detachIdle = () => {
+      worker.off('error', onIdleError);
+      worker.off('exit', onIdleExit);
+      worker.off('message', onIdleMessage);
+    };
+    worker.on('error', onIdleError);
+    worker.on('exit', onIdleExit);
+    worker.on('message', onIdleMessage);
+    worker.unref();
+    this.idleWorkers.push({ worker, detachIdle });
+  }
+
   private executeOne(
     req: WorkerRequest,
     signal?: AbortSignal,
   ): Promise<ExtractedLandmarks | BatchComparisonResult> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const worker = new Worker(this.workerScriptPath, {
-        resourceLimits: {
-          maxOldGenerationSizeMb: this.maxOldGenerationSizeMb,
-          maxYoungGenerationSizeMb: this.maxYoungGenerationSizeMb,
-        },
-      });
+      const worker = this.acquireWorker();
 
-      const finish = (fn: () => void) => {
+      const finish = (reusable: boolean, fn: () => void) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
-        void worker.terminate();
+        worker.off('message', onMessage);
+        worker.off('error', onError);
+        worker.off('exit', onExit);
+        this.releaseWorker(worker, reusable);
+        if (this.stopping) return reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled.'));
         fn();
       };
 
-      const onAbort = () => finish(() => reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled.')));
+      const onAbort = () =>
+        finish(false, () => reject(new AnalysisWorkerError('cancelled', 'Analysis cancelled.')));
       const timer = setTimeout(
-        () => finish(() => reject(new AnalysisWorkerError('timeout', 'Analysis worker timed out.'))),
+        () => finish(false, () => reject(new AnalysisWorkerError('timeout', 'Analysis worker timed out.'))),
         this.timeoutMs,
       );
       timer.unref();
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      worker.once('message', (msg: WorkerResponse) => {
+      const onMessage = (msg: WorkerResponse) => {
         if (msg.ok) {
-          finish(() => resolve(msg.data));
+          finish(true, () => resolve(msg.data));
         } else {
-          finish(() => reject(new AnalysisWorkerError('worker_failed', msg.error)));
+          finish(false, () => reject(new AnalysisWorkerError('worker_failed', msg.error)));
         }
-      });
+      };
 
-      worker.once('error', (err) => {
-        finish(() => reject(new AnalysisWorkerError('worker_failed', err.message)));
-      });
+      const onError = (err: Error) => {
+        finish(false, () => reject(new AnalysisWorkerError('worker_failed', err.message)));
+      };
 
-      worker.once('exit', (code) => {
+      const onExit = (code: number) => {
         if (!settled) {
-          finish(() =>
+          finish(false, () =>
             reject(
               new AnalysisWorkerError(
                 'worker_failed',
@@ -337,7 +423,11 @@ export class AnalysisWorkerPool {
             ),
           );
         }
-      });
+      };
+
+      worker.once('message', onMessage);
+      worker.once('error', onError);
+      worker.once('exit', onExit);
 
       // Transfer ownership of the cloned ArrayBuffer for zero-copy extract dispatch.
       if (req.kind === 'extract' && req.samples.byteLength > 0 && req.samples.buffer instanceof ArrayBuffer) {
@@ -362,4 +452,9 @@ export function getDefaultAnalysisWorkerPool(): AnalysisWorkerPool {
     });
   }
   return defaultPool;
+}
+
+/** Process shutdown only. A single visitor ending must leave the shared pool running. */
+export async function closeDefaultAnalysisWorkerPool(): Promise<void> {
+  await defaultPool?.close();
 }
