@@ -355,7 +355,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
       source: media(a),
       original,
       personal: { match, target: media(b), durationMs: b.durationMs, plan },
-      current: original ? Math.round(original.currentTime * 1000) : match.instantMs,
+      // A marked guess needs its setup. The pin still jumps directly to the chosen frame.
+      current: feature ? match.startMs : original ? Math.round(original.currentTime * 1000) : match.instantMs,
       play: true,
       view: {
         sourceLabel: a.perspectiveLabel,
@@ -493,7 +494,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
   const found = state?.wishes.filter((w) => w.status === 'found' && w.match) ?? [];
   const paused = state?.wishes.some((w) => w.status === 'found' && !w.match);
   const hits = state?.discoveries ?? [];
-  const title = feature ? 'Who’s laughing?' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
+  const title = feature ? 'The Christmas clue' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
   if (prepared && page === 'wishes' && state && !state.wishes.length && !issue)
     return (
       <a className="demo-link" href="#discoveries">
@@ -528,7 +529,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
           </a>
         )}
       </div>
-      {feature && <p className="sample-setting">The camera caught the laughter. Everyone’s just out of frame.</p>}
+      {feature && <p className="sample-setting">Listen for the off-camera guess.</p>}
       {home && inbox > 0 && (
         <a href="#inbox" className="solo-incoming">
           <Icon name="inbox" />
@@ -646,7 +647,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                     key={selected.versionId}
                     ref={source}
                     className="cs-video"
-                    controls
+                    controls={!feature || listened || broken}
                     playsInline
                     src={media(selected)}
                     aria-label={'Your recording · ' + selected.perspectiveLabel}
@@ -694,7 +695,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       video.focus({ preventScroll: true });
                       void video.play().catch(() => setMessage('Press Play on the video to listen.'));
                     }}>
-                      <Icon name="play" /> Listen to the room
+                      <Icon name="play" /> Play the clue
                     </button>
                   )}
                   {caption && (!feature || listened) && <p className="cs-caption-overlay">{caption.text}</p>}
@@ -707,10 +708,11 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                     </button>
                   </p>
                 )}
-                <div className="cs-marker-bar">
+                <div className="cs-marker-bar" data-checking={!!feature && busy}>
                   <input
                     type="range"
                     aria-label="Mark an instant"
+                    disabled={busy}
                     aria-valuetext={sec(at)}
                     min="0"
                     step="1"
@@ -748,7 +750,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 <div className="solo-title">
                   <h2>{selected.perspectiveLabel}</h2>
                   {feature && (
-                    <button className="cs-quiet" onClick={() => {
+                    <button className="cs-quiet" disabled={busy} onClick={() => {
                       if (source.current) mark(Math.min(duration - 1, Math.round(source.current.currentTime * 1000)));
                     }}>Mark this frame</button>
                   )}
@@ -757,7 +759,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                   </span>
                 </div>
               </div>
-              <div className="solo-panel">
+              <div className="solo-panel" data-found={!!matchedFeature}>
                 {selected.visualOnly ? (
                   <>
                     <h2>Watch without sound</h2>
@@ -795,16 +797,20 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       )
                     ) : (
                       <form
+                        aria-busy={busy}
                         onSubmit={(e) => {
                           e.preventDefault();
                           void search();
                         }}
                       >
-                        <label className="cs-field">
+                        <label className="cs-field" htmlFor="solo-question">
                           {feature ? 'Your question' : 'Name your wish (optional)'}
-                          <input
+                        </label>
+                        <input
+                            id="solo-question"
                             className="cs-input"
                             value={question}
+                            readOnly={busy}
                             placeholder="A reminder for later"
                             maxLength={280}
                             onChange={(e) => {
@@ -812,8 +818,6 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                               setResult(null);
                             }}
                           />
-                        </label>
-                        {feature && !matchedFeature && <p className="sample-method">We’ll look for the same sound in Alex’s other recordings.</p>}
                         <div className="window-summary">
                           <strong>
                             {sec(startMs)} – {sec(endMs)}
@@ -821,6 +825,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                           <button
                             type="button"
                             className="cs-quiet"
+                            disabled={busy}
                             aria-expanded={!!manual}
                             onClick={() => {
                               setManual(manual ? null : [String(startMs / 1000), String(endMs / 1000)]);
@@ -838,6 +843,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                                 <input
                                   className="cs-input"
                                   type="number"
+                                  disabled={busy}
                                   step="0.001"
                                   min="0"
                                   max={duration / 1000}
@@ -859,8 +865,9 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         {!matchedFeature && state.planner &&
                           state.status !== 'interrupted' &&
                           state.status !== 'collection' &&
-                          state.indexed >= withSound && (
+                          (feature || state.indexed >= withSound) && (
                             <PlanningConsent
+                              compact={!!feature}
                               provider={state.planner}
                               busy={busy}
                               allowed={allowed === state.planner}
@@ -872,7 +879,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                         ) : state.status === 'interrupted' ? (
                           enable
                         ) : state.indexed < withSound ? (
-                          <p role="status">
+                          <p role="status" className={feature ? 'sample-index' : undefined}>
                             Preparing sound · {state.indexed} of {state.total} ready
                           </p>
                         ) : (
@@ -887,7 +894,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                             }
                           >
                             <Icon name="frames" />
-                            {busy ? 'Checking…' : result?.match ? 'Search again' : 'Search my library'}
+                            {busy ? (feature ? 'Matching sound…' : 'Checking…') : result?.match ? 'Search again' : 'Search my library'}
                           </button>
                         )}
                       </form>
@@ -899,8 +906,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                     )}
                     {matchedFeature ? (
                       <div role="status" className="sample-found">
-                        <h2>Another camera caught it.</h2>
-                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} of matching sound at your mark.</p>
+                        <h2>Found the other angle.</h2>
+                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} lined up by sound in your library.</p>
                       </div>
                     ) : result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
                     {result?.strategy && !matchedFeature && (
@@ -924,7 +931,11 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                       </button>
                     )}
                     {matchedFeature && result?.strategy && (
-                      <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
+                      <details className="sample-proof">
+                        <summary>How the search worked</summary>
+                        <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
+                        <p>{matchedFeature.supportCount} sound landmarks agreed on a {sec(Math.abs(matchedFeature.offsetMs))} shift. Your question stays here.</p>
+                      </details>
                     )}
                     {result?.wish && showWish(result.wish)}
                   </>

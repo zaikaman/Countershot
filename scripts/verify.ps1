@@ -13,7 +13,7 @@ $candidate = Join-Path $root 'candidate'
 New-Item -ItemType Directory -Path $candidate | Out-Null
 $manifest = @('package.json','package-lock.json','tsconfig.json','tsconfig.web.json','tsconfig.server.json',
   'eslint.config.js','playwright.config.ts','fly.sample.toml','fly.workspace.toml','.dockerignore')
-$manifest += git ls-files --cached --others --exclude-standard -- scripts server shared web tests infra fixtures/cleared
+$manifest += git ls-files --cached --others --exclude-standard -- scripts server shared web tests infra fixtures/cleared fixtures/visitor
 if ($LASTEXITCODE) { throw 'Could not enumerate the verification inputs.' }
 $sha256 = [System.Security.Cryptography.SHA256]::Create()
 function Get-FastSha256([string]$FilePath) {
@@ -27,7 +27,8 @@ function Get-FastSha256([string]$FilePath) {
 $hashes = foreach ($name in ($manifest | Sort-Object -Unique)) {
   if ($name -match '(^/|:|\\|(^|/)\.\.(/|$)|(^|/)\.env)' -or
       $name -notmatch '\.(ts|tsx|js|mjs|ps1|py|css|html|sql|json|woff2|txt|jpg|svg|md|toml|dockerignore|Dockerfile|mp4)$' -or
-      ($name -match '\.mp4$' -and $name -notmatch '^fixtures/cleared/(room|seat)-\d\d\.mp4$')) {
+      ($name -match '^fixtures/visitor/' -and $name -cnotmatch '^fixtures/visitor/(manifest\.json|(clue|guess|balloon)\.(mp4|json))$') -or
+      ($name -match '\.mp4$' -and $name -notmatch '^fixtures/(cleared/(room|seat)-\d\d|visitor/(clue|guess|balloon))\.mp4$')) {
     throw 'Unexpected verification input. Review the source allowlist.'
   }
   $from = Join-Path $repo $name
@@ -47,6 +48,15 @@ $checksum = Join-Path $root 'inputs.sha256'
 $identity = Get-FastSha256 $checksum
 if ((Get-FastSha256 (Join-Path $candidate 'fixtures/cleared/manifest.json')) -ne
     'EBC1BBC091329495CC60B302D48A5A25BAFBF208A46550BBAB01A41185B5BA94') {throw 'Clearance review required.'}
+$visitor = Join-Path $candidate 'fixtures/visitor'
+if ((Get-FastSha256 (Join-Path $visitor 'manifest.json')) -ne
+    '58ce9e559d30a3169bbf89fb697ef9e1ba338eba7d3cafcccd864a0eeca9732e') { throw 'Visitor clearance review required.' }
+foreach ($item in (Get-Content (Join-Path $visitor 'manifest.json') -Raw | ConvertFrom-Json).items) {
+  if ((Get-FastSha256 (Join-Path $visitor ($item.alias + '.mp4'))) -ne $item.sha256 -or
+      (Get-FastSha256 (Join-Path $visitor $item.captionFile)) -ne $item.captionSha256) {
+    throw 'Visitor recording or captions changed.'
+  }
+}
 $records = [ordered]@{
   head=$branchHead; input=$identity; started=[DateTime]::UtcNow.ToString('o'); status='incomplete'
   suites=@(); excluded=@('live providers','physical devices','held-out scoring','publication','optional container checks')

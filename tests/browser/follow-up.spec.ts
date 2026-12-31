@@ -408,6 +408,17 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       await page.getByLabel(/I reviewed the picture/).check();
       await page.getByLabel(/I can see/).check();
       await page.getByRole('button', { name: 'Share 6 seconds with Alex' }).click();
+      await expect(page.getByRole('button', { name: 'Revoke access' })).toBeVisible();
+      await switchRole(page, 'Alex');
+      await visit(page, 'Wishes');
+      await page.getByRole('button', { name: 'Show both sides' }).click();
+      const player = page.getByRole('dialog', { name: 'Both sides' });
+      await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+      await expect.poll(() => player.locator('video').evaluateAll(videos =>
+        videos.map(v => !(v as HTMLVideoElement).paused))).toEqual([true, true]);
+      await page.keyboard.press('Escape');
+      await switchRole(page, 'Jo');
+      await visit(page, 'Inbox');
       await page.getByRole('button', { name: 'Revoke access' }).click();
     }
     await switchRole(page, 'Alex');

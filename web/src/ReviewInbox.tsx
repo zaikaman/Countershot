@@ -174,6 +174,7 @@ function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: Review
           <ReviewCut
             key={selected.reviewId + ':' + selected.revision + ':' + selected.previewState}
             item={selected}
+            sampleEvent={!!sampleEvent}
             client={client}
             onBusy={(value) => {
               setLocked(value);

@@ -2,11 +2,13 @@ import { usePeople } from './workspace';
 
 export function PlanningConsent({
   provider,
+  compact,
   allowed,
   change,
   busy,
 }: {
   provider: string;
+  compact?: boolean;
   allowed: boolean;
   change: (value: boolean) => void;
   busy: boolean;
@@ -35,8 +37,9 @@ export function PlanningConsent({
           onChange={(e) => change(e.target.checked)}
         />
         <span>
-          Allow {provider} to choose where to start. This step is required for a new search. We send only your timing preference and how much the sound varies.
-          We never send it your words or recordings.
+          {compact ? <>Allow {provider} to plan this search from timing and sound variation only. No words or video.</> :
+            <>Allow {provider} to choose where to start. This step is required for a new search. We send only your timing preference and how much the sound varies.
+            We never send it your words or recordings.</>}
         </span>
       </label>
     </>

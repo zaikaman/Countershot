@@ -138,6 +138,7 @@ export function SharedViews({
 }
 
 export function SharedPlayer({
+  playOnOpen = false,
   client,
   wish,
   view,
@@ -148,6 +149,7 @@ export function SharedPlayer({
   fallback,
 }: {
   client: CountershotClient;
+  playOnOpen?: boolean;
   wish: WishSummary;
   view: ApprovedView;
   original: React.RefObject<HTMLVideoElement | null>;
@@ -179,7 +181,7 @@ export function SharedPlayer({
     }
     const video = original.current;
     const same = video?.dataset.version === wish.sourceVersionId ? video : null;
-    const play = !!same && !same.paused;
+    const play = same ? !same.paused : playOnOpen;
     video?.pause();
     setMessage('');
     setSession({

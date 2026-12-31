@@ -16,6 +16,7 @@ export function MagicSignIn({
   const [busy, wait] = useState(false);
   async function start() {
     wait(true);
+    fail('');
     try {
       const { data } = await client.request<{ url: string }>('/api/authkit', {
         method: 'POST',
@@ -32,20 +33,20 @@ export function MagicSignIn({
     }
   }
   return (
-    <>
+    <div className="email-code">
       <button
         type="button"
         className="cs-button cs-button--secondary"
         disabled={busy}
         onClick={() => void start()}
       >
-        Sign in with WorkOS
+        {busy ? 'Opening WorkOS…' : 'Sign in with WorkOS'}
       </button>
       <p className="cs-hint">
-        Choose “Email sign-in code” on WorkOS. Existing members can connect it in Account first.
+        Choose “Email sign-in code”. {invite ? 'You’ll decide whether to join when you return.' : 'Already a member? Connect WorkOS in Account first.'}
       </p>
-      {error && <p role="alert">{error}</p>}
-    </>
+      {error && <p className="cs-alert" role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -149,7 +150,7 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
           ) : (
             <>
               <p>
-                {!mail ? 'New guests, enter your name first. After signing in, you decide whether to join.' : verify
+                {!mail ? (invite ? 'New here? Enter your name before signing in.' : 'Use the email you joined with.') : verify
                   ? 'Enter the address that received this link. Only continue if you requested it.'
                   : invite
                     ? 'We’ll email you a private link. See who invited you and choose whether to join before any videos are compared.'

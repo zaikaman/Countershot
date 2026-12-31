@@ -19,9 +19,16 @@ function requireSafe(ok: unknown): asserts ok {
 export async function clearedMedia() {
   const root = path.resolve('fixtures/cleared');
   requireSafe(digest(fs.readFileSync(path.join(root, 'manifest.json'))) === manifest);
+  const visitRoot = path.resolve('fixtures/visitor');
+  const receipt = path.join(visitRoot, 'manifest.json');
+  requireSafe(fs.lstatSync(receipt).isFile() &&
+    digest(fs.readFileSync(receipt)) === '58ce9e559d30a3169bbf89fb697ef9e1ba338eba7d3cafcccd864a0eeca9732e');
+  const visitor = await readFixtures(visitRoot, DEFAULT_MEDIA_LIMITS, 'visitor');
+  // Keep the existing owner, Box and event catalogs strictly AMI-only.
   const data = await readFixtures(root, DEFAULT_MEDIA_LIMITS);
   return {
     ...data,
+    visitor,
     choices: data.files
       .filter((f) => f.ownerRole === 'b')
       .map((file) => ({

@@ -187,7 +187,7 @@ export function WishStatus({
         </p>
       ) : null}
 
-      {saved.length || savedOnly ? (
+      {(!initial || saved.length !== items.length || savedOnly) && (saved.length || savedOnly) ? (
         <button
           type="button"
           className="cs-button cs-button--secondary cs-button--compact"
@@ -208,7 +208,7 @@ export function WishStatus({
               {local && (
                 <RequestSource recording={recordings.find((r) => r.versionId === w.sourceVersionId)} wish={w} />
               )}
-              {local && (
+              {local && !initial && (
                 <p className="request-source">
                   {recordings.find((r) => r.versionId === w.sourceVersionId)?.perspectiveLabel ?? 'Recording'} ·{' '}
                   {new Date(w.updatedAt).toLocaleDateString()}
@@ -221,7 +221,7 @@ export function WishStatus({
                 </span>
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
-              {w.strategy && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
+              {w.strategy && (!initial || !w.keepLooking) && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
               {local && w.state === 'review' && (
                 <p className="cs-hint">
                   {b} can now review the match. If they share a clip, you’ll find it here.
@@ -246,6 +246,7 @@ export function WishStatus({
                     w.release.startA,
                     w.release.endA,
                   ].join(':')}
+                  playOnOpen={sessionEnd !== undefined}
                   fallback={refresh}
                   client={client}
                   wish={w}

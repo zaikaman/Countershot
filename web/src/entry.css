@@ -569,3 +569,55 @@
   .cover .sample-note { margin-top: .1rem; }
   .cover .prints { padding-top: 1.75rem; }
 }
+
+/* Each example or explanation opens on its own, leaving the cover in place. */
+.front-detail {
+  width: min(64rem, 96vw);
+  max-height: 94dvh;
+  margin: auto;
+  border: 0;
+  border-radius: 1.8rem;
+  padding: clamp(1.1rem, 3vw, 3rem);
+  background: var(--cream);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.front-detail::backdrop { background: #12121599; }
+.front-detail[data-film=true] { background: #171713; color: white; }
+.front-detail .front-close {
+  display: flex; gap: .45rem; align-items: center;
+  margin: 0 0 1rem auto; min-height: 44px; color: #171713; background: white;
+}
+.front-detail h2 { font-size: clamp(2rem, 5.8svh, 3.9rem); }
+.front-detail .steps { gap: 1.8rem; }
+.front-detail .steps li { padding: 1rem 0; gap: 1rem; }
+.front-detail .steps li:first-child { border: 0; padding-top: .25rem; }
+.front-detail .questions h2 { margin: 0 0 1rem; }
+.front-detail .questions > div { padding: 1rem 0; }
+.front-detail .preview { max-width: min(100%, 106svh); }
+.front footer { padding-block: 1.25rem; gap: .4rem 1.5rem; }
+.front footer a { display: inline-flex; align-items: center; min-height: 44px; }
+.front .prints { padding-top: clamp(1.8rem, 5svh, 4rem); }
+.front .prints figure { aspect-ratio: 1; }
+@media (min-width: 721px) {
+  .front .cover { padding-top: clamp(1rem, 4svh, 4rem); }
+  .front .cover > p { margin-block: 1.2rem; }
+}
+@media (max-width: 720px) {
+  .front .cover { padding-top: 4svh; }
+  .front-detail .privacy img { max-height: 23svh; border-radius: 1rem; }
+  .front-detail .steps h2 { max-width: 12ch; }
+  .front footer { justify-content: center; text-align: center; font-size: .9rem; gap: .45rem 1rem; }
+}
+
+
+.email-code { margin: 1rem 0 1.25rem; }
+.email-code .cs-button { width: 100%; min-height: 50px; gap: .55rem; }
+.email-code .cs-hint { margin-top: .5rem; line-height: 1.4; }
+.guest-access .email-code .cs-button { color: white; background: var(--blue); }
+.guest-access .email-code .cs-button:hover { background: #1135ac; }
+.account-settings #authkit { display: grid; justify-items: start; gap: .75rem; }
+.account-settings #authkit h2 { font-size: 1.22rem; }
+.account-settings #authkit p { max-width: 52ch; }
+.account-settings .auth-state, .draft-state { display: flex; align-items: center; gap: .5rem; }
+.account-settings .auth-state svg { color: #186148; }

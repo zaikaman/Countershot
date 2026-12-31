@@ -331,3 +331,5 @@
 .solo-history time {
   font-variant-numeric: tabular-nums;
 }
+
+.solo:not(.sample-moment) #solo-question { margin-top: .55rem; }

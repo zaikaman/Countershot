@@ -199,8 +199,9 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     return id && data.catalog.recordings.find((item) => item.versionId === id);
   }, [data.catalog.recordings]);
   const [selected, choose] = useState(() => resume() || data.catalog.recordings[0]);
+  const libraryChoice = useRef<RecordingItem | null>(null);
   const opening = data.catalog.feature;
-  const board = data.catalog.recordings.find((item) => item.versionId === opening?.versionId);
+  const originalAngle = data.catalog.recordings.find((item) => item.versionId === opening?.versionId);
   const [position, setPosition] = useState<PlaybackPosition>({ timeMs: 11000, volume: 1, muted: true });
   const original = useRef<HTMLVideoElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -210,7 +211,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const feature = data.event.find((item) => item.perspectiveLabel === 'The drawing');
   useEffect(() => {
     const change = () => {
-      const saved = resume();
+      const saved = libraryChoice.current ?? resume();
+      libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
       setConfirm(false);
@@ -349,8 +351,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       <h1>Jo’s recordings</h1>
       {data.choices.length ? (
         <p>
-          {!data.live && 'This test uses simulated storage and search providers. '}Choose a take to add to the event’s private Box folder. Only you can preview it and decide what Alex
-          can watch.
+          {!data.live && 'This test uses simulated storage and search providers. '}Add a take to the private Box folder. Only you can preview it. Alex sees the seconds you approve.
         </p>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
@@ -570,6 +571,12 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                 </button>
               </p>
             )}
+          {page === 'wishes' && ask && (
+            <section className="demo-event">
+              {wishes}
+              {timeline}
+            </section>
+          )}
           {page === 'wishes' && group && group.wishes.length > 0 && (
             <section className="demo-event">
               <h2>Workshop searches</h2>
@@ -591,7 +598,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
             </section>
           )}
           {page === 'inbox' && group && (
-            <section className="demo-event">
+            <section className="demo-event workshop-queue">
               <h2>Design workshop</h2>
               <p className="cs-hint">Prepared sample event · Alex and Jo</p>
               {group.reviews.map((c) => {
@@ -647,14 +654,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               </a>
             </section>
           )}
-          {page === 'home' && ask && opening && board && (
+          {page === 'home' && ask && opening && originalAngle && (
             <>
-              <Solo prepared {...data.catalog} feature={opening} selected={board} choose={choose}
+              <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
                 client={client} page="home" name={person} inbox={0} />
               <div className="sample-shortcuts">
-                <a href="#discoveries"><Icon name="discover" /> Discoveries</a>
-                <a href="#wishes"><Icon name="clock" /> Saved wishes</a>
-                <a href={workshop}><Icon name="events" /> The design workshop</a>
+                <a href="#wishes"><Icon name="clock" /> Check a waiting wish</a>
+                <a href="#events/drawing"><Icon name="events" /> Try a late arrival</a>
               </div>
             </>
           )}
@@ -679,7 +685,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                   <button
                     key={rec.versionId}
                     onClick={() => {
-                      choose(rec);
+                      libraryChoice.current = rec;
                       location.hash = 'discoveries';
                     }}
                   >
@@ -689,8 +695,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                       preload="metadata"
                       src={'/api/recordings/' + rec.recordingId + '/media?version=' + rec.versionId + '#t=3'}
                     />
-                    {rec.perspectiveLabel}
-                    <Icon name="arrow" />
+                    <span>{rec.perspectiveLabel}</span>
+                    <small>{Math.round(rec.durationMs / 1000)} s</small>
                   </button>
                 ))}
               </div>
@@ -698,12 +704,6 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           )}
           {(page === 'discoveries' || page === 'wishes') && (
             <>
-              {page === 'wishes' && ask && (
-                <section className="demo-event">
-                  {wishes}
-                  {timeline}
-                </section>
-              )}
               <Solo
                 prepared
                 recordings={data.catalog.recordings}
@@ -728,10 +728,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
             ))}
           <footer>
             <ReturnLink local={data.accountOrigin} />
+            <details>
+              <summary>Footage &amp; credits</summary>
+              <p><a href="https://doi.org/10.5281/zenodo.19853626" rel="noreferrer" target="_blank">The Balance Corpus</a> (2026) · Jiahao Eric Yang, Mingtong Li, Susanne Fuchs &amp; Suzanne Aussems · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
+              <p>Two adults play a word game in a lab. We trimmed, cropped and captioned the silent videos, then paired each with a separate lapel mic from the session and adjusted the volume. Sample roles are fictional.</p>
+              <p>{data.staging} {data.attribution}.</p>
+            </details>
             {!data.live && <p>Local test with simulated Box, Pinecone and planning.</p>}
-            <p>
-              {data.staging} {data.attribution}.
-            </p>
             <p>This sample ends at {time(data.expiry)}.</p>
           </footer>
         </main>

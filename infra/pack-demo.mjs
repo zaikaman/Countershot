@@ -47,6 +47,14 @@ if (
 )
   throw Error('Clearance changed');
 files.add(dir + 'manifest.json');
+const visitorDir = 'fixtures/visitor/';
+const visitor = fs.readFileSync(visitorDir + 'manifest.json');
+if (
+  createHash('sha256').update(visitor).digest('hex') !==
+    '58ce9e559d30a3169bbf89fb697ef9e1ba338eba7d3cafcccd864a0eeca9732e'
+)
+  throw Error('Visitor clearance changed');
+files.add(visitorDir + 'manifest.json');
 {
   // Bundle prepared features, never evaluation cases or expected answers.
   const { memoryFormat } = await import('../dist/server/memory.js');
@@ -55,33 +63,41 @@ files.add(dir + 'manifest.json');
     'room-03': '112279117854632da19f0154f04bd4c59636c97dce2c7728efe73437938fa5b3',
     'seat-02': 'f3c6c2918c8eea8f8619523eccc2e97a159c9885db385f79d8755ab7f9dbc4a8',
   };
-  for (const [alias, expected] of Object.entries(evidence)) {
-    const item = JSON.parse(manifest).items.find(i => i.alias === alias);
+  const games = {
+    clue: 'dd3d16c5afc2ab0547a314ab7be9fabf04426c0d5ada88d3efa369506ccb79c1',
+    guess: 'f2d1f93e8e1af5f87413285921cebac02e8bee6c437ae0f0d8dba4a0e4ad04a8',
+    balloon: '0cd949875b014945508a1fead5c6d254927b6494c7fc2eb901013d260bb88927',
+  };
+  for (const [alias, expected] of Object.entries({ ...evidence, ...games })) {
+    const game = Object.hasOwn(games, alias);
+    const item = JSON.parse(game ? visitor : manifest).items.find(i => i.alias === alias);
     const file = 'dist/prepared-memory/' + item.sha256 + '.json';
     const bytes = fs.readFileSync(file);
     const prepared = JSON.parse(bytes);
     if (createHash('sha256').update(bytes).digest('hex') !== expected ||
         prepared.sha256 !== item.sha256 ||
         prepared.format !== memoryFormat ||
-        JSON.stringify(prepared.captions) !== JSON.stringify(JSON.parse(fs.readFileSync(dir + item.captionFile))))
+        JSON.stringify(prepared.captions) !== JSON.stringify(JSON.parse(fs.readFileSync((game ? visitorDir : dir) + item.captionFile))))
       throw Error('Recheck the private search evidence for ' + alias);
     files.add(file);
   }
   files.add('dist/linux/query-files.json');
   files.add('scripts/memory-models.py');
 }
-for (const item of JSON.parse(manifest).items) {
-  for (const [file, hash] of [
-    [item.alias + '.mp4', item.sha256],
-    [item.captionFile, item.captionSha256],
-  ]) {
-    if (
-      createHash('sha256')
-        .update(fs.readFileSync(dir + file))
-        .digest('hex') !== hash
-    )
-      throw Error('Clearance mismatch');
-    files.add(dir + file);
+for (const [folder, receipt] of [[dir, manifest], [visitorDir, visitor]]) {
+  for (const item of JSON.parse(receipt).items) {
+    for (const [file, hash] of [
+      [item.alias + '.mp4', item.sha256],
+      [item.captionFile, item.captionSha256],
+    ]) {
+      if (
+        createHash('sha256')
+          .update(fs.readFileSync(folder + file))
+          .digest('hex') !== hash
+      )
+        throw Error('Clearance mismatch');
+      files.add(folder + file);
+    }
   }
 }
 for (const entry of fs.readdirSync('dist/web', { recursive: true, withFileTypes: true })) {

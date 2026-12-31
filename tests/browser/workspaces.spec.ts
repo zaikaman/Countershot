@@ -39,6 +39,9 @@ async function boot(box?: ReturnType<typeof exportBox>, planner = testPlanner, m
 const password = 'single use test account';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function checkStepNumbers(page: Page) {
+  const help = page.getByRole('link', { name: 'How it works' }).last();
+  await help.click();
+  await expect(page.getByRole('dialog', { name: 'How it works' })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const lineCounts = await page.locator('#how li > span').evaluateAll((numbers) =>
     numbers.map((number) => {
@@ -48,6 +51,9 @@ async function checkStepNumbers(page: Page) {
     }),
   );
   expect(lineCounts).toEqual([1, 1, 1]);
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 async function snap(p: Page, info: TestInfo, name: string) {
   await p.evaluate(() => document.fonts.ready);
@@ -630,8 +636,12 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await button(a, 'Play example').click();
     await expect.poll(() => a.getByLabel('Example time').inputValue().then(Number)).toBeGreaterThan(0.2);
     await button(a, 'Pause example').click();
+    await button(a, 'Close').click();
+    await expect(a.getByLabel('Example time')).toHaveCount(0);
+    await a.getByRole('link', { name: 'Before you start' }).click();
     await expect(a.getByRole('heading', { name: 'What videos work?' })).toBeVisible();
     await expect(a.locator('#questions').getByText(/AAC/)).toBeVisible();
+    await a.keyboard.press('Escape');
     await a.getByRole('link', { name: 'Create account' }).last().click();
     await expect(a.getByLabel('Your name')).toBeVisible();
     await snap(a, info, 'signup');

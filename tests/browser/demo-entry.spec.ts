@@ -81,7 +81,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
       if (reply.url().endsWith('/api/demo/start')) admissions.push(reply.status());
     });
     await page.goto(origin);
-    const title = page.getByRole('heading', { name: 'Who’s laughing?' });
+    const title = page.getByRole('heading', { name: 'The Christmas clue' });
     await expect(title).toBeVisible({ timeout: 12000 });
     const previous = demo.slots.active()[0]!.generation;
     const reset = page.getByRole('button', { name: 'Reset sample' });
@@ -172,29 +172,29 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     const entry = page.getByRole('link', { name: 'Try Countershot' });
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await entry.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Who’s laughing?' })).toBeVisible({ timeout: 12000 });
+    await expect(page.getByRole('heading', { name: 'The Christmas clue' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
     await expect(page.getByText('Local test · Alex')).toBeVisible();
     await expect(page.locator('video')).toHaveCount(1);
-    await expect(page.getByLabel('Your recording · Beside the board')).toBeVisible();
+    await expect(page.getByLabel('Your recording · The clue')).toBeVisible();
     const pin = page.getByRole('slider', { name: 'Mark an instant' });
-    await expect(pin).toHaveValue('7100');
-    await page.getByRole('button', { name: 'Listen to the room' }).press('Enter');
-    const board = page.getByLabel('Your recording · Beside the board');
+    await expect(pin).toHaveValue('6300');
+    await page.getByRole('button', { name: 'Play the clue' }).press('Enter');
+    const board = page.getByLabel('Your recording · The clue');
     await expect.poll(() => board.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2.2);
     await expect(board).toHaveJSProperty('muted', false);
-    await expect(pin).toHaveValue('7100');
+    await expect(pin).toHaveValue('6300');
     await pin.press('ArrowRight');
     const question = page.getByLabel('Your question');
-    await question.fill('What happened at the table after sleek?');
+    await question.fill('How did she react to Saint Nicholas?');
     const find = page.getByRole('button', { name: 'Search my library' });
     await expect(find).toBeDisabled();
     await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
     const query = page.waitForRequest('**/api/solo/search');
     await find.click();
     expect((await query).postDataJSON()).toMatchObject({
-      question: 'What happened at the table after sleek?', instantMs: 7200,
+      question: 'How did she react to Saint Nicholas?', instantMs: 6400,
     });
     const show = page.getByRole('button', { name: 'Show both sides' });
     await expect(show).toBeVisible();
@@ -204,11 +204,29 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(reveal.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
     await expect.poll(() => reveal.locator('video').evaluateAll((videos) =>
       videos.map((v) => (v as HTMLVideoElement).paused))).toEqual([false, false]);
+    await expect(reveal.locator('.cs-shared-caption')).toContainText('Saint Nicholas');
+    await expect(reveal.locator('figcaption').filter({ hasText: 'The guess' })).toBeVisible();
+    await reveal.getByRole('button', { name: 'The guess', exact: true }).click();
+    await reveal.getByRole('button', { name: 'Both', exact: true }).click();
+    await reveal.getByRole('button', { name: 'Mute', exact: true }).click();
+    await reveal.getByRole('button', { name: 'Replay', exact: true }).click();
+    await expect.poll(() => reveal.locator('video').evaluateAll(vs => vs.every(v => (v as HTMLVideoElement).muted))).toBe(true);
+    await expect(reveal.getByText(/Spring\?/)).toBeVisible({ timeout: 8000 });
     await page.keyboard.press('Escape');
     await expect(show).toBeFocused();
-    await expect(pin).toHaveValue('7200');
+    await expect(pin).toHaveValue('6400');
+    await page.getByText('Footage & credits').click();
+    await expect(page.getByRole('link', { name: 'The Balance Corpus' })).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.19853626');
+    await expect(page.getByText(/separate lapel mic/)).toBeVisible();
     await navigate(page, 'Library');
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();
+    await expect(page.locator('.demo-grid button')).toHaveCount(6);
+    await page.getByRole('button', { name: /Balloon round/ }).click();
+    await expect(page.getByLabel('Your recording · Balloon round')).toBeVisible();
+    await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+    await find.click();
+    await expect(page.getByText(/too little distinct|No other angle yet|More than one timing/).first()).toBeVisible();
+    await expect(page.locator('.solo-panel').getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     await navigate(page, 'Events');
     await page.getByRole('link', { name: /The drawing/ }).click();
     await expect(page.getByRole('button', { name: 'Find the other angle' })).toBeDisabled();
@@ -324,7 +342,12 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       allowSave();
     }
     await expect(switchRole).toBeEnabled();
-    await expect(fresh.getByRole('button', { name: 'Saved wishes (2)' })).toBeVisible();
+    // Both requests are already saved. A filter would leave the list unchanged.
+    const wishes = fresh.getByRole('region', { name: 'The drawing' });
+    await expect(wishes.getByRole('button', { name: 'Cancel wish' })).toHaveCount(2);
+    await expect(wishes.getByText('Who laughed at the drawing?')).toBeVisible();
+    await expect(wishes.getByText('Who was watching before the first guess?')).toBeVisible();
+    await expect(wishes.getByRole('button', { name: /Saved wishes/ })).toHaveCount(0);
     await switchRole.click();
     await expect(fresh.getByRole('button', { name: 'Add to Box' })).toHaveCount(2);
     await fresh.screenshot({ path: info.outputPath('returned-visit.jpg'), scale: 'css', fullPage: true });

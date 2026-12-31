@@ -32,7 +32,7 @@ function fixtureProbeCacheKey(sha256: string, limits: MediaLimits): string {
   ].join(':');
 }
 
-export async function readFixtures(root: string, limits: MediaLimits) {
+export async function readFixtures(root: string, limits: MediaLimits, collection: 'meeting' | 'visitor' = 'meeting') {
   const { schemaVersion, status, items, staging, attribution } = JSON.parse(
     fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'),
   );
@@ -92,8 +92,10 @@ export async function readFixtures(root: string, limits: MediaLimits) {
     });
   }
   if (
-    files.filter((f) => f.ownerRole === 'a').length < 3 ||
-    files.filter((f) => f.ownerRole === 'b').length < 2
+    collection === 'visitor'
+      ? files.length !== 3 || files.some(f => f.ownerRole !== 'a')
+      : files.filter((f) => f.ownerRole === 'a').length < 3 ||
+        files.filter((f) => f.ownerRole === 'b').length < 2
   )
     throw Error('Incomplete sample');
   return { files, staging: String(staging), attribution: String(attribution) };

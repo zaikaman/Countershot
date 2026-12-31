@@ -67,6 +67,9 @@ fixtures/held-out/
 *.webm
 !fixtures/cleared/*.mp4
 !fixtures/cleared/*.webm
+!fixtures/visitor/clue.mp4
+!fixtures/visitor/guess.mp4
+!fixtures/visitor/balloon.mp4
 
 # Test and browser artifacts
 playwright-report/

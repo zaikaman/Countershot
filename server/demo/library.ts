@@ -22,7 +22,9 @@ export async function preparedLibrary(
   model?: import('../agent/model.js').ModelSetup,
 ) {
   const board = media.files.find((f) => path.basename(f.privatePath) === 'seat-02.mp4')!;
-  const { samples } = await extractPcmWindow(board.privatePath, 0, board.durationMs);
+  const catalogFiles = [...media.files, ...media.visitor.files];
+  const clue = media.visitor.files.find(f => path.basename(f.privatePath) === 'clue.mp4')!;
+  const { samples } = await extractPcmWindow(clue.privatePath, 0, clue.durationMs);
   const peaks = Array.from({ length: 120 }, (_, i) => {
     let high = 0;
     for (const sample of samples.subarray(i * samples.length / 120, (i + 1) * samples.length / 120))
@@ -40,7 +42,7 @@ export async function preparedLibrary(
    CREATE TABLE IF NOT EXISTS prepared(at TEXT NOT NULL);`);
   const window = { startMs: 2000, instantMs: 7100, endMs: 10000 };
   const service = soloService(db, clock, (sha,cues)=>{
-    if(!media.files.some(f=>f.sha256===sha))return;
+    if(!catalogFiles.some(f=>f.sha256===sha))return;
     const file=path.resolve('dist/prepared-memory',sha+'.json');
     if(!fs.existsSync(file))return;
     const stat=fs.lstatSync(file);
@@ -71,12 +73,16 @@ export async function preparedLibrary(
         db.prepare('UPDATE accounts SET name=? WHERE username=?').run(user === 'a' ? 'Alex' : 'Jo', user);
         db.prepare('INSERT INTO access_tokens VALUES(?,?,?)').run(token + user, user, expiry);
       }
-      if (db.prepare('SELECT 1 FROM prepared').get()) return;
+      const returning = !!db.prepare('SELECT 1 FROM prepared').get();
+      if (returning && db.prepare("SELECT 1 FROM personal_videos WHERE username='a' AND json_extract(metadata,'$.sha256')=?").get(clue.sha256)) return;
       const createdAt = new Date(clock()).toISOString();
       for (const user of ['a', 'b']) {
-        const names = user === 'a' ? ['seat-02', 'room-02', 'room-01'] : ['room-02', 'room-03'];
+        if (returning && user === 'b') continue;
+        const names = user === 'a'
+          ? ['clue', 'guess', 'balloon', ...(returning ? [] : ['seat-02', 'room-02', 'room-01'])]
+          : ['room-02', 'room-03'];
         for (const name of names) {
-          const file = media.files.find((f) => path.basename(f.privatePath, '.mp4') === name)!;
+          const file = catalogFiles.find((f) => path.basename(f.privatePath, '.mp4') === name)!;
           const bytes = fs.readFileSync(file.privatePath);
           if (digest(bytes) !== file.sha256) throw Error('Sample changed');
           const versionId = randomUUID(),
@@ -95,13 +101,14 @@ export async function preparedLibrary(
           };
           db.prepare('INSERT INTO personal_videos VALUES(?,?,?)').run(versionId, user, JSON.stringify(rec));
         }
-        db.prepare('INSERT INTO solo_jobs(username,generation) VALUES(?,?)').run(user, randomUUID());
+        // Inserts invalidate the existing scan via solo's trigger. Preserve its wishes on upgrade.
+        db.prepare('INSERT OR IGNORE INTO solo_jobs(username,generation) VALUES(?,?)').run(user, randomUUID());
       }
-      db.prepare('INSERT INTO prepared VALUES(?)').run(createdAt);
+      if (!returning) db.prepare('INSERT INTO prepared VALUES(?)').run(createdAt);
     });
     for (const record of db.prepare('SELECT version_id,metadata FROM personal_videos').all()) {
       const video=JSON.parse(String(record.metadata)) as RecordingVersionRecord;
-      const cues=media.files.find(f=>f.sha256===video.sha256)?.cues??[];
+      const cues=catalogFiles.find(f=>f.sha256===video.sha256)?.cues??[];
       db.prepare('INSERT OR IGNORE INTO caption_tracks VALUES(?,?)').run(video.versionId,JSON.stringify(cues));
     }
     for(const user of ['a','b']){
@@ -148,14 +155,14 @@ export async function preparedLibrary(
         const all = list(user);
         return {
           feature: user === 'a' ? {
-            versionId: all.find((v) => v.sha256 === board.sha256)!.versionId,
-            question: 'Who laughed at the table?',
+            versionId: all.find((v) => v.sha256 === clue.sha256)!.versionId,
+            question: 'How did she react to the clue?',
             peaks,
-            ...window,
+            startMs: 1000, instantMs: clue.selectedMs, endMs: 9000,
           } : undefined,
           recordings: all.map(serializeRecording),
           tracks: Object.fromEntries(
-            all.map((r) => [r.versionId, media.files.find((f) => f.sha256 === r.sha256)!.cues]),
+            all.map((r) => [r.versionId, catalogFiles.find((f) => f.sha256 === r.sha256)!.cues]),
           ),
         };
       },

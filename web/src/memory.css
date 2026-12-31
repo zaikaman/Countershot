@@ -136,6 +136,27 @@
 .speech-tools select { width:100%; margin-top:.4rem; min-height:48px; text-overflow:ellipsis; }
 .speech-tools .memory-buttons,.speech-tools .memory-query { margin-block:1rem; }
 .speech-tools button { white-space:normal; height:auto; min-height:44px; max-width:100%; }
-.speech-preview video { display:block; width:100%; max-height:45vh; background:#181819; }
+.speech-preview video { display: block; width: 100%; max-height: 29svh; background: #181819; border-radius: .9rem .9rem 0 0; }
 .speech-line { padding:.65rem; min-height:3rem; background:#181819; color:white; text-align:center; }
 .speech-preview .memory-buttons { max-height:12rem; overflow:auto; }
+
+.speech-tools[open] { padding: 0 clamp(.9rem, 2.5cqi, 1.6rem) 1rem; background: #f5f6fb; border-radius: 1.1rem; }
+.speech-tools[open] summary { padding-block: 1.1rem; }
+.speech-tools .cs-field { margin-bottom: .9rem; }
+.speech-tools .cs-input { background: white; }
+.speech-tools .draft-state { font-weight: 600; color: #22409b; }
+.speech-tools p[role=alert] { margin-top: .7rem; color: #9a3018; font-weight: 600; }
+.speech-tools .speech-preview { max-width: 44rem; }
+/* Focus on one search at a time without losing the selected camera or its mark. */
+.solo:has(.speech-tools[open]) .solo-edit,
+.solo:has(.speech-tools[open]) .solo-find:has(.solo-strip),
+.memory > .speech-tools[open] ~ * { display: none; }
+.speech-tools .speech-back { margin-top: .65rem; color: #193fa9; }
+.speech-tools[open] .memory-query { margin-block: .65rem; }
+.speech-tools[open] .memory-buttons { margin-block: .6rem 0; }
+.speech-tools[open] .cs-field { margin-bottom: .6rem; }
+.speech-line { border-radius: 0 0 .9rem .9rem; margin-bottom: .75rem; }
+.speech-preview .cs-quiet[aria-current=time],
+.speech-preview .cs-quiet[aria-current=time]:enabled:hover { background: #193fa9; color: white; }
+.speech-tools > .memory-buttons { margin-bottom: 0; }
+.speech-tools > .memory-buttons button { color: #8e311e; }

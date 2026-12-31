@@ -70,14 +70,14 @@ try {
   const cookie = r.headers['set-cookie'][0].split(';')[0];
   assert.ok(cookie.startsWith('__Host-countershot_demo='));
   assert.equal(r.json.live, false);
-  assert.equal(r.json.catalog.recordings.length, 3);
+  assert.equal(r.json.catalog.recordings.length, 6);
   assert.ok(r.json.initial.id);
   {
     const state = async () => (await call('/api/solo', 'GET', cookie, r.json.csrf)).json.memory;
     const end = Date.now() + 15000;
-    while ((await state())?.ready !== 3 && Date.now() < end)
+    while ((await state())?.ready !== 6 && Date.now() < end)
       await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal((await state()).ready, 3);
+    assert.equal((await state()).ready, 6);
     assert.deepEqual(queryWorkers(), []);
     const lookup = async question => {
       const start = Date.now();

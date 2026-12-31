@@ -8,6 +8,7 @@ import { ReviewActions, type Choice } from './ReviewActions';
 export type Item = ReviewSummary & { recordingId: string; versionId: string };
 interface Props {
   item: Item;
+  sampleEvent?: boolean;
   client: ApiClient;
   onUpdate: (item: Item) => void;
   onFinish: (message: string) => void;
@@ -19,7 +20,7 @@ function localTime(iso: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
 }
 
-export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
+export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBusy }: Props) {
   const [openedAt] = useState(() => Date.now());
   const [start, setStart] = useState(String(item.startMs / 1000));
   const [end, setEnd] = useState(String(item.endMs / 1000));
@@ -37,7 +38,7 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
   const [cues, setCues] = useState<CaptionCue[]>([]);
   const [sourceMs, setSourceMs] = useState(item.instantOnBMs);
   useEffect(() => {
-    if (!client.prefix) return;
+    if (!client.prefix && !sampleEvent) return;
     const abort = new AbortController();
     client
       .request<{ cues: CaptionCue[] }>(
@@ -47,7 +48,7 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
       .then((r) => setCues(r.data.cues))
       .catch(() => setCues([]));
     return () => abort.abort();
-  }, [client, item.recordingId, item.versionId]);
+  }, [client, item.recordingId, item.versionId, sampleEvent]);
   const pending = useRef(false);
   const { a: recipientLabel } = usePeople();
   const { revision, reviewId, previewDigest, instantOnBMs, proposedStartMs, proposedEndMs } = item;
@@ -193,15 +194,47 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
       </div>
     );
   }
+  const sharingFields = (
+    <div className="cs-trim-fields">
+      <label className="cs-label">
+        Shared label
+        <input
+          className="cs-input"
+          maxLength={80}
+          value={label}
+          disabled={busy}
+          onChange={(e) => {
+            edit();
+            setLabel(e.target.value);
+          }}
+        />
+      </label>
+      <label className="cs-label">
+        Access ends (local time)
+        <input
+          className="cs-input"
+          type="datetime-local"
+          step="0.001"
+          max={localTime(item.deadlineAt)}
+          disabled={busy}
+          value={deadline}
+          onChange={(e) => {
+            edit();
+            setDeadline(e.target.value);
+          }}
+        />
+      </label>
+    </div>
+  );
   return (
-    <div className="cs-cut">
+    <div className="cs-cut" data-preview={exact}>
       <div className="cs-monitor">
         <p className="cs-stage-question">{item.question || 'Did you catch this moment?'}</p>
         <p className="cs-muted">
-          The moment {recipientLabel} chose lines up with {instantOnBMs / 1000} s here.{' '}
+          {recipientLabel}’s mark is at {instantOnBMs / 1000} s.{' '}
           {exact
             ? 'Play the whole cut to check the picture and sound.'
-            : 'Adjust either end, then preview what ' + recipientLabel + ' could play.'}
+            : 'Trim either end. Your preview stays private.'}
         </p>
         <div className="cs-matte">
           {exact ? (
@@ -301,41 +334,17 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
         </div>
       </div>
       <div className="cs-cut-tools">
-        <h4 className="cs-subheading">Your cut</h4>
+        <h4 className="cs-subheading">{valid ? duration + ' s for ' + recipientLabel : 'Your cut'}</h4>
         <div className="cs-trim-fields">
           {endpoint('start')}
           {endpoint('end')}
         </div>
-        <div className="cs-trim-fields">
-          <label className="cs-label">
-            Shared label
-            <input
-              className="cs-input"
-              maxLength={80}
-              value={label}
-              disabled={busy}
-              onChange={(e) => {
-                edit();
-                setLabel(e.target.value);
-              }}
-            />
-          </label>
-          <label className="cs-label">
-            Access ends (local time)
-            <input
-              className="cs-input"
-              type="datetime-local"
-              step="0.001"
-              max={localTime(item.deadlineAt)}
-              disabled={busy}
-              value={deadline}
-              onChange={(e) => {
-                edit();
-                setDeadline(e.target.value);
-              }}
-            />
-          </label>
-        </div>
+        {sampleEvent ? (
+          <details className="cut-options">
+            <summary>Shared label and access deadline</summary>
+            {sharingFields}
+          </details>
+        ) : sharingFields}
         <div className="cs-choice-row">
           <button
             className={exact ? 'cs-button cs-button--secondary' : 'cs-button cs-button--primary'}
@@ -359,19 +368,22 @@ export function ReviewCut({ item, client, onUpdate, onFinish, onBusy }: Props) {
             {error}
           </p>
         ) : null}
-        <label className="cs-checkbox-row">
-          <input
-            type="checkbox"
-            checked={ack}
-            disabled={!exact || !played || busy}
-            onChange={(e) => {
-              setAck(e.target.checked);
-              if (e.target.checked) void submit('acknowledge');
-            }}
-          />
-          I reviewed the picture and sound from start to finish.
-        </label>
+        {(!sampleEvent || exact) && (
+          <label className="cs-checkbox-row">
+            <input
+              type="checkbox"
+              checked={ack}
+              disabled={!exact || !played || busy}
+              onChange={(e) => {
+                setAck(e.target.checked);
+                if (e.target.checked) void submit('acknowledge');
+              }}
+            />
+            I reviewed the picture and sound from start to finish.
+          </label>
+        )}
         <ReviewActions
+          staged={!!sampleEvent}
           key={String(ack)}
           ready={ack && played && exact && valid}
           busy={busy}

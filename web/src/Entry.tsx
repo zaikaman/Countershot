@@ -108,6 +108,25 @@ export function Landing({
   setupOpen: boolean;
   demoOrigin?: string | undefined;
 }) {
+  const details = useRef<HTMLDialogElement>(null);
+  const [section, setSection] = useState(location.hash);
+  useEffect(() => {
+    const navigate = () => setSection(location.hash);
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+  useEffect(() => {
+    const sheet = details.current!;
+    if (['#example', '#privacy', '#how', '#questions'].includes(section)) {
+      if (!sheet.open) sheet.showModal();
+      sheet.scrollTop = 0;
+      sheet.querySelector('button')?.focus();
+    } else sheet.close();
+  }, [section]);
+  function dismiss() {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    setSection('');
+  }
   const [availability, setAvailability] = useState(demoOrigin ? 'checking' : 'offline');
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -154,8 +173,7 @@ export function Landing({
             See what <em>you missed.</em>
           </h1>
           <p>
-            Hear a laugh behind the camera? Find the reaction in another recording, or save a wish
-            and let Countershot keep looking while you’re away.
+            You caught the moment. Someone else caught the laugh. Find the other angle by sound, even if it arrives later.
           </p>
           <div className="cover-actions">
             {demoOrigin && (available || canResume) ? (
@@ -170,7 +188,7 @@ export function Landing({
             {canCreate && !restricted && <a href="/signup">Create account</a>}
           </div>
           <div className="sample-note" role="status">
-            {available ? 'Explore a sample account. No sign-up or uploads.' :
+            {available ? 'Find the missing reaction. No sign-up or uploads.' :
               availability === 'checking' ? 'Checking for an open sample…' :
               canResume ? (
                 <>
@@ -204,11 +222,13 @@ export function Landing({
             ))}
           </div>
         </section>
-        <section className="steps" id="how">
+        <dialog ref={details} className="front-detail" data-film={section === '#example'}
+          aria-label={{ '#how': 'How it works', '#example': 'Watch example', '#privacy': 'Privacy', '#questions': 'Before you start' }[section]}
+          onCancel={e => { e.preventDefault(); dismiss(); }}>
+          <button className="cs-quiet front-close" onClick={dismiss}><Icon name="close" /> Close</button>
+          {section === '#how' && <section className="steps" id="how">
           <h2>
-            From your camera
-            <br />
-            to theirs.
+            From your camera to theirs.
           </h2>
           <ol>
             {[
@@ -226,7 +246,7 @@ export function Landing({
               ],
             ].map(([title, body], i) => (
               <li key={title}>
-                <span>0{i + 1}</span>
+                <span>{i + 1}</span>
                 <div>
                   <h3>{title}</h3>
                   <p>{body}</p>
@@ -234,9 +254,9 @@ export function Landing({
               </li>
             ))}
           </ol>
-        </section>
-        <Example />
-        <section id="privacy" className="privacy">
+        </section>}
+        {section === '#example' && <Example />}
+        {section === '#privacy' && <section id="privacy" className="privacy">
           <img src={photos[5]} loading="lazy" alt="Friends at sunset" />
           <div>
             <Icon name="lock" />
@@ -253,8 +273,8 @@ export function Landing({
               Read about access
             </a>
           </div>
-        </section>
-        <section id="questions" className="questions">
+        </section>}
+        {section === '#questions' && <section id="questions" className="questions">
           <h2>Before you start</h2>
           {[
             [
@@ -283,19 +303,17 @@ export function Landing({
               <p>{a}</p>
             </div>
           ))}
-        </section>
-        <section className="closing">
-          <h2>What did you miss?</h2>
-          {start}
-        </section>
+        </section>}
+        </dialog>
       </main>
       <footer>
-        <Wordmark />
+        <a href="#how">How it works</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#questions">Before you start</a>
         <span>
           Photography via <a href="https://unsplash.com/license">Unsplash</a>
         </span>
-        <a href="#how">How it works</a>
-        <a href="/login">Sign in</a>
+
       </footer>
     </div>
   );

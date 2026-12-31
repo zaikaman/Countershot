@@ -291,7 +291,8 @@ export function Account({
         method: 'POST',
         body: { ...body, action, ...(action === 'notices' && {enabled: !profile.guest?.notices}) },
       });
-      if (action==='authkit' && data.url) {
+      if (action === 'authkit') {
+        if (!data.url) throw Error('Missing sign-in link');
         location.assign(data.url);
         return;
       }
@@ -338,11 +339,13 @@ export function Account({
       <h1>Account</h1>
       <p className="cs-hint" style={{overflowWrap:'anywhere'}}>Signed in as {profile.guest?.email ?? '@'+session.username}</p>
       {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
-        <h2>Passwordless sign-in</h2>
-        <p>Verify {profile.guest ? 'your guest email' : 'an email you control'} with WorkOS. Choose “Email sign-in code” to connect it. Your usual sign-in still works.</p>
-        <button className="cs-button cs-button--secondary" disabled={busy}>Connect WorkOS</button>
+        <h2>Sign in with an email code</h2>
+        <p>Choose “Email sign-in code” in WorkOS to verify {profile.guest ? 'your guest email' : 'your email'}. You can still sign in the usual way.</p>
+        <button className="cs-button cs-button--secondary" disabled={busy}>
+          {busy && status.action === 'authkit' ? 'Opening WorkOS…' : 'Connect WorkOS'}
+        </button>
         {notice('authkit')}
-      </form> : <p className="cs-hint">{profile.authKit ? 'WorkOS connected. You can sign in with an email code.' : 'WorkOS sign-in is unavailable.'}</p>}
+      </form> : <p className="cs-hint auth-state">{profile.authKit && <Icon name="check" />}{profile.authKit ? 'WorkOS connected. You can sign in with an email code.' : 'WorkOS sign-in is unavailable.'}</p>}
       <form id="rename" onSubmit={(e) => void submit(e)}>
         <label className="cs-field">
           Your name

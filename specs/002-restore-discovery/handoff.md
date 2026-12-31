@@ -1,6 +1,6 @@
 # Discovery handoff • 31 December 2026 UTC
 
-**Public hackathon follow-up.** [Try Countershot](https://countershot.fly.dev/) is open with five one-hour slots and manual shutdown by the operator. No scheduled closure. Follow [operations](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse the [production evidence](evidence.md#production-visitor-and-connector-checks) for the account V8, Fly connector probes, scheduled worker and AMI flow. Do not reinstate earlier STOP instructions during normal operation. Watch provider quotas, remaining planner attempts, unknown receipts, Box refresh and the monthly demo spend limit. The account services remain direct. The next feature pass is still T076–T079. No featured-pair or physical-device claim.
+**Public hackathon follow-up.** [Try Countershot](https://countershot.fly.dev/) is open with five one-hour slots and manual shutdown by the operator. No scheduled closure. Follow [operations](../../docs/operations.md#visitor-service-and-manual-shutdown). Reuse the [production evidence](evidence.md#production-visitor-and-connector-checks) for the account V8, Fly connector probes, scheduled worker and AMI flow. Do not reinstate earlier STOP instructions during normal operation. Watch provider quotas, remaining planner attempts, unknown receipts, Box refresh and the monthly demo spend limit. The account services remain direct. This hosted evidence predates the Christmas pair. No physical-device claim.
 
 **Production follow-up, 31 December 2026.** The operator subsequently authorized push and deployment of the partner changes. The public account build now requires Deepgram, WorkOS Magic Auth and audit routing at startup. See [operations](../../docs/operations.md#production-and-rollback) for credential boundaries. Check the latest main workflow and hosted verification before relying on the release. Visitor admission and the separate competition release pass remain independent.
 
@@ -8,7 +8,9 @@
 
 ## Hackathon routing
 
-**Next up is Agent 6, T076–T079 only.** Follow [tasks](tasks.md). Keep Try Countershot and the legacy sample signup-free, with both new services off. Check changed partner screens against V8. Preserve the local speech choice and separate draft, invitation, sharing, withdrawal and export decisions. Keep enterprise work deferred.
+**Next up is Agent 7, T080–T083 only.** Follow [tasks](tasks.md) and review [Agent 6 evidence](evidence.md#v7-the-christmas-clue) before any release work. Agent 6 completed T076–T079 locally from `2d94de7`. No hosted changes or live partner trials. Keep both samples signup-free with speech and AuthKit off. Preserve separate draft, invitation, sharing, withdrawal and export decisions.
+
+**Earlier Agent 5.5 checks**
 
 - Local desktop and emulated phone V8 passed with doubles and with providers disabled. The account service also reached real providers directly in separate controlled checks. Six seconds of synthetic Spanish cost $0.00043 before credits. WorkOS staging proved two Magic Auth exchanges and received both redacted decisions. Leave the staging organization, two reserved test users and schema definitions for the operator. The action schemas are project-wide. The loopback redirect was removed.
 - Agent 7 owns T080/T083 hosted gates. Confirm production credentials, email delivery, permitted retention, organization, billing, egress, rollback and deployment authorization before enabling anything. No compatible account Sprite was available for discovery. Keep existing grants, planner restrictions, visitor STOP and cleanup controls. Do not reuse the staging key on the public service. Reuse existing Box and Pinecone evidence where unchanged. No physical handset, new Box or Pinecone live trial, production sign-in or hosted V8 in this pass.
@@ -34,9 +36,12 @@
 - Both owners tested with private local copies. The controlled transport exercised successful Box downloads, reconnect and retirement of affected results. Natural renewal and disconnection results are recorded separately in [the live checks](evidence.md#t032-live-box-and-local-media). The optional real-model browser run requires the verified local model directory and Python. The mandatory planner was a local double.
 - No test approval carries over to future live accounts or hosted work. Preserve independent copies, opt-in by modality and version checks on late results. The public deployment and earlier US2 operations record remain unchanged.
 
-## Upcoming footage phase
+## Featured footage and local trial
 
-After Agent 5.5, Agent 6 runs T076–T079. T064–T071 remain the full post-competition acceptance scope. Use the [Gemini shortlist](../../docs/footage-research.md) to expand the visitor library and feature a new, verified reaction. Preserve the five AMI recordings and their separate activities. V7 requires a new pair, real matching and hands-on playback. Existing US1 evidence covers the meeting baseline only. Polish the competition path in T078, then hand off to Agent 7.
+- Cold Try opens Alex’s Christmas clue. Play, move the mark near 6.3 s, edit the question, consent and search, then show both sides. The guesser’s expression is visible in the second view. Balloon round is a real miss. The library holds six items for Alex. Jo has two personal items. Only AMI takes are eligible for Jo’s Box arrival.
+- For the separate challenge, open Wishes, switch to Jo and add Beside the board then Across the table. In Inbox, inspect the drawing request, trim, watch and acknowledge the preview, then share. Return as Alex to Wishes for the synchronized pair. The workshop review and prepared laugh remain independent.
+- Keep the [visitor manifest](../../fixtures/visitor/manifest.json), credits and separate AMI pins. The trial packer now expects six prepared indexes. To regenerate just the new three with the existing offline models use `node dist/scripts/evaluate-memory.js --visitor-only --prepare` with `COUNTERSHOT_MEMORY_MODELS` set. Verify digests before use. The source videos are silent and the two microphones are separate session channels.
+- Review public release permissions and the existing live admission state with the operator. No approval for promotion, contest video, new external media processing, deployment or publication follows from these checks. T064–T071 remain post-competition scope.
 
 ## Background checks
 

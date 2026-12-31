@@ -312,8 +312,8 @@ export function DraftPreview({
       <p role="status">
         {phrase
           ? hits.length
-            ? 'Matches for “' + phrase + '”'
-            : 'No matching phrase in this draft.'
+            ? hits.length + (hits.length === 1 ? ' match' : ' matches') + ' for “' + phrase + '”'
+            : 'No matching phrase in this draft. Try fewer words or clear the search to see all lines.'
           : 'Review the timing before using these words.'}
       </p>
       <div className="memory-buttons">
@@ -321,6 +321,7 @@ export function DraftPreview({
           <button
             type="button"
             className="cs-quiet"
+            aria-current={current && ms >= current.startMs && ms < current.endMs ? 'time' : undefined}
             key={i}
             onClick={() => {
               if (video.current) {

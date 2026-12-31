@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "status": "ready",
+  "staging": "Two adults play a word game in a lab. Sample roles are fictional.",
+  "attribution": "The Balance Corpus (2026) · Jiahao Eric Yang, Mingtong Li, Susanne Fuchs & Suzanne Aussems",
+  "source": "https://doi.org/10.5281/zenodo.19853626",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "consent": "https://researchportal.bath.ac.uk/en/publications/perturbing-postural-stability-affects-acoustic-properties-but-not/",
+  "uses": {
+    "visitorPlayback": true,
+    "localIndex": true,
+    "visitorPackage": true,
+    "creditedRepository": true,
+    "boxArrival": false,
+    "externalMediaProcessing": false,
+    "legacySample": false,
+    "promotion": false,
+    "submissionVideo": false
+  },
+  "edits": "Static 704×468 crops at original speed, H.264 CRF 17, captioned. Silent cameras paired with separate lapel channels from audios.zip. Loudness normalized (-17 LUFS target), 48 kHz mono AAC 160 kb/s. No added soundtrack.",
+  "items": [
+    {
+      "alias": "clue",
+      "label": "The clue",
+      "ownerRole": "a",
+      "selectedMs": 6300,
+      "permissionClass": "publication",
+      "clearanceRef": "Zenodo 19853626 V1 · CC BY 4.0",
+      "orientation": "landscape",
+      "durationMs": 16000,
+      "video": "116_216_52_1_20250116_104050_christmas_board_clueGiver_cam02.mp4",
+      "audio": "116_216_52_1_20250116_104050_christmas_board.wav",
+      "channel": "L",
+      "fromSeconds": 5,
+      "cropOrigin": [
+        686,
+        164
+      ],
+      "captionFile": "clue.json",
+      "sha256": "af11c0aa446990148711667776fc672d31a49064dc95f1c45b519a39309d0683",
+      "captionSha256": "5da603f3f1be62633a5062012d09306998afeadf514ac80277e24b98327668a9",
+      "videoSha256": "fffd531673a00691ee222e400794d366f208c1f4f63f27bd7b0ead8fd00bb2a5",
+      "audioSha256": "af50b8bf858fb8e62b37f5987f33c02e76d38f2c8e799e2124cb55ea756df72d"
+    },
+    {
+      "alias": "guess",
+      "label": "The guess",
+      "ownerRole": "a",
+      "selectedMs": 7300,
+      "permissionClass": "publication",
+      "clearanceRef": "Zenodo 19853626 V1 · CC BY 4.0",
+      "orientation": "landscape",
+      "durationMs": 17000,
+      "video": "116_216_52_1_20250116_104050_christmas_board_guesser_cam02.mp4",
+      "audio": "116_216_52_1_20250116_104050_christmas_board.wav",
+      "channel": "R",
+      "fromSeconds": 4,
+      "cropOrigin": [
+        518,
+        144
+      ],
+      "captionFile": "guess.json",
+      "sha256": "e54e91f74434c122c91f3814ff39b94d31ec9beb6844933743451219d2625d6e",
+      "captionSha256": "d500be25ece68cfe5c6341e0cf0afc2e69130d097b2b81beaa0b21bf2309b9b2",
+      "videoSha256": "1724b020cfa4fcd34433db03dcc1589ad33965b0afc5439a4e931636a6de3889",
+      "audioSha256": "af50b8bf858fb8e62b37f5987f33c02e76d38f2c8e799e2124cb55ea756df72d"
+    },
+    {
+      "alias": "balloon",
+      "label": "Balloon round",
+      "ownerRole": "a",
+      "selectedMs": 4300,
+      "permissionClass": "publication",
+      "clearanceRef": "Zenodo 19853626 V1 · CC BY 4.0",
+      "orientation": "landscape",
+      "durationMs": 14000,
+      "video": "116_216_54_1_20250116_104150_balloon_board_guesser_cam02.mp4",
+      "audio": "116_216_54_1_20250116_104150_balloon_board.wav",
+      "channel": "R",
+      "fromSeconds": 5,
+      "cropOrigin": [
+        518,
+        144
+      ],
+      "captionFile": "balloon.json",
+      "sha256": "a46f9b32cdd526127a54a48fea88d10599a9fa039e8b002e0ab4b93d310545b2",
+      "captionSha256": "5638d4887958634f98a2373ef27764e95f6306e4a4c677d81916b19f9288861c",
+      "videoSha256": "722a06e387f1a30da88a384cabd97b8c083d104747108e2d45e799695b399bad",
+      "audioSha256": "6cdbf6a9d841e19b63321a4c4bf4cec77ecd28a4b2a673acabf21e61adac51d0"
+    }
+  ]
+}

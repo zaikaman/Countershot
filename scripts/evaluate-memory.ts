@@ -27,7 +27,10 @@ const media = await clearedMedia();
 const items: { versionId: string; rows: Evidence[] }[] = [];
 let duration = 0;
 const start = performance.now();
-for (const f of media.files) {
+const gamesOnly = process.argv.includes('--visitor-only');
+const inputs = gamesOnly ? media.visitor.files : process.argv.includes('--prepare')
+  ? [...media.files, ...media.visitor.files] : media.files;
+for (const f of inputs) {
   const ms = performance.now();
   const rows = (await run(
     { modes: ['captions', 'sound', 'visual'], captions: f.cues, file: f.privatePath, duration: f.durationMs },
@@ -35,7 +38,7 @@ for (const f of media.files) {
   )) as Evidence[];
   const versionId = path.basename(f.privatePath, '.mp4');
   duration += f.durationMs;
-  items.push({ versionId, rows });
+  if (media.files.includes(f)) items.push({ versionId, rows });
   console.log(versionId, rows.length, 'rows', Math.round(performance.now() - ms), 'ms');
   if (process.argv.includes('--prepare')) {
     const dir = path.resolve('dist', 'prepared-memory');
@@ -47,6 +50,7 @@ for (const f of media.files) {
     );
   }
 }
+if (gamesOnly) process.exit(0);
 console.log(
   Math.round((((performance.now() - start) * 60) / duration) * 100) / 100,
   'seconds per source minute',

@@ -271,7 +271,15 @@ function SpeechFinder({
   const item = recordings.find((r) => r.versionId === id) ?? recordings[0];
   if (!item) return null;
   return (
-    <details className="memory speech-tools">
+    <details
+      className="memory speech-tools"
+      onToggle={({ currentTarget: panel }) => {
+        const other = panel.open
+          ? panel.closest('.solo')?.querySelector<HTMLVideoElement>('.solo-edit video')
+          : panel.querySelector('video');
+        other?.pause();
+      }}
+    >
       <summary>Search spoken words by language</summary>
       <label className="cs-field">
         Recording
@@ -290,6 +298,17 @@ function SpeechFinder({
         status={status}
         paused={paused}
       />
+      <button
+        type="button"
+        className="cs-quiet speech-back"
+        onClick={(e) => {
+          const panel = e.currentTarget.closest('details')!;
+          panel.open = false;
+          panel.querySelector('summary')?.focus();
+        }}
+      >
+        Back to camera matching
+      </button>
     </details>
   );
 }
@@ -384,9 +403,8 @@ function SpeechRecording({
       {paused && <p>Speech search is paused until we can check your Box selection.</p>}
       {row?.state === 'ready' && !paused ? (
         <>
-          <p>
-            Private Deepgram draft · {speechLanguages[row.language as keyof typeof speechLanguages]}. Your
-            saved captions stay separate.
+          <p className="draft-state">
+            <Icon name="lock" /> Private Deepgram draft · {speechLanguages[row.language as keyof typeof speechLanguages]}
           </p>
           <form
             className="memory-query"
@@ -406,7 +424,7 @@ function SpeechRecording({
               />
             </label>
             <button className="cs-button cs-button--primary" disabled={busy}>
-              Search draft
+              {busy ? 'Searching…' : 'Search draft'}
             </button>
           </form>
           {draft && <DraftPreview {...draft} src={mediaPath(item)} />}
@@ -419,14 +437,13 @@ function SpeechRecording({
         !paused && (
           <>
             <p>
-              Deepgram receives only mono audio from this recording. We opt out of training and audio or
-              transcript retention. Request metadata may remain. Withdraw to erase the private draft and
-              speech index here.
+              Only this recording’s mono audio goes to Deepgram. We opt out of training and storage of
+              audio and transcripts. Request metadata may remain.
             </p>
             <div className="memory-query">
               <label>
                 Spoken language
-                <select className="cs-input" value={language} onChange={(e) => choose(e.target.value)}>
+                <select className="cs-input" disabled={busy} value={language} onChange={(e) => choose(e.target.value)}>
                   {Object.entries(speechLanguages).map(([id, name]) => (
                     <option key={id} value={id}>
                       {name}
@@ -442,6 +459,7 @@ function SpeechRecording({
                 {busy ? 'Preparing draft…' : 'Send audio to Deepgram'}
               </button>
             </div>
+            <p className="cs-hint">Withdraw anytime to erase the draft and its index here. Saved captions stay private and unchanged.</p>
           </>
         )
       )}

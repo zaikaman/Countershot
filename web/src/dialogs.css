@@ -246,3 +246,11 @@ dialog.cs-duet {
   .cs-duet .cs-transport-row input { height: 32px; }
   .cs-duet .cs-transport-row { margin-bottom: .2rem; }
 }
+
+.cs-duet .cs-angles .cs-button { min-width: 0; }
+.cs-duet .camera-choice { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(16ch, 20vw); }
+.cs-duet .cs-pictures figcaption { text-align: left; text-shadow: 0 1px 3px #000; }
+@media (max-width: 600px) {
+  .cs-duet .cs-angles .cs-button { padding-inline: .4rem; }
+  .cs-duet .camera-choice { max-width: 25vw; }
+}

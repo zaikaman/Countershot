@@ -88,7 +88,11 @@
   margin-bottom: 3rem;
 }
 .demo footer {
-  margin-top: 4rem;
+  margin-top: 1.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1.4rem;
+  align-items: center;
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.55;
@@ -97,25 +101,25 @@
 }
 .demo-grid {
   display: grid;
-  gap: 2rem 1.4rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1.6rem 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 2rem;
 }
 .demo-grid button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
   font-weight: 650;
   text-align: left;
 }
 .demo-grid video {
   background: var(--ink);
   width: 100%;
-  aspect-ratio: 4/3;
+  aspect-ratio: 1.5;
   display: block;
-  border-radius: 1.25rem;
-  object-fit: contain;
-  margin-bottom: 0.9rem;
-}
-.demo-grid svg {
-  float: right;
+  border-radius: .9rem;
+  object-fit: cover;
 }
 .demo-history summary {
   padding: 1rem 0;
@@ -250,7 +254,6 @@
 .sample-moment .solo-panel { padding: clamp(1.25rem, 2.6cqi, 2rem); }
 .sample-moment .solo-panel .cs-field { font-size: 1.1rem; }
 .sample-moment .cs-checkbox-row { line-height: 1.45; font-size: .95rem; }
-.sample-moment .sample-method { margin-top: .85rem; text-wrap: pretty; }
 .sample-moment .solo-panel .window-summary { margin-top: .1rem; }
 .sample-shortcuts {
   display: flex;
@@ -267,7 +270,6 @@
   min-height: 44px;
 }
 .sample-shortcuts a:hover { text-decoration: underline; }
-.demo footer .demo-link { margin: 0 0 .6rem; }
 @media (max-width: 600px) {
   .demo .sample-moment .dash-head h1 { font-size: clamp(2rem, 9vw, 2.6rem); }
   .sample-setting { margin-bottom: .85rem; font-size: 1rem; }
@@ -283,19 +285,17 @@
 
 .demo .sample-listen {
   position: absolute;
-  top: 40%;
-  transform: translateY(-50%);
-  color: white;
-  background: #161613;
+  left: 1rem;
+  bottom: 1rem;
+  color: #181815;
+  background: white;
   font-size: 1.05rem;
   padding: 1rem 1.45rem;
 }
-.demo .sample-listen:hover { background: #214de4; }
-.demo .sample-listen:active { transform: translateY(-50%) scale(.97); }
+.demo .sample-listen:hover { background: #214de4; color: white; }
 .sample-wave { width: 100%; height: 100%; color: #797c86; }
 .sample-moment .cs-cut-range { border-color: #25262a; background: #214de410; height: 2.1rem; }
 .sample-found h2 { margin-bottom: .55rem; }
-.sample-moment .solo-panel .cs-hint { margin: 0; }
 .sample-moment .solo-panel .cs-button:disabled { background: #566594; color: white; opacity: 1; }
 .desk .sample-shortcuts a { text-decoration: none; }
 .desk .sample-shortcuts a:hover { text-decoration: underline; }
@@ -304,5 +304,90 @@
   .sample-moment .solo-edit .cs-video { max-height: 29svh; }
   .sample-moment .solo-panel .window-summary { padding: 0; border: 0; margin-block: .2rem; }
   .sample-moment .cs-checkbox-row { font-size: .925rem; line-height: 1.35; }
-  .sample-moment .sample-method { margin-top: .5rem; }
+}
+
+.demo footer .demo-link, .demo footer p { margin: 0; }
+.demo footer summary, .sample-proof summary { cursor: pointer; line-height: 1.4; padding-block: .75rem; font-weight: 620; }
+.demo footer details[open] { flex-basis: 100%; }
+.demo footer details p { max-width: 68ch; margin-block: .5rem; }
+.demo footer details a { text-decoration: underline; }
+.demo-grid button small { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
+.demo-grid button:hover { color: var(--blue); }
+.demo-grid button:hover video { outline: 3px solid currentColor; outline-offset: 2px; }
+.sample-moment .solo-panel { min-height: 0; align-content: start; }
+.sample-moment .solo-panel .cs-hint { margin: 0 0 .2rem; }
+.sample-moment .solo-panel .cs-checkbox-row { margin-block: .55rem 1rem; text-wrap: pretty; }
+.sample-moment .cs-marker-bar { margin-block: 1rem .55rem; }
+.sample-moment .solo-panel[data-found=true] { background: #e3f3ea; }
+.sample-moment .sample-proof { font-size: .94rem; }
+.sample-proof p + p { margin-top: .4rem; }
+.sample-moment .sample-found p { margin: 0; }
+.sample-moment .solo-panel[data-found=true] .window-summary { margin-bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sample-found { animation: arrive-match .3s var(--ease); }
+  @keyframes arrive-match { from { opacity: 0; translate: 0 .45rem; } }
+  .cs-marker-bar[data-checking=true] .cs-cut-range {
+    background: linear-gradient(90deg, transparent, #214de452, transparent) 100% 0 / 200% 100%;
+    animation: compare-sound 1.3s ease-in-out infinite alternate;
+  }
+  @keyframes compare-sound { to { background-position: 0 0; } }
+}
+@media (max-width: 720px) {
+  .demo .demo-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.3rem .8rem; margin-top: 1.2rem; }
+  .demo .demo-grid button { font-size: .96rem; gap: .4rem; align-content: start; }
+  .demo-grid button small { width: 100%; }
+  .demo .sample-listen { font-size: 1rem; padding: .7rem 1rem; }
+  .demo .sample-moment .dash-head { margin-bottom: .25rem; }
+  .demo .sample-setting { margin-bottom: .65rem; }
+  .demo .sample-moment .cs-marker-bar { margin-block: .5rem .15rem; }
+  .demo .sample-moment .solo-edit { gap: .5rem; }
+  .sample-moment .solo-panel .cs-field { gap: .35rem; font-size: 1rem; }
+  .demo .sample-moment .window-summary { margin: 0; }
+  .demo .sample-moment .cs-checkbox-row { margin-block: .25rem .7rem; }
+  .sample-shortcuts { margin-top: .65rem; gap: .25rem 1rem; }
+}
+
+
+.sample-moment .solo-panel form {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+}
+.sample-moment .solo-panel form > * { grid-column: 1/-1; }
+.sample-moment .solo-panel form > label[for=solo-question] { grid-area: 1 / 1; margin: 0; }
+.sample-moment .solo-panel form > .window-summary {
+  grid-area: 1 / 2;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  gap: .45rem;
+}
+.sample-moment .solo-panel .window-summary .cs-quiet { margin: 0; min-height: 44px; }
+.sample-moment .solo-panel .window-summary strong { font-weight: 500; }
+.sample-moment .solo-panel { padding-top: .6rem; }
+.sample-moment #solo-question { margin-bottom: .45rem; }
+.sample-moment .solo-range { margin-block: .45rem; }
+.sample-moment .sample-index { padding-block: .65rem; font-weight: 600; }
+@container (max-width: 58rem) {
+  .sample-moment .solo-panel form > .window-summary { flex-wrap: wrap; justify-content: end; }
+}
+@container (max-width: 20.5rem) {
+  .sample-moment .solo-panel form { display: block; }
+  .sample-moment .solo-panel form > .window-summary { justify-content: space-between; }
+}
+.demo main:has(.cs-preview-box) .workshop-queue { display: none; }
+.demo .cs-cut .cs-video { max-height: 36svh; }
+.demo .cs-cut-tools .cs-subheading { font-size: 1.5rem; }
+.demo .cs-cut .cs-cut-tools { gap: .75rem; }
+.demo .cs-cut .cs-choice-row { gap: .65rem; }
+.demo .cs-cut .cs-choice-row button { flex-grow: 1; }
+.demo .cut-options summary { cursor: pointer; padding-block: .7rem; font-weight: 600; }
+.demo .cs-wish-item:has(.request-thumb) .cs-hint { text-wrap: pretty; }
+@media (max-width: 600px) {
+  .demo .cs-cut .cs-video { max-height: 27svh; }
+  .demo .cs-inbox { padding: 0; }
+  .demo .cs-inbox .cs-preview-box { margin-top: .65rem; }
+  .demo .cs-cut .cs-monitor { gap: .5rem; }
+  .demo .cs-inbox .cs-decisions { gap: .75rem; }
+  .demo .cs-cut .cs-cut-tools { padding: 1rem; }
 }

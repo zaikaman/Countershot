@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { demoApplication } from '../../server/demo/service.js';
+import { DEFAULT_MEDIA_LIMITS } from '../../server/media/limits.js';
+import { readFixtures } from '../../server/store/fixtures.js';
 import { clearedMedia } from '../../server/demo/inputs.js';
 import { findAngle, indexVideo } from '../../server/personal-match.js';
 import { fakeIndex } from '../support/pinecone.js';
@@ -12,8 +14,28 @@ import { testFolder } from '../support/demo-box.js';
 import type { EventHome } from '../../shared/events.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
+test('visitor intake rejects edited audio/video, changed cues and misplaced owner roles', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'visitor-inputs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.cpSync('fixtures/visitor', root, { recursive: true });
+  for (const name of ['clue.mp4', 'guess.json']) {
+    const file = path.join(root, name);
+    fs.appendFileSync(file, ' ');
+    await assert.rejects(readFixtures(root, DEFAULT_MEDIA_LIMITS, 'visitor'), /Changed sample/);
+    fs.copyFileSync(path.join('fixtures/visitor', name), file);
+  }
+  const receipt = path.join(root, 'manifest.json');
+  const data = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  data.items[0].ownerRole = 'b';
+  fs.writeFileSync(receipt, JSON.stringify(data));
+  await assert.rejects(readFixtures(root, DEFAULT_MEDIA_LIMITS, 'visitor'), /Incomplete sample/);
+});
+
 test('cleared discovery, waiting and review windows have independent camera evidence', async (t) => {
-  const { files } = await clearedMedia();
+  const { files: meeting, visitor, choices } = await clearedMedia();
+  assert.equal(meeting.length, 5);
+  assert.deepEqual(choices.map(c => c.id).sort(), ['seat-01', 'seat-02']);
+  const files = [...meeting, ...visitor.files];
   const guard = () => t.signal.throwIfAborted();
   async function index(alias: string) {
     const file = files.find((f) => path.basename(f.privatePath, '.mp4') === alias);
@@ -23,6 +45,17 @@ test('cleared discovery, waiting and review windows have independent camera evid
       isCurrent: true, supersededAt: null, createdAt: new Date(0).toISOString(),
     }, guard);
   }
+  await t.test('Christmas clue finds the reaction, never the same players in the balloon round', async () => {
+    const clue = await index('clue'), guess = await index('guess'), other = await index('balloon');
+    const window = { startMs: 1000, instantMs: 6300, endMs: 9000 };
+    const wrong = await findAngle(clue, [other], window, guard);
+    assert.equal(wrong.match, null);
+    const { match } = await findAngle(clue, [other, guess], window, guard);
+    assert.equal(match?.targetVersionId, 'guess');
+    // /p/ in "spring": onset in original audio and visible opening at reaction frame 220.
+    assert.ok(match && Math.abs(match.offsetMs - (220000 / 30 - 6290)) < 100);
+    t.diagnostic(`Christmas: ${match.offsetMs} ms, ${match.supportCount} anchors. Balloon: ${wrong.status}`);
+  });
   const drawing = await index('room-01');
   const table = await index('room-02');
   const question = await index('room-03');
@@ -142,7 +175,8 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/choice/seat-01', one.cookie)).status, 403);
   assert.equal((await call('demo/reset', one.cookie, two.csrf, {})).status, 403);
   assert.equal((await call('demo/reset', one.cookie, one.csrf, {}, 'https://invalid.example')).status, 403);
-  for (const item of [one.event[0]!, one.catalog.recordings[0]!]) {
+  assert.equal(one.catalog.recordings.length, 6);
+  for (const item of [one.event[0]!, ...one.catalog.recordings]) {
     const url = 'recordings/' + item.recordingId + '/media?version=' + item.versionId;
     assert.equal((await call(url, two.cookie)).status, 403);
     const original = await call(url, one.cookie);
@@ -152,6 +186,11 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/role', one.cookie, one.csrf, { role: 'b' })).status, 200);
   assert.equal((await call('demo/reset', one.cookie, one.csrf, {})).status, 403);
   const switched = await start(one.cookie);
+  assert.equal(switched.catalog.recordings.length, 2);
+  assert.equal((await call('demo/add', switched.cookie, switched.csrf, { choice: 'guess' })).status, 403);
+  for (const v of one.catalog.recordings) {
+    assert.equal((await call('recordings/' + v.recordingId + '/media?version=' + v.versionId, switched.cookie)).status, 403);
+  }
   for (let i = 0; i < 90; i++) {
     if (
       (await events(switched)).reviews.length &&

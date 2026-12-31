@@ -124,7 +124,7 @@ export function FollowUp({
             />
           ) : null}
           <div>
-            {sessionEnd && w.state === 'waiting' && <p>Waiting for a recording from Jo</p>}
+            {sessionEnd && w.state === 'waiting' && <p>Waiting for Jo’s recording. Switch to Jo to add a take.</p>}
             {w.nextCheckAt ? (
               <p>
                 Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>

@@ -66,7 +66,9 @@ export function BothSides({
                 setAngle(name);
               }}
             >
-              {name === 'Alex' ? a : name === 'Jo' ? b : name}
+              {session.personal && name !== 'Both' ? (
+                <span className="camera-choice">{name === 'Alex' ? view.sourceLabel : view.label}</span>
+              ) : name === 'Alex' ? a : name === 'Jo' ? b : name}
             </button>
           ))}
         </div>
@@ -74,7 +76,7 @@ export function BothSides({
       <div className="cs-pictures" data-angle={angle} data-ready={show} data-focused={focused}>
         <figure aria-hidden={angle === 'Jo'}>
           <figcaption>
-            {a} · {view.sourceLabel}
+            {session.personal ? view.sourceLabel : a + ' · ' + view.sourceLabel}
           </figcaption>
           <video
             ref={front}
@@ -89,7 +91,7 @@ export function BothSides({
         </figure>
         <figure aria-hidden={angle === 'Alex'}>
           <figcaption>
-            {view.label === b + '’s camera' ? view.label : b + ' · ' + view.label}
+            {session.personal || view.label === b + '’s camera' ? view.label : b + ' · ' + view.label}
           </figcaption>
           <video
             ref={side}
