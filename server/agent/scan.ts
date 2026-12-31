@@ -64,7 +64,7 @@ function notify(
 export async function runScan(
   ctx: ScanContext,
   trigger: Scan['trigger'],
-  options: { id?: string; prepare?: boolean } = {},
+  options: { id?: string; prepare?: boolean; check?: () => void } = {},
 ) {
   const { db, clock, peer } = ctx;
   recoverExpiredLeases(db, clock);
@@ -80,6 +80,7 @@ export async function runScan(
   const job = claimNextJob(db, clock, worker, 600000, id);
   if (!job) return !!db.prepare("SELECT 1 FROM jobs WHERE id=? AND status='completed'").get(id);
   const guard = () => {
+    options.check?.();
     const p = getPairByAlias(db, scope);
     if (
       !p ||
@@ -246,6 +247,8 @@ export async function runScan(
     });
     return true;
   } catch (error) {
+    // A retired generation or an expired outer lease cannot publish a late failure either.
+    try { options.check?.(); } catch { return false; }
     const issue = recovery(error);
     if (process.env.COUNTERSHOT_DEPLOYED === '1') {
       // Only a category and source location. Provider messages can contain private URLs.

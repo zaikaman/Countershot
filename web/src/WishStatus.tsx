@@ -217,7 +217,7 @@ export function WishStatus({
               <div className="cs-wish-head">
                 <span className="cs-wish-state">{wishLabel(w, b, sessionEnd !== undefined)}</span>
                 <span className="cs-muted cs-tabular">
-                  {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
+                  Marked at {(w.selectedMs / 1000).toFixed(1)} s · {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
                 </span>
               </div>
               {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}

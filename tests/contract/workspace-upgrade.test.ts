@@ -85,7 +85,10 @@ function legacyAccount(root: string) {
         WHERE username='alex'`).run(user.hash!, user.salt!, user.params!);
       assert.equal(update.changes, 1);
     });
-    db.exec(`DELETE FROM access_tokens;
+    db.exec(`DROP TABLE IF EXISTS wake_schema;
+      DROP TABLE IF EXISTS wake_work;
+      DROP TABLE IF EXISTS wake_runs;
+      DELETE FROM access_tokens;
       DELETE FROM last_open WHERE username='alex';
       DELETE FROM members WHERE username='alex';
       DELETE FROM credentials WHERE username='alex';`);
@@ -100,10 +103,11 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
   const server = createServer();
   let service: ReturnType<typeof createWorkspaces> | undefined;
   let code: string | undefined;
-  function start() {
+  const schedulerKey = randomUUID()+randomUUID();
+  function start(scheduled = false) {
     service = createWorkspaces(root, origin, undefined, async (mail) => {
       code = mail.text.match(/#verify=([\w-]+)/)?.[1];
-    }, undefined, testPlanner);
+    }, undefined, testPlanner, undefined, undefined, scheduled ? schedulerKey : undefined);
     server.on('request', service.app);
   }
   async function stop() {
@@ -217,13 +221,22 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
           Number(upgraded));
       }
       assert.equal(db.prepare('SELECT count(*) AS n FROM credentials JOIN guests USING(username)').get()!.n, 0);
+      if (upgraded) assert.equal(db.prepare('SELECT version FROM wake_schema').get()!.version, 1);
+      assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('wake_runs','wake_work')").get()!.n, upgraded ? 2 : 0);
       assert.equal(db.prepare('SELECT count(*) AS n FROM event_audience').get()!.n, 1);
     });
   }
 
   async function verifyUpgrade() {
     checkStore(false);
-    start();
+    // Simulate the first overdue quarter-hour on the old installation.
+    database(file, (db) => {
+      assert.equal(
+        db.prepare('UPDATE event_wishes SET due=0 WHERE id=? AND due IS NOT NULL').run(miss.id).changes,
+        1,
+      );
+    });
+    start(true);
     const owner = await enter('session', { username: 'alex', password });
     const camera = await enter('session', contributor);
     assert.deepEqual((await camera.read()).reviews, privateView.reviews);
@@ -232,14 +245,22 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
     const visible = await owner.read();
     assert.equal(visible.id, eventId);
     assert.deepEqual(visible.members, before.members);
-    assert.deepEqual(visible.wishes, before.wishes);
+    assert.deepEqual(
+      visible.wishes,
+      before.wishes.map((w) => (w.id === miss.id ? { ...w, nextCheck: 0 } : w)),
+    );
     assert.deepEqual(visible.moments, before.moments);
     assert.equal(visible.reviews.length, 0);
     const restricted = await returning.read();
     assert.equal(restricted.id, eventId);
     assert.deepEqual([restricted.moments, restricted.wishes, restricted.reviews], [[], [], []]);
-    const play = () => ({ action: 'start', sequence: 1, playId: randomUUID(),
-      grantAlias: angle.id, grantRevision: angle.revision });
+    const play = () => ({
+      action: 'start',
+      sequence: 1,
+      playId: randomUUID(),
+      grantAlias: angle.id,
+      grantRevision: angle.revision,
+    });
     const playback = 'events/' + angle.id + '/playback';
     const media = `events/${angle.id}/media?revision=${angle.revision}`;
     await call(playback, play(), returning.auth, 404);
@@ -248,6 +269,24 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
     await call(playback, play(), owner.auth);
     const restored = await call(media, undefined, owner.auth);
     assert.deepEqual(Buffer.from(await restored.arrayBuffer()), bytes);
+    const input = JSON.stringify({ runId: randomUUID(), limit: 12 });
+    const wake = async () => {
+      const response = await fetch(origin + '/internal/reconcile', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + schedulerKey, 'content-type': 'application/json' },
+        body: input,
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const receipt = await wake();
+    assert.deepEqual(await wake(), receipt);
+    const after = await owner.read();
+    const preserved = after.wishes.find((w) => w.id === miss.id)!;
+    assert.equal(preserved.history.filter((h) => h.trigger === 'scheduled').length, 1);
+    assert.equal(preserved.status, 'shared');
+    assert.deepEqual(after.moments, before.moments);
+    assert.deepEqual((await camera.read()).reviews, privateView.reviews);
     await stop();
     checkStore(true);
   }

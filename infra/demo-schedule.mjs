@@ -1,4 +1,10 @@
-// Private, one-shot scheduled reconciliation proof. Never touch the family jobs.
+// --visitors wakes the metered service. The older isolated trial remains separate.
+import { request } from 'node:http';
+import { workerAddress } from '../dist/server/demo/worker.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { inventory } from '../dist/server/demo/gateway.js';
+import { meteredPlanner } from '../dist/server/agent/budget.js';
+import { closeDefaultAnalysisWorkerPool } from '../dist/server/media/analysis-worker.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,9 +30,51 @@ function save(data) {
   console.log(data);
 }
 let phase = 'startup';
+let planner;
+async function visitors() {
+  const dir = path.join(home, 'visitors');
+  const signal = AbortSignal.timeout(110000);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    need(!fs.existsSync(path.join(dir, 'STOP')) && !fs.existsSync(stopped));
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const req = request(
+          {
+            socketPath: workerAddress(dir),
+            method: 'POST',
+            path: '/wake',
+            headers: { 'content-length': '0' },
+            signal,
+          },
+          (res) => {
+            let text = '';
+            res.on('data', (chunk) => {
+              text += chunk;
+              if (text.length > 512) res.destroy();
+            });
+            res.on('error', reject);
+            res.on('end', () => (res.statusCode === 200 ? resolve(text) : reject(Error())));
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      const { started, finished, scheduled, queued, deferred } = JSON.parse(result);
+      need([started, finished, scheduled, queued, deferred].every(Number.isSafeInteger));
+      console.log(JSON.stringify({ started, finished, scheduled, queued, deferred }));
+      if (deferred) process.exitCode = 2;
+      return;
+    } catch (error) {
+      if (!['ENOENT', 'ECONNREFUSED'].includes(error.code)) throw error;
+      await delay(3000, undefined, { signal });
+    }
+  }
+  throw Error('Worker unavailable');
+}
 async function run() {
   process.chdir(fileURLToPath(new URL('../', import.meta.url)));
   process.env.PATH = path.resolve('bin') + ':' + process.env.PATH;
+  if (mode === '--visitors') return visitors();
   const config = read(path.join(home, 'providers.json'));
   const marker = read(path.join(home, 'oauth-marker.json'));
   need(marker.verified === true && marker.account === config.account && marker.folder === config.folders[0]);
@@ -59,7 +107,29 @@ async function run() {
   if (stage) fs.mkdirSync(root, { mode: 0o700 });
   if (mode === '--scheduled') save({ ...prior, attempted: started });
   phase = 'owners';
-  const owner = await openOwners(root, box, index, media, guard);
+  if (stage) {
+    const { plannerGateway } = (await inventory()).bindings;
+    need(plannerGateway);
+    // Never borrow reservations from the visitor pool or reset the lifetime ledger.
+    planner = meteredPlanner(
+      path.join(home, 'ai-trial.sqlite'),
+      {
+        mode: 'gateway',
+        provider: 'CheapKeyAI',
+        model: 'claude-haiku-5-5',
+        async endpoint() {
+          guard();
+          need((await inventory()).bindings.plannerGateway === plannerGateway);
+          return plannerGateway + '/v1/chat/completions';
+        },
+      },
+      30,
+      undefined,
+      30,
+    );
+    need(planner.capacity().free > 0);
+  }
+  const owner = await openOwners(root, box, index, media, guard,Date.now,planner?.setup);
   try {
     const db = owner.cluster.stores.b.db;
     const count = (table) => db.prepare('SELECT count(*) n FROM ' + table).get().n;
@@ -84,7 +154,7 @@ async function run() {
       await owner.prepare();
       need(!count('reviews') && !count('demo_checks') && count('arrivals') === 1);
       phase = 'scheduled';
-      await owner.cluster.maintain(true);
+      need(await owner.queue.scheduled() === 'complete');
       guard();
       phase = 'receipt';
       const rows = db
@@ -127,7 +197,12 @@ async function run() {
     save({ ...prior, retired: Date.now() });
   }
 }
-run().catch((e) => {
+try {
+  await run();
+} catch (e) {
   console.error('Private proof held at', phase, e?.constructor?.name);
   process.exitCode = 1;
-});
+} finally {
+  await planner?.close();
+  await closeDefaultAnalysisWorkerPool();
+}

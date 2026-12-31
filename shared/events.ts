@@ -18,7 +18,7 @@ export interface EventWish {
   created: number;
   expiry: number;
   nextCheck: number | null;
-  history: { at: number; message: string }[];
+  history: { at: number; message: string; trigger?: 'scheduled' | 'immediate' | 'retry' | 'manual' }[];
 }
 export interface EventReview {
   id: string;

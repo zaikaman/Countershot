@@ -98,7 +98,7 @@ export function demoGateways(settings: DemoBindings) {
     (provider: string): Discovery =>
     async () => {
       const { entries, bindings } = await inventory();
-      for (const k of ['boxGateway', 'pineconeGateway', 'pineconeHost'] as const)
+      for (const k of ['boxGateway', 'pineconeGateway', 'pineconeHost', 'plannerGateway'] as const)
         if (settings[k] !== bindings[k]) throw new DiscoveryFailure('access');
       const gateway = provider === 'box' ? settings.boxGateway : settings.pineconeGateway;
       return {

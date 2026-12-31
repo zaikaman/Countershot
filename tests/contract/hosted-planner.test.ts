@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { hostedPlanner, hostedProvider, hostedModel, requesterPlanner } from '../../server/agent/hosted.js';
 import { meteredPlanner } from '../../server/agent/budget.js';
 
@@ -196,4 +198,82 @@ test('installed planners refuse missing, redirected or rolled back usage history
   await meter.close();
   fs.linkSync(file, path.join(dir, 'copy'));
   assert.throws(() => resume(1), /unsafe/);
+});
+
+test('US2 a failed cold readiness probe blocks new signals until provider identity is verified', async () => {
+  let ready = false,
+    calls = 0;
+  const p = hostedPlanner(origin, token, async (url) => {
+    if (url === origin + '/ready' && !ready) return new Response(null, { status: 503 });
+    if (url === origin + '/plan') calls++;
+    return Response.json({ provider: hostedProvider, model: hostedModel, action: 'whole' });
+  });
+  await assert.rejects(p.verify());
+  await assert.rejects(p.setup.relay!(data, AbortSignal.timeout(2000)));
+  assert.equal(calls, 0);
+  ready = true;
+  assert.equal(await p.setup.relay!(data, AbortSignal.timeout(2000)), 'whole');
+  assert.equal(calls, 1);
+});
+
+test('US2 the account entry point still serves a cold wake during a planner outage', async (t) => {
+  const listener = createServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const address = listener.address();
+  assert.ok(address && typeof address !== 'string');
+  const local = 'http://127.0.0.1:' + address.port;
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-degraded-'));
+  const wakeKey = randomUUID() + randomUUID();
+  // Exercise the actual account entry point with no outbound provider request.
+  const child = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    globalThis.fetch = async () => new Response(null,{status:503});
+    await import('./dist/scripts/workspace.js');
+  `,
+    ],
+    {
+      windowsHide: true,
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        PORT: String(address.port),
+        COUNTERSHOT_WORKSPACES: root,
+        COUNTERSHOT_WAKE_INTERVAL: '900',
+        COUNTERSHOT_WAKE_TOKEN: wakeKey,
+        COUNTERSHOT_PLANNER_URL: origin,
+        COUNTERSHOT_PLANNER_TOKEN: token,
+      },
+    },
+  );
+  const exit = once(child, 'close');
+  t.after(async () => {
+    child.kill();
+    await exit;
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 });
+  });
+  let diagnostics = '';
+  child.stderr.on('data', (chunk) => {
+    diagnostics += String(chunk);
+  });
+  const ready = await Promise.race([
+    once(child.stdout, 'data', { signal: AbortSignal.timeout(15000) }).then(([bytes]) => String(bytes)),
+    exit.then(() => 'exited'),
+  ]);
+  assert.match(ready, /Countershot is ready/);
+  assert.equal((await fetch(local + '/health')).status, 200);
+  const response = await fetch(local + '/internal/reconcile', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + wakeKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ runId: randomUUID(), limit: 1 }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(((await response.json()) as { trigger: string }).trigger, 'scheduled');
+  assert.match(diagnostics, /Planner readiness unavailable/);
+  assert.ok(!diagnostics.includes(wakeKey) && !diagnostics.includes(token));
 });

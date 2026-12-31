@@ -9,6 +9,7 @@ import {
   recoverExpiredLeases,
   resumeJob,
 } from '../store/jobs.js';
+import { currentScan, interval, queueScan } from '../store/scans.js';
 import { getCurrentPair } from '../store/pairs.js';
 import { BoxFailure } from '../integrations/box.js';
 import type { DemoInputs } from './inputs.js';
@@ -22,6 +23,8 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
   db.exec(`CREATE TABLE IF NOT EXISTS demo_checks(
     id TEXT PRIMARY KEY REFERENCES jobs(id), intent TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
     started TEXT, arrived TEXT, checked TEXT, outcome TEXT)`);
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('demo_checks') WHERE name='scan'").get())
+    db.exec('ALTER TABLE demo_checks ADD COLUMN scan TEXT REFERENCES scans(id)');
   function current() {
     live();
     const pair = getCurrentPair(db, clock());
@@ -51,7 +54,9 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
     const pair = current();
     return db
       .prepare(
-        `SELECT a.choice,j.status,j.created_at queued,
+        `SELECT a.choice,j.status,j.created_at queued,j.attempt,
+      EXISTS(SELECT 1 FROM scan_results r JOIN search_effects e USING(wish,corpus)
+        WHERE r.scan=c.scan AND e.outcome='incomplete') uncertain,
       CASE WHEN j.status='queued' THEN j.next_run_at END retry,
       c.started,c.arrived,c.checked,c.outcome FROM demo_checks c JOIN jobs j ON c.id=j.id
       JOIN arrivals a ON a.id=c.intent WHERE j.scope_alias=? AND c.revision=? ORDER BY j.created_at`,
@@ -63,7 +68,7 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
     recoverExpiredLeases(db, clock);
     const row = db
       .prepare(
-        `SELECT j.id,c.intent FROM demo_checks c JOIN jobs j ON j.id=c.id
+        `SELECT j.id,c.intent,c.scan FROM demo_checks c JOIN jobs j ON j.id=c.id
       WHERE j.status='queued' AND j.next_run_at<=? AND j.scope_alias=? AND c.revision=?
       AND NOT EXISTS(SELECT 1 FROM jobs WHERE kind='arrival' AND status='leased')
       ORDER BY j.created_at LIMIT 1`,
@@ -92,16 +97,32 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
       db.prepare('UPDATE demo_checks SET arrived=COALESCE(arrived,?) WHERE id=?').run(iso(clock()), id);
       await inputs.authorized(check);
       check();
-      const before = Number(db.prepare('SELECT count(*) n FROM reviews').get()!.n);
-      if (!(await cluster.checkArrival())) throw new BoxFailure('transient');
+      // Persist the scan identity before dispatch. A crash after review publication
+      // must recover that receipt even though the wish is no longer waiting.
+      let scan = row.scan ? String(row.scan) : undefined;
+      if (!scan && openWish()) {
+        const prior = currentScan(db, pair.pairAlias);
+        if (prior && prior.trigger !== 'arrival') {
+          if (!(await cluster.checkArrival(check))) throw new BoxFailure('transient');
+          check();
+        }
+        if (openWish()) {
+          scan = queueScan(db, clock, pair, 'arrival');
+          db.prepare('UPDATE demo_checks SET scan=? WHERE id=?').run(scan, id);
+        }
+      }
+      if (scan && !(await cluster.checkArrival(check, scan))) throw new BoxFailure('transient');
       await cluster.maintain(false);
       check();
-      const created = Number(db.prepare('SELECT count(*) n FROM reviews').get()!.n) > before;
-      const waiting = !!db
-        .prepare(
-          "SELECT 1 FROM wish_instructions WHERE saved=1 AND state NOT IN ('closed','review') AND deadline_at>?",
-        )
-        .get(iso(clock()));
+      const created =
+        scan &&
+        db
+          .prepare(
+            `SELECT 1 FROM scan_results r JOIN reviews v ON v.wish_alias=r.wish
+        WHERE r.scan=? AND v.state='pending' AND v.deadline_at>?`,
+          )
+          .get(scan, iso(clock()));
+      const waiting = openWish();
       atomic(db, () => {
         check();
         db.prepare('UPDATE demo_checks SET checked=?,outcome=? WHERE id=?').run(
@@ -121,5 +142,39 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
     }
     return true;
   }
-  return { add, statuses, run };
+  function openWish() {
+    return db
+      .prepare(
+        `SELECT 1 FROM wish_instructions WHERE saved=1
+      AND state NOT IN ('closed','review') AND deadline_at>?`,
+      )
+      .get(iso(clock()));
+  }
+  async function scheduled() {
+    const pair = current();
+    if (
+      !openWish() ||
+      db.prepare("SELECT 1 FROM jobs WHERE kind='arrival' AND status IN ('queued','leased','paused')").get()
+    )
+      return 'idle';
+    const check = () => {
+      const p = current();
+      if (p.pairAlias !== pair.pairAlias || p.scopeRevision !== pair.scopeRevision)
+        throw new BoxFailure('restricted');
+    };
+    const prior = currentScan(db, pair.pairAlias);
+    const slot = iso(Math.floor(clock() / interval) * interval);
+    const finished = db.prepare(`SELECT 1 FROM scans WHERE pair=? AND trigger='scheduled'
+      AND due=? AND finished IS NOT NULL`);
+    if (!prior && finished.get(pair.pairAlias, slot)) return 'idle';
+    await inputs.authorized(check);
+    check();
+    await cluster.maintain(true, check);
+    check();
+    // A resumed manual scan keeps its original trigger. A repeated wake in
+    // the same slot cannot count an already finished scan as another check.
+    if (prior) return prior.trigger === 'scheduled' ? 'complete' : 'idle';
+    return finished.get(pair.pairAlias, slot) ? 'complete' : 'idle';
+  }
+  return { add, statuses, run, scheduled };
 }

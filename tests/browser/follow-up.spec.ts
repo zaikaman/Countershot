@@ -1,8 +1,28 @@
-import { expect, test } from '@playwright/test';
-import { follow } from '../support/follow.js';
+import { expect, test, type Page } from '@playwright/test';
+import { follow, setupFollow } from '../support/follow.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { trace } from '../../scripts/inspect.js';
 import { clickToResult } from '../../scripts/benchmark.js';
+import path from 'node:path';
+import { outputBox } from '../support/output.js';
+import { modelSetup } from '../../server/agent/model.js';
+import { runWorker } from '../../server/worker.js';
+import { loadRoleConfig } from '../../server/config.js';
+import { createServer, request } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import os from 'node:os';
+import { demoApplication } from '../../server/demo/service.js';
+import { testFolder } from '../support/demo-box.js';
+import { testPlanner } from '../support/workspace-planner.js';
+import { signIn, switchRole } from '../support/discovery.js';
+import { fork, execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
+import { visitorWorker } from '../../server/demo/worker.js';
+import { openOwners } from '../../server/demo/owner.js';
+import { clearedMedia } from '../../server/demo/inputs.js';
 
 test('T125 save, sign out, recover in a new zone, check and cancel', async ({ browser }, info) => {
   const cleanup: (() => Promise<void>)[] = [];
@@ -76,12 +96,6 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     for (const fn of cleanup.reverse()) await fn();
   }
 });
-import path from 'node:path';
-import { setupFollow } from '../support/follow.js';
-import { outputBox } from '../support/output.js';
-import { modelSetup } from '../../server/agent/model.js';
-import { runWorker } from '../../server/worker.js';
-import { loadRoleConfig } from '../../server/config.js';
 
 test('T125 opt in, finish a miss, save another, late scheduled match, release and withdraw', async ({
   browser,
@@ -263,5 +277,587 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
   } finally {
     global.fetch = real;
     for (const fn of cleanup.reverse()) await fn();
+  }
+});
+
+async function visit(page: Page, name: string) {
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  await expect(page.locator('#workspace-navigation')).toBeAttached();
+  if (await menu.isVisible()) await menu.click();
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('link', { name: new RegExp('^' + name) })
+    .click();
+}
+
+test('US2 visitor arrivals finish with all tabs closed and keep one original private review', async ({
+  browser,
+}, info) => {
+  test.setTimeout(90000);
+  const rightFirst = !!info.project.use.isMobile;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-away-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error();
+  const origin = 'http://127.0.0.1:' + address.port;
+  const { box, flags } = testFolder();
+  const request = box.request;
+  let unblock!: () => void;
+  let hold: Promise<void> | undefined;
+  box.request = async (url, init) => {
+    if (url.endsWith('/upload/files/content')) await hold;
+    return request(url, init);
+  };
+  const gateways = { boxes: [box], index: fakeIndex().index };
+  const end = Date.now() + 3600000;
+  const start = () => demoApplication(root, origin, gateways, end, Date.now, undefined, testPlanner);
+  let demo = await start();
+  server.on('request', demo.app);
+  const context = await browser.newContext({
+    viewport: info.project.use.viewport!,
+    hasTouch: rightFirst,
+    isMobile: rightFirst,
+  });
+  const open = async () => {
+    const page = await context.newPage();
+    await page.goto(origin);
+    await expect(page.getByText(/^Local test · /)).toBeVisible({ timeout: 18000 });
+    return page;
+  };
+  try {
+    let page = await open();
+    await visit(page, 'Wishes');
+    const question = 'Who was watching before the first guess?';
+    await expect(page.getByText(question, { exact: true })).toBeVisible();
+    const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
+    const read = (role: string, sql: string) => {
+      const db = new DatabaseSync(path.join(dir, role, 'store.sqlite'), { readOnly: true });
+      try {
+        return db.prepare(sql).all();
+      } finally {
+        db.close();
+      }
+    };
+    const wish = () => read('a', 'SELECT wish_id,selected_ms,state FROM wishes')[0]!;
+    const id = wish().wish_id;
+    expect(wish()).toMatchObject({ selected_ms: 5200, state: 'waiting' });
+    await switchRole(page, 'Jo');
+    const right = 'Across the table',
+      wrong = 'Beside the board';
+    for (const [i, label] of (rightFirst ? [right, wrong] : [wrong, right]).entries()) {
+      if (i) {
+        page = await open();
+        await visit(page, 'Events');
+        await page.getByRole('link', { name: /The drawing/ }).click();
+      }
+      flags.lost = true;
+      hold = new Promise<void>((resolve) => {
+        unblock = resolve;
+      });
+      const added = page.waitForResponse('**/api/demo/add');
+      await page
+        .locator('.demo-arrivals article')
+        .filter({ hasText: label })
+        .getByRole('button', { name: 'Add to Box' })
+        .click();
+      expect((await added).status()).toBe(202);
+      await page.close();
+      expect(context.pages()).toHaveLength(0);
+      const closed = Date.now();
+      unblock();
+      await expect
+        .poll(() => read('b', 'SELECT checked FROM demo_checks WHERE checked IS NOT NULL').length, {
+          timeout: 20000,
+        })
+        .toBe(i + 1);
+      const reviews = read('b', 'SELECT wish_alias FROM reviews');
+      const matches = i || rightFirst ? 1 : 0;
+      expect(reviews).toHaveLength(matches);
+      expect(wish()).toMatchObject({ wish_id: id, state: matches ? 'review' : 'incomplete' });
+      const checks = read('b', 'SELECT checked,outcome FROM demo_checks ORDER BY rowid');
+      expect(Date.parse(String(checks[i]!.checked))).toBeGreaterThanOrEqual(closed);
+      expect(flags.uploads).toBe(i + 1);
+      if (matches) expect(reviews[0]!.wish_alias).toEqual(id);
+      console.log('US2 queued', { closed, checks, matches, beforeReturn: Date.now() });
+      server.off('request', demo.app);
+      await demo.stop();
+      demo = await start();
+      server.on('request', demo.app);
+    }
+    page = await open();
+    await visit(page, 'Inbox');
+    await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Inspect privately' }).click();
+    if (rightFirst) {
+      const stale = await open();
+      await visit(stale, 'Inbox');
+      await stale.getByRole('button', { name: 'Inspect privately' }).click();
+      await expect(stale.getByRole('button', { name: 'Decline request' })).toBeVisible();
+      await page.getByRole('button', { name: 'Decline request' }).click();
+      await expect(page.locator('p.cs-status').filter({ hasText: 'Request declined.' })).toBeVisible();
+      const response = stale.waitForResponse('**/decision');
+      await stale.getByRole('button', { name: 'Decline request' }).click();
+      expect([403, 404, 409, 410]).toContain((await response).status());
+      await stale.close();
+    } else {
+      await page.getByLabel('Cut start (s)').fill('4');
+      await page.getByLabel('Cut end (s)').fill('10');
+      await page.getByRole('button', { name: 'Preview cut' }).click();
+      await page.getByRole('button', { name: 'Play preview with sound' }).click();
+      await page.getByLabel(/I reviewed the picture/).check();
+      await page.getByLabel(/I can see/).check();
+      await page.getByRole('button', { name: 'Share 6 seconds with Alex' }).click();
+      await page.getByRole('button', { name: 'Revoke access' }).click();
+    }
+    await switchRole(page, 'Alex');
+    await page.close();
+    page = await open();
+    await visit(page, 'Wishes');
+    await expect(page.getByText(question, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'View history' }).press('Enter');
+    await expect(page.locator('.cs-history')).toBeVisible();
+    await expect(page.locator('.cs-history')).toContainText('New recording check');
+    if (!rightFirst) await expect(page.locator('.cs-history')).toContainText('No clear match');
+    await expect(page.locator('.cs-history time').first()).toHaveAttribute('datetime', /T/);
+    await expect(page.locator('.cs-wish-list')).toContainText('Marked at 5.2 s');
+    await expect(page.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('return.png'), fullPage: true, scale: 'css' });
+  } finally {
+    unblock?.();
+    await context.close();
+    server.closeAllConnections();
+    server.close();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test('US2 an independent account wake cold starts after the event pages close', async ({ browser }, info) => {
+  const natural = process.env.COUNTERSHOT_REAL_IDLE === '1';
+  const interruptRun = !natural && !!info.project.use.isMobile;
+  const wait = natural ? 901000 : 1200;
+  test.setTimeout(wait + 95000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-cold-'));
+  const folder = path.join(root, 'folder');
+  fs.mkdirSync(folder);
+  const env = {
+    ...process.env,
+    COUNTERSHOT_WAKE_TOKEN: randomBytes(32).toString('hex'),
+    COUNTERSHOT_WAKE_STOP: String(Date.now() + 1800000),
+  };
+  let child: ReturnType<typeof fork> | undefined;
+  let port: Promise<number> | undefined;
+  let advance = 0;
+  const start = async () => {
+    child = fork('dist/tests/support/idle-account.js', [root, origin, String(advance)], {
+      windowsHide: true,
+      env,
+      execArgv: [],
+    });
+    child.once('exit', (code) => {
+      if (code === 73) {
+        advance += 125000;
+        child = port = undefined;
+      }
+    });
+    const [number] = await once(child, 'message');
+    return Number(number);
+  };
+  const stop = async () => {
+    if (!child) return;
+    const ended = once(child, 'exit');
+    child.disconnect();
+    await ended;
+    child = port = undefined;
+  };
+  const cold: string[] = [];
+  const proxy = createServer(async (req, res) => {
+    if (!port) cold.push(req.url!);
+    port ??= start();
+    const upstream = request(
+      { host: '127.0.0.1', port: await port, method: req.method!, path: req.url!, headers: req.headers },
+      (r) => {
+        res.writeHead(r.statusCode!, r.headers);
+        r.pipe(res);
+      },
+    );
+    upstream.on('error', () => res.writeHead(502).end());
+    req.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const addr = proxy.address();
+  if (!addr || typeof addr === 'string') throw Error();
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+  const link = (p: Page, name: string) => p.getByRole('link', { name, exact: true }).last();
+  const signup = async (p: Page, name: string) => {
+    await p.getByLabel('Your name').fill(name);
+    await p.getByLabel('Username').fill(name.toLowerCase());
+    await p.getByLabel('Password', { exact: true }).fill('local disposable password');
+    await btn(p, 'Create account').click();
+    await expect(p.getByRole('heading', { name: 'Welcome, ' + name + '.' })).toBeVisible({ timeout: 15000 });
+  };
+  const contexts = await Promise.all(
+    [0, 1].map(() => browser.newContext({ viewport: info.project.use.viewport! })),
+  );
+  const read = (sql: string) => {
+    const db = new DatabaseSync(path.join(root, 'vol', 'accounts.sqlite'), { readOnly: true });
+    try {
+      return db.prepare(sql).all();
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    const a = await contexts[0]!.newPage(),
+      b = await contexts[1]!.newPage();
+    await a.goto(origin);
+    await link(a, 'Create account').click();
+    await signup(a, 'Alice');
+    await btn(a, 'Add my videos').click();
+    await a.locator('input[type=file]').setInputFiles('fixtures/cleared/room-01.mp4');
+    await btn(a, 'Add recording').click();
+    await expect(a.locator('.cs-recording-item')).toHaveCount(1, { timeout: 15000 });
+    if (interruptRun) {
+      await btn(a, 'Turn on private discovery').click();
+      await a.getByLabel('Name your wish (optional)').fill('My other view of the drawing');
+      await a.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+      await btn(a, 'Search my library').click();
+      await btn(a, 'Keep looking').click();
+      await expect(btn(a, 'Cancel wish')).toBeVisible();
+    }
+    await visit(a, 'Events');
+    await link(a, 'Create event').click();
+    await a.getByLabel('Event name').fill('Drawing workshop');
+    await a.getByLabel(/Allow sound searches/).check();
+    await btn(a, 'Create event').click();
+    await btn(a, 'Create invitation link').click();
+    await b.goto(await a.getByLabel('Invitation link', { exact: true }).inputValue());
+    await signup(b, 'Jon');
+    await btn(b, 'Review event invitation').click();
+    await b.getByLabel(/Allow sound searches/).check();
+    await btn(b, 'Join event').click();
+    await link(b, 'Add videos').click();
+    await b.route('https://account.box.com/**', async (r) => {
+      const url = new URL(r.request().url());
+      const callback = new URL(url.searchParams.get('redirect_uri')!);
+      expect(callback.origin).toBe(origin);
+      callback.searchParams.set('state', url.searchParams.get('state')!);
+      callback.searchParams.set('code', 'fixture');
+      await r.fulfill({ status: 303, headers: { location: callback.href } });
+    });
+    await btn(b, 'Connect Box').click();
+    await btn(b, 'Continue to Box').click();
+    await b.getByLabel('All videos I own').check();
+    await btn(b, 'Add to library').click();
+    await expect(b.getByText(/0 videos · Checked/)).toBeVisible({ timeout: 12000 });
+    await link(a, 'Open event').click();
+    await link(a, 'Find another angle').click();
+    const mark = a.getByRole('slider', { name: /Marked instant/ });
+    await mark.press('Home');
+    for (let i = 0; i < 5; i++) await mark.press('PageUp');
+    const instant = Number(await mark.inputValue());
+    await a.getByLabel('Private note').fill('Who caught the drawing?');
+    await a.getByLabel(/Allow Test provider/).check();
+    await btn(a, 'Search this event').click();
+    await btn(a, 'Keep looking').click();
+    await expect(a.getByText(/Watching for new recordings/)).toBeVisible();
+    const wish = read('SELECT id FROM event_wishes')[0]!.id;
+    await a.screenshot({ path: info.outputPath('waiting.png'), fullPage: true, scale: 'css' });
+    await Promise.all([a.close(), b.close()]);
+    await stop();
+    for (const c of contexts) await c.close();
+    const closed = Date.now();
+    expect(contexts.flatMap((c) => c.pages())).toHaveLength(0);
+    if (!natural) {
+      advance = 901000;
+      fs.writeFileSync(path.join(root, interruptRun ? 'interrupt' : 'outage'), '');
+    }
+    const wake = promisify(execFile)(
+      process.execPath,
+      ['tests/support/idle-wake.mjs', origin, String(wait)],
+      { env, windowsHide: true },
+    );
+    expect(child).toBeUndefined();
+    if (natural) await new Promise((resolve) => setTimeout(resolve, 60000));
+    fs.copyFileSync('fixtures/cleared/seat-01.mp4', path.join(folder, 'arrival.mp4'));
+    const arrival = Date.now();
+    console.log('US2 idle', { closed, arrival, wait });
+    let receipt = JSON.parse((await wake).stdout);
+    if (interruptRun) {
+      expect(receipt.recovered).toBe(1);
+      expect(receipt.attempts).toBe(2);
+    } else if (!natural) {
+      expect(receipt.deferred).toBe(2);
+      expect(read('SELECT wish FROM event_clips')).toHaveLength(0);
+      expect(JSON.parse(String(read('SELECT data FROM event_wishes')[0]!.data)).status).toBe('interrupted');
+      await stop();
+      advance += 901000;
+      receipt = JSON.parse(
+        (
+          await promisify(execFile)(process.execPath, ['tests/support/idle-wake.mjs', origin, '0'], {
+            env,
+            windowsHide: true,
+          })
+        ).stdout,
+      );
+    }
+    const clips = read("SELECT wish FROM event_clips WHERE state='pending'");
+    const result = JSON.parse(String(read('SELECT data FROM event_wishes')[0]!.data));
+    console.log('US2 cold receipt', {
+      receipt,
+      reviews: clips.length,
+      sameWish: clips[0]?.wish === wish,
+      beforeReturn: Date.now(),
+      instant,
+      trigger: result.history.at(-1).trigger,
+    });
+    expect(cold).toEqual(
+      natural ? ['/', '/internal/reconcile'] : ['/', '/internal/reconcile', '/internal/reconcile'],
+    );
+    expect(receipt.completed).toBeGreaterThanOrEqual(2);
+    expect(receipt.deferred).toBe(0);
+    expect(receipt.started).toBeGreaterThanOrEqual(arrival + (interruptRun ? 901000 : advance));
+    expect(receipt.finished).toBeLessThanOrEqual(Date.now() + advance);
+    expect(clips).toEqual([{ wish }]);
+    expect(result.instantMs).toBe(instant);
+    expect(result.history.at(-1).trigger).toBe('scheduled');
+    expect(contexts.flatMap((c) => c.pages())).toHaveLength(0);
+    contexts.splice(
+      0,
+      2,
+      ...(await Promise.all([0, 1].map(() => browser.newContext({ viewport: info.project.use.viewport! })))),
+    );
+    const returning = await contexts[0]!.newPage();
+    await returning.goto(origin);
+    await signIn(returning, 'alice', 'local disposable password');
+    if (interruptRun) {
+      await visit(returning, 'Wishes');
+      await returning.locator('.solo-history summary').click();
+      const history = returning.locator('.solo-history');
+      await expect(history).toContainText('Scheduled check');
+      await expect(history).toContainText('No new recordings to compare.');
+      await expect(btn(returning, 'Show both sides')).toHaveCount(0);
+      await returning.screenshot({
+        path: info.outputPath('private-history.png'),
+        scale: 'css',
+        fullPage: true,
+      });
+      await btn(returning, 'Cancel wish').click();
+      await expect(btn(returning, 'Cancel wish')).toHaveCount(0);
+    }
+    await visit(returning, 'Events');
+    await returning.getByRole('link', { name: /Drawing workshop/ }).click();
+    await returning.getByText('Search history and settings').click();
+    await expect(returning.getByText(/Scheduled check/).first()).toBeVisible();
+    await expect(returning.getByText('Who caught the drawing?')).toBeVisible();
+    await returning.screenshot({ path: info.outputPath('scheduled.png'), scale: 'css', fullPage: true });
+    const owner = await contexts[1]!.newPage();
+    await owner.goto(origin);
+    await signIn(owner, 'jon', 'local disposable password');
+    await visit(owner, 'Events');
+    await owner.getByRole('link', { name: /Ready for review/ }).click();
+    await expect(owner.getByRole('link', { name: /Only you can see this/ })).toHaveCount(1);
+    await expect(owner.getByText(/Who caught the drawing/)).toHaveCount(0);
+  } finally {
+    for (const c of contexts) await c.close();
+    proxy.closeAllConnections();
+    proxy.close();
+    await stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 });
+  }
+});
+
+test('US2 cancellation or visit expiry during delivery stops a late private review', async ({
+  page,
+}, info) => {
+  test.setTimeout(50000);
+  const expire = !!info.project.use.isMobile;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-retire-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw Error();
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const { box, flags, data } = testFolder();
+  flags.deletion = true;
+  const { index, state } = fakeIndex();
+  let offset = 0;
+  let proceed!: () => void;
+  const held = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  const send = box.request;
+  box.request = async (url, init) => {
+    const response = await send(url, init);
+    if (url.endsWith('/upload/files/content')) await held;
+    return response;
+  };
+  const demo = await demoApplication(
+    root,
+    origin,
+    { boxes: [box], index },
+    Date.now() + 3600000,
+    () => Date.now() + offset,
+    undefined,
+    testPlanner,
+  );
+  server.on('request', demo.app);
+  try {
+    await page.goto(origin);
+    await expect(page.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
+    await visit(page, 'Wishes');
+    await expect(page.getByRole('button', { name: 'Cancel wish' })).toBeVisible();
+    const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
+    await switchRole(page, 'Jo');
+    await page
+      .locator('.demo-arrivals article')
+      .filter({ hasText: 'Across the table' })
+      .getByRole('button', { name: 'Add to Box' })
+      .click();
+    await expect.poll(() => data.size).toBe(1);
+    if (!expire) {
+      await switchRole(page, 'Alex');
+      await page.getByRole('button', { name: 'Cancel wish' }).click();
+      await expect(page.getByRole('button', { name: 'Cancel wish' })).toHaveCount(0);
+      await expect(page.locator('.cs-wish-list')).toContainText(/Closed|isn't available/);
+    }
+    await page.close();
+    if (expire) offset += 46 * 60000;
+    proceed();
+    await demo.tick();
+    const db = new DatabaseSync(path.join(dir, 'b', 'store.sqlite'), { readOnly: true });
+    try {
+      expect(db.prepare('SELECT count(*) n FROM reviews').get()?.n).toBe(0);
+      expect(db.prepare('SELECT count(*) n FROM search_effects').get()?.n).toBe(0);
+    } finally {
+      db.close();
+    }
+    offset = 46 * 60000;
+    await expect
+      .poll(
+        async () => {
+          await demo.tick();
+          return demo.slots.unused().length;
+        },
+        { timeout: 12000 },
+      )
+      .toBe(1);
+    expect(data.size).toBe(0);
+    expect(state.docs.size).toBe(0);
+    console.log('US2 late delivery', { expire, reviews: 0, files: data.size, vectors: state.docs.size });
+  } finally {
+    proceed();
+    server.closeAllConnections();
+    server.close();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 });
+  }
+});
+
+test('US2 visitor scheduled verification is separate from the Add to Box queue', async ({
+  browser,
+}, info) => {
+  test.setTimeout(60000);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-staged-'));
+  const root = path.join(home, '.countershot-demo', 'visitors');
+  fs.mkdirSync(root, { recursive: true });
+  let worker: ReturnType<typeof createServer> | undefined;
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw Error();
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const { box, flags, data } = testFolder();
+  const { index, state } = fakeIndex();
+  const context = await browser.newContext({ viewport: info.project.use.viewport! });
+  flags.deletion = true;
+  let offset = 0;
+  const clock = () => Date.now() + offset;
+  const end = clock() + 3600000;
+  const start = () =>
+    demoApplication(root, origin, { boxes: [box], index }, end, clock, undefined, testPlanner);
+  let demo = await start();
+  server.on('request', demo.app);
+  try {
+    const first = await context.newPage();
+    await first.goto(origin);
+    await expect(first.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
+    await visit(first, 'Wishes');
+    await expect(first.getByText('Waiting for a recording from Jo')).toBeVisible();
+    const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
+    await first.close();
+    server.off('request', demo.app);
+    await demo.stop();
+    const closed = clock();
+    // The private staging tool writes the verified bytes. No browser route,
+    // review, scan, or queue job is created by this external fixture step.
+    const stage = await openOwners(dir, box, index, await clearedMedia(), () => {}, clock, testPlanner);
+    const id = stage.cluster.stores.a.db.prepare('SELECT wish_id FROM wishes').get()!.wish_id;
+    try {
+      await stage.stageForSchedule('seat-01');
+      expect(stage.cluster.stores.b.db.prepare('SELECT 1 FROM reviews').get()).toBeUndefined();
+    } finally {
+      await stage.cluster.stop();
+    }
+    offset = 901000;
+    demo = await start();
+    server.on('request', demo.app);
+    worker = await visitorWorker(root, end, demo.reconcile);
+    const wake = async () =>
+      JSON.parse(
+        (
+          await promisify(execFile)(process.execPath, ['infra/demo-schedule.mjs', '--visitors'], {
+            env: { ...process.env, USERPROFILE: home, HOME: home },
+            windowsHide: true,
+          })
+        ).stdout,
+      );
+    const receipt = await wake();
+    expect(receipt).toMatchObject({ scheduled: 1, queued: 0, deferred: 0 });
+    expect((await wake()).scheduled).toBe(0);
+    expect(context.pages()).toHaveLength(0);
+    const db = new DatabaseSync(path.join(dir, 'b', 'store.sqlite'), { readOnly: true });
+    try {
+      expect(db.prepare('SELECT 1 FROM demo_checks').get()).toBeUndefined();
+      expect(db.prepare('SELECT wish_alias FROM reviews').all()).toEqual([{ wish_alias: id }]);
+      expect(db.prepare('SELECT version FROM arrivals').get()?.version).toBe('21');
+      const scan = db.prepare("SELECT started,finished FROM scans WHERE trigger='scheduled'").get()!;
+      expect(Date.parse(String(scan.started))).toBeGreaterThan(closed);
+      expect(Date.parse(String(scan.finished))).toBeLessThanOrEqual(clock());
+      console.log('US2 scheduled visitor', {
+        closed,
+        receipt,
+        scan,
+        oneOriginalReview: true,
+        beforeReturn: clock(),
+      });
+    } finally {
+      db.close();
+    }
+    const page = await context.newPage();
+    await page.goto(origin);
+    await visit(page, 'Wishes');
+    await page.getByRole('button', { name: 'View history' }).press('Enter');
+    await expect(page.locator('.cs-history')).toBeVisible();
+    await expect(page.locator('.cs-history')).toContainText('Scheduled check');
+    await expect(page.locator('.cs-wish-list')).toContainText('Marked at 5.2 s');
+    await page.screenshot({ path: info.outputPath('scheduled-visitor.png'), scale: 'css', fullPage: true });
+    await switchRole(page, 'Jo');
+    await visit(page, 'Inbox');
+    await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
+    await page.close();
+    offset = 46 * 60000;
+    await demo.tick();
+    expect(data.size).toBe(0);
+    expect(state.docs.size).toBe(0);
+  } finally {
+    worker?.close();
+    await context.close();
+    server.closeAllConnections();
+    server.close();
+    await demo.stop();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 4 });
   }
 });

@@ -1,0 +1,2 @@
+# Independent UTC host, user crontab. The private environment file is mode 0600.
+*/15 * * * * /usr/bin/timeout 175s /usr/bin/node --env-file=/etc/countershot/wake.env /opt/countershot/infra/workspace-schedule.mjs

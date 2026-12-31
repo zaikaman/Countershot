@@ -169,20 +169,38 @@ export async function demoApplication(
   }
   let pending: Promise<void> | undefined,
     again = false;
-  async function drain() {
+  async function drain(scheduled = false) {
+    const receipt = { started: clock(), queued: 0, scheduled: 0, deferred: 0 };
     if (watchdog && !watchdog.inspect().intact) throw unavailable();
     await slots.sweep(dispose);
     for (const visit of slots.active()) {
       if (closing) break;
       try {
         const { owner } = await handle(visit);
-        await owner.queue.run();
+        if (await owner.queue.run()) receipt.queued++;
+        else if (scheduled && (await owner.queue.scheduled()) === 'complete') receipt.scheduled++;
         await owner.cluster.maintain(false);
       } catch {
+        receipt.deferred++;
         console.error('Private sample worker interrupted.');
       }
     }
     watchdog?.heartbeat();
+    return { ...receipt, finished: clock() };
+  }
+  async function reconcile() {
+    if (pending) await pending;
+    if (closing || pending) throw unavailable();
+    const work = drain(true);
+    pending = work
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => {
+        pending = undefined;
+      });
+    return work;
   }
   function tick() {
     if (closing) return;
@@ -190,7 +208,7 @@ export async function demoApplication(
       again = true;
       return pending;
     }
-    pending = drain()
+    pending = drain().then(() => {})
       .catch(() => console.error('Check sample service.'))
       .finally(() => {
         pending = undefined;
@@ -336,7 +354,7 @@ export async function demoApplication(
       const role = v.role;
       const visibleChecks = () => {
         const entries = owner.queue.statuses();
-        return role === 'b' ? entries : entries.map(({ choice: _private, ...publicEntry }) => publicEntry);
+        return role === 'b' ? entries : entries.map(({ choice: _private, arrived: _pin, ...publicEntry }) => publicEntry);
       };
       const records = listOwnerRecordings(owner.cluster.stores[role].db, role);
       if (req.path === '/demo/start' && req.method === 'POST') {
@@ -536,6 +554,7 @@ export async function demoApplication(
   return {
     app,
     tick,
+    reconcile,
     slots,
     async stop() {
       closing = true;

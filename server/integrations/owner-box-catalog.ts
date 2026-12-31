@@ -221,7 +221,7 @@ export function ownerBoxCatalog(db: DatabaseSync, auth: OwnerBoxAuth, clock = Da
     const now = job(b.username);
     check(now && j.generation === b.generation && now.scan === j.scan && now.revision === j.revision);
   }
-  async function step(user: string) {
+  async function step(user: string, held = () => {}) {
     const b = auth.identity(user),
       j = job(user);
     check(j && j.phase === 'scanning');
@@ -236,6 +236,7 @@ export function ownerBoxCatalog(db: DatabaseSync, auth: OwnerBoxAuth, clock = Da
     check(p.parent === null || path[1] === p.parent);
     const { entries, cursor } = await page(b, p.folder, p.cursor);
     const after = await chain(b, p.folder, scope);
+    held();
     check(after.join('/') === path.join('/'));
     return atomic(db, () => {
       assert(b, j);

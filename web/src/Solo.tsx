@@ -120,6 +120,26 @@ function WishRow({
             {wish.status === 'waiting' && <span>Until {human(wish.deadlineAt)}</span>}
           </small>
         )}
+        {!!wish.history?.length && (
+          <details className="solo-history">
+            <summary>Search history</summary>
+            {[...wish.history].reverse().map((entry, i) => (
+              <p key={i}>
+                <strong>
+                  {entry.trigger === 'scheduled'
+                    ? 'Scheduled check'
+                    : entry.trigger === 'manual'
+                      ? 'Manual check'
+                      : 'Immediate check'}
+                </strong>
+                {' · '}
+                <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+                <br />
+                {entry.message}
+              </p>
+            ))}
+          </details>
+        )}
       </div>
       <div className="solo-actions">
         {wish.match && (
@@ -532,6 +552,8 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 </p>
                 <a className="cs-button cs-button--primary" href="#recordings">Check Box in Library</a>
               </>
+            ) : state.status === 'interrupted' && pending.length ? (
+              <p role="status">Check interrupted. {state.nextCheckAt ? 'We’ll retry automatically.' : 'Choose Check now to try again.'}</p>
             ) : pending.length ? (
               <p>We check for new recordings even when you close this tab.</p>
             ) : !state.wishes.length ? (
@@ -543,7 +565,7 @@ export function Solo({ client, page, recordings, selected, tracks, name, inbox, 
                 </p>
               )
             )}
-            {state.nextCheckAt && <p className="cs-muted">Next library check {human(state.nextCheckAt)}</p>}
+            {state.nextCheckAt && <p className="cs-muted">Next library check due {human(state.nextCheckAt)}. It may start later if the service is busy.</p>}
           </div>
           {state.wishes.map(showWish)}
           {!state.wishes.length && (

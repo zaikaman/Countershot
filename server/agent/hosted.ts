@@ -39,12 +39,20 @@ export function hostedPlanner(origin: string | undefined, token: string | undefi
     }
     return (await boundedJson(response, 512)) as { model: string; provider: string; action?: Strategy };
   };
+  let retryReadiness = false;
+  async function verify(signal = AbortSignal.timeout(15000)) {
+    retryReadiness = true;
+    const { model, provider } = await call('/ready', signal);
+    if (model !== hostedModel || provider !== hostedProvider) throw Error('Planning provider changed');
+    retryReadiness = false;
+  }
   const setup: ModelSetup = {
     mode: 'relay',
     provider: hostedProvider,
     model: hostedModel,
     async relay(raw, signal) {
       const data = safeSignals(raw);
+      if (retryReadiness) await verify(signal);
       const { action, model, provider } = await call('/plan', signal, JSON.stringify(data));
       if (
         model !== hostedModel ||
@@ -59,9 +67,6 @@ export function hostedPlanner(origin: string | undefined, token: string | undefi
   };
   return {
     setup,
-    async verify() {
-      const { model, provider } = await call('/ready', AbortSignal.timeout(15000));
-      if (model !== hostedModel || provider !== hostedProvider) throw Error('Planning provider changed');
-    },
+    verify,
   };
 }

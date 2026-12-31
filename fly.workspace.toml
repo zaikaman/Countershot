@@ -9,6 +9,8 @@ kill_timeout = "30s"
 [env]
   COUNTERSHOT_ORIGIN = "https://countershot.fly.dev"
   COUNTERSHOT_REGISTRATION = "public"
+  # External schedule in infra/workspace-schedule.cron.txt. The token is a separate secret.
+  COUNTERSHOT_WAKE_INTERVAL = "900"
 
 [[mounts]]
   source = "countershot_data"

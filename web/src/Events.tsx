@@ -552,11 +552,36 @@ function Wish({ w, event: g, feed, recordings, client }: Detail & { w: EventWish
       </div>
       <details>
         <summary>Search history and settings</summary>
-        {w.history.map((h, i) => (
-          <p key={i}>
-            {date(h.at)} · {h.message}
+        {w.nextCheck !== null && w.nextCheck < w.expiry && w.status !== 'searching' && (
+          <p>
+            {w.status === 'interrupted' ? 'Retry' : 'Next check'} due {date(w.nextCheck)}. It may start later
+            if the service is busy.
           </p>
-        ))}
+        )}
+        {w.status === 'interrupted' && w.nextCheck === null && (
+          <p>Automatic checks paused. Choose Check again to retry.</p>
+        )}
+        <ol className="cs-history">
+          {[...w.history].reverse().map((h, i) => (
+            <li key={i}>
+              <div>
+                <strong>
+                  {h.trigger === 'scheduled'
+                    ? 'Scheduled check'
+                    : h.trigger === 'immediate'
+                      ? 'Immediate check'
+                      : h.trigger === 'retry'
+                        ? 'Automatic retry'
+                        : h.trigger === 'manual'
+                          ? 'Your request'
+                          : 'Search update'}
+                </strong>
+                <time dateTime={new Date(h.at).toISOString()}>{new Date(h.at).toLocaleString()}</time>
+              </div>
+              {h.message}
+            </li>
+          ))}
+        </ol>
         <p>
           Only you see this search. {w.automatic ? 'New recordings trigger another check. ' : ''}Expires{' '}
           {date(w.expiry)}.

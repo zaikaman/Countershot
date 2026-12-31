@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { visitorAvailability } from './demo/host.js';
 import path from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { reconciliation, type Lease } from './reconciliation.js';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import { assertSafeBootstrapRoot, renewInvitations, type BootstrapMaterial } from '../scripts/bootstrap.js';
 import { createSessionHandlers } from './http/session.js';
@@ -53,7 +54,10 @@ export function createWorkspaces(
   model?:ModelSetup,
   demoOrigin?: string,
   demoRelease?: string,
+  wakeToken?: string,
 ) {
+  if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
+    throw Error('Invalid scheduler credential');
   const address = new URL(origin);
   if (
     address.origin !== origin ||
@@ -98,17 +102,17 @@ export function createWorkspaces(
       console.error('Recording cleanup will retry on the next pass.');
     }
   });
-  const box = boxConfig ? ownerBox(db, origin, boxConfig, library, room, () => {
-    solo.queue();
-    events.changed();
-  }) : undefined;
+  const box = boxConfig ? ownerBox(db, origin, boxConfig, library, room, (immediate = true, username) => {
+    if (immediate) solo.queue();
+    events.changed(immediate,username);
+  }, !!wakeToken) : undefined;
   // A missing Box configuration must not turn a previously connected collection into a complete one.
   const savedBox = !box && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='box_sync'").get()
     ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
     : undefined;
   const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
-  const solo = soloService(db, Date.now, undefined, complete, model, box?.pausedVersions ?? library.boxVersions);
-  const events = eventService(root, db, room, Date.now, undefined, model, complete);
+  const solo = soloService(db, Date.now, undefined, complete, model, box?.pausedVersions ?? library.boxVersions, undefined, !!wakeToken);
+  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken);
   const films = box && boxConfig?.exports
     ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)
     : undefined;
@@ -121,40 +125,69 @@ export function createWorkspaces(
   const limits = new Map<string, number>();
   let closing = false;
   let pending: Promise<void> | undefined;
-  async function maintain() {
+  const scheduler = reconciliation(
+    db,
+    `
+    ${box || savedBox ? "SELECT 'box' kind, username subject, due FROM box_sync UNION ALL" : ''}
+    SELECT 'event' kind, id subject, due FROM event_wishes
+    UNION ALL SELECT 'solo', username, CASE WHEN failures<3 AND (done=0 OR EXISTS(
+      SELECT 1 FROM solo_wishes w WHERE w.username=solo_jobs.username AND json_extract(value,'$.deadlineAt')>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      AND json_extract(value,'$.status')='waiting')) THEN due END FROM solo_jobs
+    UNION ALL SELECT 'pair',workspace,0 FROM members WHERE role='b'`,
+  );
+  async function scheduled(lease: Lease) {
+    if (closing) return;
+    switch (lease.kind) {
+      case 'box':
+        return box?.reconcile(lease);
+      case 'event':
+        return events.reconcile(lease);
+      case 'solo':
+        return solo.reconcile(lease);
+      case 'pair':
+        await maintainPair(lease.subject, true, lease);
+        lease.commit('complete');
+    }
+  }
+  async function maintainPair(workspace: string, scan: boolean, lease?: Lease) {
+    const handle = await pool.acquire(workspace);
+    try {
+      lease?.check();
+      library.sync(workspace, handle.cluster);
+      await handle.cluster.maintain(scan, lease?.check);
+      if (reverseExists(workspace)) {
+        const other = await pool.acquire(path.join(workspace, 'reverse'));
+        try {
+          lease?.check();
+          const enabled = library.sync(workspace, handle.cluster, other.cluster);
+          await other.cluster.maintain(enabled && scan, lease?.check);
+        } finally {
+          other.release();
+        }
+      }
+    } finally {
+      handle.release();
+    }
+  }
+  async function maintain(allowScan = true) {
     db.prepare('DELETE FROM access_tokens WHERE expiry<=?').run(Date.now());
     groups.sweep();
-    const scan = Math.floor(Date.now() / 300000) % 3 === 0;
+    const scan = allowScan && !wakeToken && Math.floor(Date.now() / 300000) % 3 === 0;
     for (const pair of db.prepare("SELECT workspace FROM members WHERE role='b'").all()) {
       if (closing) return;
       try {
-        const handle = await pool.acquire(String(pair.workspace));
-        try {
-          library.sync(String(pair.workspace), handle.cluster);
-          await handle.cluster.maintain(scan);
-          if (reverseExists(String(pair.workspace))) {
-            const other = await pool.acquire(path.join(String(pair.workspace), 'reverse'));
-            try {
-              const enabled = library.sync(String(pair.workspace), handle.cluster, other.cluster);
-              await other.cluster.maintain(enabled && scan);
-            } finally {
-              other.release();
-            }
-          }
-        } finally {
-          handle.release();
-        }
+        await maintainPair(String(pair.workspace), scan);
       } catch {
         console.error('Workspace maintenance interrupted. Will retry on the next pass.');
       }
     }
   }
-  const tick = () => {
-    pending ??= maintain().finally(() => {
+  const tick = (allowScan = true) => {
+    pending ??= maintain(allowScan).finally(() => {
       pending = undefined;
     });
   };
-  tick();
+  if (!wakeToken) tick(false);
   const timer = setInterval(tick, 300000);
   const reset = setInterval(() => limits.clear(), 60000);
   timer.unref();
@@ -188,6 +221,38 @@ export function createWorkspaces(
   app.enable('strict routing');
   app.disable('x-powered-by');
   app.use(noStoreHeaders);
+  app.post(
+    '/internal/reconcile',
+    (req, _res, next) => {
+      if (
+        closing ||
+        !wakeToken ||
+        req.headers.host !== address.host ||
+        req.originalUrl !== '/internal/reconcile' ||
+        ['origin', 'cookie', 'sec-fetch-site', 'referer'].some((key) => key in req.headers) ||
+        !timingSafeEqual(
+          Buffer.from(digest(req.get('authorization') ?? '')),
+          Buffer.from(digest('Bearer ' + wakeToken)),
+        )
+      )
+        throw new ApiError('forbidden', 'Scheduler access denied.', 'Check the service identity.');
+      next();
+    },
+    strictJsonBody({ maxBytes: 256 }),
+    async (req, res) => {
+      const { runId, limit } = assertExactKeys(req.body, ['runId', 'limit']);
+      if (
+        typeof runId !== 'string' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(runId) ||
+        typeof limit !== 'number' ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 12
+      )
+        throw new ApiError('bad_request', 'Invalid wake.', 'Check the run ID and batch size.');
+      res.json(await scheduler.run({ runId, limit }, scheduled));
+    },
+  );
   app.use((req, res, next) => {
     if (hosted) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
@@ -507,7 +572,7 @@ export function createWorkspaces(
           res.once('finish', () => {
             if (res.statusCode < 300) {
               solo.queue();
-              if(req.method!=='PUT')events.changed();
+              if(req.method!=='PUT')events.changed(true,user);
             }
           });
         if (req.method === 'PUT' || req.method === 'DELETE') limit('write:' + user, 240);

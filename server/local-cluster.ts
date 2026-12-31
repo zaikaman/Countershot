@@ -33,12 +33,22 @@ export interface LocalCluster {
   peerSecrets: BootstrapMaterial['serviceSecrets'];
   stores: { a: RoleDatabaseHandle; b: RoleDatabaseHandle; c: RoleDatabaseHandle };
   apps: Record<'a' | 'b', import('express').Express>;
-  maintain(scan: boolean): Promise<void>;
-  checkArrival(): Promise<boolean>;
+  maintain(scan: boolean, check?: () => void): Promise<void>;
+  checkArrival(check?: () => void, id?: string): Promise<boolean>;
   stop(): Promise<void>;
 }
 
+// server.close() can wait for a speculative TCP connection that has never
+// sent a request. Retiring a visit must release its stores even in that case.
+const preconnected = new WeakMap<http.Server, Set<import('node:net').Socket>>();
 function listen(server: http.Server, port: number): Promise<number> {
+  const unused = new Set<import('node:net').Socket>();
+  preconnected.set(server, unused);
+  server.on('connection', (socket) => {
+    unused.add(socket);
+    socket.once('close', () => unused.delete(socket));
+  });
+  server.prependListener('request', (request) => unused.delete(request.socket));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
@@ -54,7 +64,10 @@ function listen(server: http.Server, port: number): Promise<number> {
 }
 
 function closeServer(server: http.Server): Promise<void> {
-  return new Promise((resolve) => server.close(() => resolve()));
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    for (const socket of preconnected.get(server) ?? []) socket.destroy();
+  });
 }
 
 export async function startLocalCluster(options: {
@@ -269,11 +282,11 @@ export async function startLocalCluster(options: {
       peerSecrets: secrets,
       stores: { a: storeA, b: storeB, c: storeC },
       apps: { a: appA, b: appB },
-      checkArrival: () => runScan(
+      checkArrival: (check,id) => runScan(
         { db: storeB.db, clock, peer: peerB.searchPeer, consentPeer: peerB.consentPeer },
-        'arrival',
+        'arrival', { ...(check && { check }), ...(id && { id }) },
       ),
-      async maintain(scan) {
+      async maintain(scan,check) {
         expireScopes(storeA.db, clock);
         expireScopes(storeB.db, clock);
         expireQueriesOnC(storeC.db, clock());
@@ -281,11 +294,14 @@ export async function startLocalCluster(options: {
         await reconcileScope(storeA.db, clock, peerA.consentPeer);
         await reconcileScope(storeB.db, clock, peerB.consentPeer);
         await runCleanupSweep(storeC.db, clock);
-        if (scan)
-          await runScan(
+        if (scan) {
+          check?.();
+          const done = await runScan(
             { db: storeB.db, clock, peer: peerB.searchPeer, consentPeer: peerB.consentPeer },
-            'scheduled',
+            'scheduled', check ? {check} : {},
           );
+          if (check && !done) throw Error('Scheduled comparison deferred');
+        }
       },
       stop: async () => {
         if (!storeA.db.isOpen) return;

@@ -1,3 +1,4 @@
+import { nextWake, type Lease, type Outcome } from './reconciliation.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
@@ -92,6 +93,7 @@ export function eventService(
   sampleExpiry?: number,
   model?:ModelSetup,
   complete: (user: string) => boolean = () => true,
+  externalWake = false,
 ) {
   if(model && (!model.provider || !model.model || model.mode!=='relay'|| !model.relay))throw Error('Event agent unavailable');
   const dir = path.join(root, 'event-cuts');
@@ -288,10 +290,11 @@ export function eventService(
     corpus = w.corpus,
     attempts = 0,
     expiry = w.expiry,
+    trigger: EventWish['history'][number]['trigger'] = 'manual',
   ) {
     const d = data(w);
-    if (d.status !== status || corpus !== w.corpus)
-      d.history = [...d.history, { at: clock(), message }].slice(-24);
+    if (d.status !== status || corpus !== w.corpus || trigger === 'scheduled' || attempts > 0)
+      d.history = [...d.history, { at: clock(), message, trigger }].slice(-24);
     d.status = status;
     current(
       db
@@ -307,46 +310,78 @@ export function eventService(
         members(event).map((m) => [m.id, complete(m.username), videos(m.username).map((v) => [v.versionId, v.sha256])]),
       ),
     );
-  async function scan(w: Wish) {
+  const nextAutomatic = () => (externalWake ? nextWake(clock()) : clock() + 30000);
+  async function scan(w: Wish, lease?: Lease) {
+    const trigger = lease ? 'scheduled' : w.attempts ? 'retry' : 'immediate';
+    const finish = (outcome: Outcome, write: () => void) =>
+      lease ? lease.commit(outcome, write) : atomic(db, write);
     const requester = member(w.member)!;
     const signature = snapshot(requester.event),
       d = data(w);
-    const guard = () =>
+    const guard = () => {
+      lease?.check();
       current(!stopped && wish(w.id)?.revision === w.revision && snapshot(requester.event) === signature);
+    };
     // An unavailable library cannot supply a reliable winner or a completed miss.
     // Leave other owners independent and keep the unavailable owner's identity private.
     const peers = members(requester.event).filter((m) => m.id !== requester.id);
     const available = peers.filter((m) => complete(m.username));
     const incomplete = available.length !== peers.length;
     const interrupted = () => {
-      const due = d.automatic ? clock() + 30000 : null;
-      change(w, 'interrupted', 'Some recordings could not be checked.', due, signature);
+      const due = d.automatic ? nextAutomatic() : null;
+      change(w, 'interrupted', 'Some recordings could not be checked.', due, signature, 0, w.expiry, trigger);
     };
-    if (w.corpus === signature && w.attempts === 0 && d.automatic) {
-      db.prepare('UPDATE event_wishes SET due=? WHERE id=?').run(clock() + 30000, w.id);
-      return;
-    }
-    if (!complete(requester.username) || (incomplete && !available.length)) {
-      interrupted();
-      return;
+    if (!complete(requester.username) || (incomplete && !available.length))
+      return finish('deferred', interrupted);
+    if (w.corpus === signature && w.attempts === 0 && d.automatic && !incomplete) {
+      return finish('complete', () => {
+        guard();
+        if (lease)
+          change(
+            w,
+            'waiting',
+            'No new recordings to compare.',
+            nextAutomatic(),
+            signature,
+            0,
+            w.expiry,
+            trigger,
+          );
+        else db.prepare('UPDATE event_wishes SET due=? WHERE id=?').run(nextAutomatic(), w.id);
+      });
     }
     try {
       const source = videos(requester.username).find((v) => v.versionId === w.version);
       current(source);
       const from = await indexVideo(source, guard);
-      let focus={startMs:d.startMs,endMs:d.endMs,instantMs:d.instantMs};
-      if(model || d.planner) {
+      let focus = { startMs: d.startMs, endMs: d.endMs, instantMs: d.instantMs };
+      if (model || d.planner) {
         try {
-          if(!model||!d.planner||d.planner!==model.provider)throw conflict();
+          if (!model || !d.planner || d.planner !== model.provider) throw conflict();
           // Only the requester's source contributes to planning. Reuse the durable plan for later arrivals.
-          const plan=await planSelection(db,model,w.id,d.question,focus,source.privatePath,()=>{guard();return true;});
+          const plan = await planSelection(db, model, w.id, d.question, focus, source.privatePath, () => {
+            guard();
+            return true;
+          });
           guard();
-          focus=plan.window;
-          d.strategy=plan.strategy;
-          w={...w,data:JSON.stringify(d)};
-        }catch{
+          focus = plan.window;
+          d.strategy = plan.strategy;
+          w = { ...w, data: JSON.stringify(d) };
+        } catch {
           guard();
-          change(w,'interrupted','The search agent was unavailable. No comparison ran.',null,'',w.attempts+1);
+          const retry = d.automatic && w.attempts < 2 ? nextAutomatic() : null;
+          finish('deferred', () =>
+            change(
+              w,
+              'interrupted',
+              'The search agent was unavailable. No comparison ran.',
+              retry,
+              '',
+              w.attempts + 1,
+              w.expiry,
+              trigger,
+            ),
+          );
           return;
         }
       }
@@ -358,8 +393,11 @@ export function eventService(
         for (const v of videos(m.username)) pool.push(await indexVideo(v, guard));
         let result = await findAngle(from, pool, focus, guard, clock);
         guard();
-        if((focus.startMs!==d.startMs||focus.endMs!==d.endMs) && (result.status==='weak'||result.status==='miss'))
-          result=await findAngle(from,pool,d,guard,clock);
+        if (
+          (focus.startMs !== d.startMs || focus.endMs !== d.endMs) &&
+          (result.status === 'weak' || result.status === 'miss')
+        )
+          result = await findAngle(from, pool, d, guard, clock);
         guard();
         if (result.status === 'incomplete') throw conflict();
         if (result.match) {
@@ -373,7 +411,7 @@ export function eventService(
           });
         } else if (result.status !== 'miss' && result.status !== 'copy') unclear = true;
       }
-      atomic(db, () => {
+      finish(incomplete ? 'deferred' : 'complete', () => {
         guard();
         for (const p of proposals) propose(w, p.m, p.video, p.instant, p.start, p.end);
         if (incomplete) return interrupted();
@@ -384,37 +422,60 @@ export function eventService(
           w,
           waiting ? 'waiting' : unclear ? 'uncertain' : 'miss',
           waiting
-            ? 'Checked the latest event recordings.'
+            ? unclear
+              ? 'The sound was unclear. Still looking for another recording.'
+              : 'Checked the latest event recordings.'
             : unclear
               ? 'Try a clearer sound.'
               : 'Checked the event. No shared angle yet.',
-          waiting ? clock() + 30000 : null,
+          waiting ? nextAutomatic() : null,
           signature,
+          0,
+          w.expiry,
+          trigger,
         );
       });
     } catch {
+      lease?.check();
       if (!stopped && wish(w.id)?.revision === w.revision) {
         // A newer upload or membership change supersedes this snapshot.
         // It is new work, not a failed attempt against a stable library.
         if (snapshot(requester.event) !== signature) {
           db.prepare('UPDATE event_wishes SET due=?,attempts=0 WHERE id=?').run(clock(), w.id);
-          again = true;
+          if (!lease) again = true;
           return;
         }
         const tries = w.attempts + 1;
-        change(
-          w,
-          'interrupted',
-          'The check was interrupted.',
-          tries < 3 ? clock() + 15000 * 2 ** (tries - 1) : null,
-          '',
-          tries,
+        finish('deferred', () =>
+          change(
+            w,
+            'interrupted',
+            'The check was interrupted.',
+            tries < 3 ? (externalWake ? nextAutomatic() : clock() + 15000 * 2 ** (tries - 1)) : null,
+            '',
+            tries,
+            w.expiry,
+            trigger,
+          ),
         );
       }
     }
   }
   let pending: Promise<void> | undefined;
   let again = false;
+  const scheduled = new Set<string>();
+  async function reconcile(lease: Lease) {
+    cleanup();
+    const w = wish(lease.subject);
+    if (!w) return lease.commit('retired');
+    if (pending || scheduled.has(w.id) || w.due === null || w.due > clock()) return;
+    scheduled.add(w.id);
+    try {
+      await scan(w, lease);
+    } finally {
+      scheduled.delete(w.id);
+    }
+  }
   async function drain() {
     cleanup();
     const jobs = many<Wish>(
@@ -423,9 +484,9 @@ export function eventService(
     );
     for (const job of jobs) {
       if (stopped) break;
-      if (wish(job.id)?.revision === job.revision) await scan(job);
+      if (!scheduled.has(job.id) && wish(job.id)?.revision === job.revision) await scan(job);
     }
-    if (jobs.length === 4) again = true;
+    if (jobs.length === 4 && !scheduled.size) again = true;
   }
   function queue() {
     if (stopped) return;
@@ -444,13 +505,15 @@ export function eventService(
       });
     return pending;
   }
-  function changed() {
-    db.prepare('UPDATE event_wishes SET due=? WHERE due IS NOT NULL AND attempts=0').run(clock());
-    setImmediate(queue);
+  function changed(immediate = true, username?:string) {
+    db.prepare(`UPDATE event_wishes SET due=? WHERE due IS NOT NULL AND attempts=0
+      AND (? IS NULL OR member IN (SELECT id FROM event_members WHERE event IN
+        (SELECT event FROM event_members WHERE username=?)))`).run(clock(),username ?? null,username ?? null);
+    if (immediate) setImmediate(queue);
   }
-  const timer = setInterval(queue, 15000);
+  const timer = setInterval(externalWake ? cleanup : queue, 15000);
   timer.unref();
-  setImmediate(queue);
+  if (!externalWake) setImmediate(queue);
   function owned(c: Clip | undefined, user: string, revision: number) {
     if (!c || !wish(c.wish) || member(c.member)?.username !== user || c.state === 'declined') throw denied();
     current(c.revision === revision);
@@ -539,7 +602,7 @@ export function eventService(
           created: now,
           expiry: Math.min(now + 7 * day, sampleExpiry ?? Infinity),
           nextCheck: now,
-          history: [{ at: now, message: 'Looking for the same sound.' }],
+          history: [{ at: now, trigger: 'manual', message: 'Looking for the same sound.' }],
         };
         db.prepare(
           'INSERT INTO event_wishes(id,member,version,data,revision,expiry,due) VALUES(?,?,?,?,1,?,?)',
@@ -818,6 +881,7 @@ export function eventService(
     },
     changed,
     queue,
+    reconcile,
     // Only a freshly provisioned sample library calls this, within its own transaction.
     // Seed the requests, never a comparison result or an owner's decision.
     prepareExample(

@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectBindings } from '../../server/demo/gateway.js';
+import { demoGateways, inspectBindings } from '../../server/demo/gateway.js';
 import { demoIndex, Pinecone } from '../../server/integrations/pinecone.js';
+import { openOwners } from '../../server/demo/owner.js';
+import { clearedMedia } from '../../server/demo/inputs.js';
+import { testPlanner } from '../support/workspace-planner.js';
+import { fakeIndex } from '../support/pinecone.js';
+import { testFolder } from '../support/demo-box.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 const policy = { name_prefix: 'countershot-demo', sprite_labels: ['role:demo'] };
 const root = 'http://sprite.internal/v1/gateway/';
@@ -88,4 +96,75 @@ test('only the demo document gateway can contact its data plane and it rechecks 
   permitted = false;
   await assert.rejects(client.verify());
   assert.equal(calls, 1);
+});
+
+test('a visitor gateway refuses a changed planner binding during arrival or recovery', async (t) => {
+  const original = global.fetch;
+  t.after(() => {
+    global.fetch = original;
+  });
+  global.fetch = async () => Response.json({ connections: [box, index] });
+  const gateway = demoGateways({
+    ...inspectBindings({ connections: [box, index] }),
+    plannerGateway: root + 'custom_api/third',
+  });
+  await assert.rejects(gateway.box());
+});
+
+test('US2 staged visitor input survives restart, scheduled verification, replay and retirement', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-visit-schedule-'));
+  const { box, flags, data } = testFolder();
+  const { index, state } = fakeIndex();
+  const media = await clearedMedia();
+  let now = Date.now();
+  let plans = 0;
+  const start = () =>
+    openOwners(
+      dir,
+      box,
+      index,
+      media,
+      () => {},
+      () => now,
+      {
+        ...testPlanner,
+        relay: async (...args) => {
+          plans++;
+          return testPlanner.relay!(...args);
+        },
+      },
+    );
+  let owner = await start();
+  t.after(async () => {
+    await owner.cluster.stop();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const wish = await owner.prepareWish(await owner.prepare(), now + 2400000);
+  await owner.cluster.stop();
+  owner = await start();
+  await owner.stageForSchedule('seat-01');
+  const pin = data.get('1')!;
+  const db = owner.cluster.stores.b.db;
+  assert.equal(db.prepare('SELECT count(*) n FROM demo_checks').get()?.n, 0);
+  now += 901000;
+  pin.version = '22';
+  await assert.rejects(owner.queue.scheduled());
+  assert.equal(db.prepare('SELECT count(*) n FROM reviews').get()?.n, 0);
+  pin.version = '21';
+  assert.equal(await owner.queue.scheduled(), 'complete');
+  assert.equal(await owner.queue.scheduled(), 'idle');
+  const reviews = db.prepare('SELECT wish_alias,instant_on_b_ms FROM reviews').all();
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0]!.wish_alias, wish.id);
+  assert.ok(Math.abs(Number(reviews[0]!.instant_on_b_ms) - 7200) < 100);
+  assert.equal(plans, 1);
+  assert.ok(state.docs.size > 0);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM scans WHERE trigger='scheduled' AND finished IS NOT NULL").get()?.n,
+    1,
+  );
+  flags.deletion = true;
+  await owner.clear();
+  assert.equal(state.docs.size, 0);
+  assert.equal(data.size, 0);
 });

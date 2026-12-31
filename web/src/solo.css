@@ -311,3 +311,12 @@
     flex-shrink: 1;
   }
 }
+
+.solo-history summary {
+  cursor: pointer;
+  padding-block: .7rem;
+  font-weight: 600;
+}
+.solo-history time {
+  font-variant-numeric: tabular-nums;
+}

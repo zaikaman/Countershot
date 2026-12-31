@@ -1,3 +1,4 @@
+import { nextWake, type Lease } from './reconciliation.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import express, { type Request } from 'express';
@@ -48,6 +49,7 @@ export function soloService(
   model?: ModelSetup,
   pausedVersions = (_user: string) => new Set<string>(),
   preparedScan?: { sourceDigest: string; window: { startMs: number; instantMs: number; endMs: number } },
+  externalWake = false,
 ) {
   if (model) {
     if (!model.provider || !model.relay || model.mode !== 'relay' || !model.model)
@@ -140,20 +142,21 @@ export function soloService(
               : 'indexing',
       nextCheckAt:
         current && checked && current.failures < 3 && open.some((w) => w.status === 'waiting')
-          ? stamp(Math.max(current.due, nextTick))
+          ? stamp(externalWake ? Math.max(current.due,nextWake(clock())) : Math.max(current.due, nextTick))
           : null,
       discoveries: fresh && current.done ? (JSON.parse(current.matches) as SoloMatch[]).filter(available) : [],
       wishes: open,
     };
   }
 
-  function snapshot(user: string, playback?: { source: string; target: string }) {
+  function snapshot(user: string, playback?: { source: string; target: string }, lease?:Lease) {
     const current = job(user);
     if (!current)
       throw new ApiError('forbidden', 'Private discovery is off.', 'Enable it in Discoveries first.');
     const items = videos(user),
       corpus = signature(items);
     function guard() {
+      lease?.check();
       if (stopping || job(user)?.generation !== current?.generation || signature(videos(user)) !== corpus)
         throw changed();
       if (!complete(user)) {
@@ -197,16 +200,40 @@ export function soloService(
     return { items, corpus, guard, load };
   }
 
-  async function refresh(user: string) {
+  async function refresh(user: string, lease?: Lease) {
     if (!complete(user)) return;
     const current = job(user);
     if (!current || current.failures >= 3 || current.due > clock()) return;
-    const { corpus, guard, load } = snapshot(user);
+    const { corpus, guard, load } = snapshot(user, undefined, lease);
     const fresh = current.corpus === corpus;
     const todo = wishes(user).filter(
       (w) => w.wish.status === 'waiting' && w.corpus !== corpus && Date.parse(w.wish.deadlineAt) > clock(),
     );
-    if (fresh && current.done && !todo.length) return;
+    if (fresh && current.done && !todo.length) {
+      if (lease)
+        lease.commit('complete', () => {
+          guard();
+          for (const { wish } of wishes(user)) {
+            if (wish.status !== 'waiting' || Date.parse(wish.deadlineAt) <= clock()) continue;
+            const at = stamp(clock());
+            const updated = {
+              ...wish,
+              checkedAt: at,
+              history: [
+                ...(wish.history ?? []),
+                { at, trigger: 'scheduled', message: 'No new recordings to compare.' },
+              ].slice(-24),
+            };
+            db.prepare('UPDATE solo_wishes SET value=? WHERE id=? AND value=?').run(
+              JSON.stringify(updated),
+              wish.id,
+              JSON.stringify(wish),
+            );
+          }
+          db.prepare('UPDATE solo_jobs SET due=? WHERE username=?').run(nextWake(clock()), user);
+        });
+      return;
+    }
     try {
       const entries = await load(true);
       const { views, candidates } = ownerViews(entries);
@@ -258,8 +285,20 @@ export function soloService(
           ...wish,
           ...(plan ? { plan: { ...plan, expanded } } : {}),
           checkedAt: stamp(clock()),
+          history: [
+            ...(wish.history ?? []),
+            {
+              at: stamp(clock()),
+              trigger: lease ? ('scheduled' as const) : ('immediate' as const),
+              message: answer.match
+                ? 'The same sound lined up in another recording.'
+                : answer.status === 'miss'
+                  ? 'No new angle yet.'
+                  : 'The sound was unclear. Try a different instant.',
+            },
+          ].slice(-24),
           match: answer.match,
-          status: answer.match ? 'found' : answer.status === 'miss' ? 'waiting' : 'needs_input',
+          status: answer.match ? 'found' : 'waiting',
         };
         // Cancellation deletes the row. A stale job must never insert a replacement.
         db.prepare(
@@ -274,7 +313,12 @@ export function soloService(
         );
       }
       if (fresh && current.done) {
-        db.prepare('UPDATE solo_jobs SET failures=0,due=0 WHERE username=?').run(user);
+        const finish = () =>
+          db
+            .prepare('UPDATE solo_jobs SET failures=0,due=? WHERE username=?')
+            .run(lease ? nextWake(clock()) : 0, user);
+        if (lease) lease.commit('complete', finish);
+        else finish();
         return;
       }
       const matches = fresh ? (JSON.parse(current.matches) as SoloMatch[]) : [];
@@ -330,26 +374,64 @@ export function soloService(
       guard();
       // Persist individual windows across checkpoints. A later scan in the
       // reverse direction can bridge two earlier runs or supply a stronger anchor.
-      if (done)
-        db.prepare('UPDATE solo_jobs SET corpus=?,matches=?,done=1,failures=0,due=0 WHERE username=?').run(
-          corpus,
-          JSON.stringify(coalesceDiscoveries(matches)),
-          user,
-        );
-      else db.prepare('UPDATE solo_jobs SET failures=0,due=0 WHERE username=?').run(user);
-      if (!done) queue();
+      const finish = () =>
+        db
+          .prepare('UPDATE solo_jobs SET corpus=?,matches=?,done=1,failures=0,due=? WHERE username=?')
+          .run(corpus, JSON.stringify(coalesceDiscoveries(matches)), lease ? nextWake(clock()) : 0, user);
+      if (done) {
+        if (lease) lease.commit('complete', finish);
+        else finish();
+      } else {
+        db.prepare('UPDATE solo_jobs SET failures=0,due=0 WHERE username=?').run(user);
+        if (!lease) queue();
+      }
     } catch {
-      if (!stopping && complete(user) && job(user)?.generation === current.generation && signature(videos(user)) === corpus)
-        db.prepare('UPDATE solo_jobs SET failures=failures+1,due=? WHERE username=?').run(
-          clock() + interval * 2 ** current.failures,
-          user,
-        );
+      lease?.check();
+      if (
+        !stopping &&
+        complete(user) &&
+        job(user)?.generation === current.generation &&
+        signature(videos(user)) === corpus
+      ) {
+        const interrupted = () => {
+          const retry = externalWake ? nextWake(clock()) : clock() + interval * 2 ** current.failures;
+          db.prepare('UPDATE solo_jobs SET failures=failures+1,due=? WHERE username=?').run(retry, user);
+          for (const { wish } of todo) {
+            if (Date.parse(wish.deadlineAt) <= clock()) continue;
+            const entry = {
+              at: stamp(clock()),
+              trigger: lease ? 'scheduled' : 'immediate',
+              message: 'The check was interrupted before it finished.',
+            };
+            const updated = { ...wish, history: [...(wish.history ?? []), entry].slice(-24) };
+            db.prepare('UPDATE solo_wishes SET value=? WHERE id=? AND username=? AND value=?').run(
+              JSON.stringify(updated),
+              wish.id,
+              user,
+              JSON.stringify(wish),
+            );
+          }
+        };
+        if (lease) lease.commit('deferred', interrupted);
+        else atomic(db, interrupted);
+      }
     }
   }
 
   let nextTick = clock() + interval;
   let pending: Promise<void> | undefined,
     again = false;
+  const scheduled = new Set<string>();
+  async function reconcile(lease: Lease) {
+    const user = lease.subject;
+    if (pending || stopping || scheduled.has(user)) return;
+    scheduled.add(user);
+    try {
+      await refresh(user, lease);
+    } finally {
+      scheduled.delete(user);
+    }
+  }
   async function tick() {
     if (stopping) return;
     if (pending) {
@@ -362,7 +444,7 @@ export function soloService(
       );
       for (const row of db.prepare('SELECT username FROM solo_jobs').all()) {
         if (stopping) return;
-        await refresh(String(row.username));
+        if (!scheduled.has(String(row.username))) await refresh(String(row.username));
       }
     })().finally(() => {
       pending = undefined;
@@ -379,10 +461,10 @@ export function soloService(
   }
   const timer = setInterval(() => {
     nextTick = clock() + interval;
-    queue();
+    if (!externalWake) queue();
   }, interval);
   timer.unref();
-  setImmediate(queue);
+  if (!externalWake) setImmediate(queue);
 
   const router = express.Router();
   function owner(req: Request) {
@@ -572,6 +654,7 @@ export function soloService(
             question,
             createdAt: stamp(clock()),
             checkedAt: stamp(clock()),
+            history: [{at:stamp(clock()),trigger:'manual',message:'No matching angle in your library.'}],
             deadlineAt: stamp(clock() + week),
             status: 'miss',
             match: null,
@@ -613,6 +696,8 @@ export function soloService(
         wish.deadlineAt = stamp(Date.parse(deadlineAt));
       else if (action !== 'check' || !['waiting', 'needs_input'].includes(wish.status)) throw invalid();
       wish.status = 'waiting';
+      wish.history = [...(wish.history ?? []),{at:stamp(clock()),trigger:'manual' as const,
+        message:action === 'keep' ? 'Saved for future recordings.' : 'You asked to check again.'}].slice(-24);
       db.prepare(
         "UPDATE solo_wishes SET value=?,corpus=CASE WHEN ?='check' THEN '' ELSE corpus END WHERE username=? AND id=?",
       ).run(JSON.stringify(wish), action, user, wish.id);
@@ -629,6 +714,7 @@ export function soloService(
     },
     queue,
     state,
+    reconcile,
     tick,
     async stop() {
       stopping = true;

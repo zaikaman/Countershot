@@ -354,3 +354,60 @@ test('personal workspaces keep credentials, invitation scopes and permissions se
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
+
+test('US2 only an independent scheduler can claim due scopes and replay a redacted receipt', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-internal-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const key = randomUUID() + randomUUID();
+  const service = createWorkspaces(
+    root,
+    origin,
+    undefined,
+    undefined,
+    undefined,
+    testPlanner,
+    undefined,
+    undefined,
+    key,
+  );
+  server.on('request', service.app);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await service.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const input = { runId: randomUUID(), limit: 4 };
+  const post = (headers = {}, data: object = input) =>
+    fetch(origin + '/internal/reconcile', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(data),
+    });
+  for (const h of [
+    { Authorization: '' },
+    { Authorization: 'Bearer wrong' },
+    { Origin: origin },
+    { Cookie: 'example=abc' },
+    { 'Sec-Fetch-Site': 'same-origin' },
+  ])
+    assert.equal((await post(h)).status, 403);
+  for (const data of [
+    { ...input, url: origin },
+    { ...input, limit: 13 },
+    { ...input, runId: 'no' },
+  ])
+    assert.equal((await post({}, data)).status, 400);
+  const response = await post();
+  assert.equal(response.status, 200);
+  const receipt = (await response.json()) as Record<string, unknown>;
+  assert.deepEqual(await (await post()).json(), receipt);
+  assert.equal((await post({}, { ...input, limit: 2 })).status, 409);
+  assert.equal(receipt.trigger, 'scheduled');
+  assert.equal(receipt.completed, 0);
+  assert.equal(receipt.nextDue, null);
+});

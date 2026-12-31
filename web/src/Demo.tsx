@@ -36,6 +36,8 @@ interface Sample {
 }
 interface Check {
   choice?: string;
+  uncertain?: number;
+  attempt: number;
   queued: string;
   started: string | null;
   arrived: string | null;
@@ -323,19 +325,20 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       {checks.map((c, i) => (
         <div key={i}>
           <p>{data.choices.find((choice) => choice.id === c.choice)?.label ?? 'Recording'} · Queued {time(c.queued)}</p>
-          {c.started && <p>Check started {time(c.started)}</p>}
-          {c.arrived && <p>Box file verified {time(c.arrived)}</p>}
+          {c.started && <p>New recording check started {time(c.started)}</p>}
+          {!ask && c.arrived && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
           {c.checked && (
             <p>
               Check finished {time(c.checked)} ·{' '}
               {c.outcome === 'review'
-                ? 'Review requested'
+                ? 'Matching sound sent for private review'
+                : c.uncertain ? 'Several timings fit. Still looking.'
                 : c.outcome === 'waiting'
                   ? 'Still looking'
                   : 'No open wish'}
             </p>
           )}
-          {c.retry && <p>Next attempt {time(c.retry)}</p>}
+          {c.retry && c.attempt > 0 && <p>Check interrupted. Retry due {time(c.retry)}</p>}
           {c.status === 'paused' && <p>Check paused. Jo can retry.</p>}
         </div>
       ))}
@@ -346,7 +349,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       <h1>Jo’s recordings</h1>
       {data.choices.length ? (
         <p>
-          Choose a take to add to the event’s private Box folder. Only you can preview it and decide what Alex
+          {!data.live && 'This test uses simulated storage and search providers. '}Choose a take to add to the event’s private Box folder. Only you can preview it and decide what Alex
           can watch.
         </p>
       ) : (
@@ -375,6 +378,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                         : 'Added to Box.'
                     : job.status === 'paused'
                       ? 'The check was interrupted.'
+                      : job.retry && job.attempt > 0
+                        ? 'Check interrupted. Retry due ' + time(job.retry)
                       : job.arrived
                         ? 'Checking the sound…'
                         : job.started

@@ -32,6 +32,7 @@ export interface SoloWish {
   endMs: number;
   createdAt: string;
   checkedAt: string;
+  history?: { at: string; trigger: 'scheduled' | 'immediate' | 'manual'; message: string }[];
   deadlineAt: string;
   status: 'miss' | 'waiting' | 'found' | 'expired' | 'needs_input' | 'needs_plan';
   match: SoloMatch | null;

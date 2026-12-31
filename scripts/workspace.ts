@@ -20,6 +20,10 @@ if (hosted && (process.env.COUNTERSHOT_MEMORY_MODELS || process.env.COUNTERSHOT_
       process.platform !== 'linux')
     throw Error('Hosted word search requires the isolated account worker.');
 }
+const wakeToken = process.env.COUNTERSHOT_WAKE_TOKEN;
+delete process.env.COUNTERSHOT_WAKE_TOKEN;
+if (process.env.COUNTERSHOT_WAKE_INTERVAL && (process.env.COUNTERSHOT_WAKE_INTERVAL !== '900' || !wakeToken))
+  throw Error('Configure the separate 15-minute scheduler credential.');
 const planner = hostedPlanner(process.env.COUNTERSHOT_PLANNER_URL, process.env.COUNTERSHOT_PLANNER_TOKEN);
 delete process.env.COUNTERSHOT_PLANNER_TOKEN;
 delete process.env.AI_API_KEY;
@@ -29,7 +33,8 @@ delete process.env.COUNTERSHOT_SMTP_PASSWORD;
 delete process.env.COUNTERSHOT_BOX_CLIENT_SECRET;
 delete process.env.COUNTERSHOT_BOX_EXPORT_CLIENT_SECRET;
 delete process.env.COUNTERSHOT_BOX_ENCRYPTION_KEY;
-await planner.verify();
+// An outage must not strand previously planned wishes or block playback.
+await planner.verify().catch(() => console.error('Planner readiness unavailable. New plans require a verified response.'));
 const service = createWorkspaces(
   root,
   origin,
@@ -41,6 +46,7 @@ const service = createWorkspaces(
   planner.setup,
   process.env.COUNTERSHOT_DEMO_URL,
   hosted && process.env.COUNTERSHOT_DEMO_URL ? process.env.COUNTERSHOT_DEMO_SHA256 : undefined,
+  wakeToken,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),

@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { BoxFailure, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } from '../integrations/box.js';
 import { sendMultipart } from '../integrations/box-upload.js';
 import { safeGateway } from '../integrations/discovery.js';
-import { demoGateways, type DemoBindings } from './gateway.js';
+import { demoGateways, inventory, type DemoBindings } from './gateway.js';
 import { DEFAULT_MEDIA_LIMITS } from '../media/limits.js';
 import { digest, readFixtures } from '../store/fixtures.js';
 
@@ -77,7 +77,9 @@ export async function liveProviders(settings: DemoSettings, cleanup?: DemoBox['c
       new Set(folders).size === folders.length,
   );
   requireSafe(safeGateway(boxGateway) && safeGateway(pineconeGateway));
-  const { index, box: discoverBox } = demoGateways(settings);
+  const { plannerGateway } = (await inventory()).bindings;
+  requireSafe(!settings.plannerGateway || settings.plannerGateway === plannerGateway);
+  const { index, box: discoverBox } = demoGateways({ ...settings, ...(plannerGateway && { plannerGateway }) });
   await index.verify();
   await cleanup?.verify();
   const boxes: DemoBox[] = [];
@@ -285,6 +287,11 @@ export class DemoInputs {
     check();
     const current = this.all().filter((i) => i.state === 'confirmed');
     requireSafe(current.length === inventory.size);
+    for (const pin of current) {
+      const hit = inventory.get(pin.id);
+      const file = this.media.choices.find(c => c.id === pin.choice);
+      requireSafe(hit && file && hit.version === pin.version && hit.item === pin.item && file.sha256 === pin.hash);
+    }
     return current.map((i) => ({ item: i.item!, version: i.version!, hash: i.hash }));
   }
   async clean(check: Check) {

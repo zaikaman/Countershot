@@ -1,5 +1,6 @@
 // Runs only on the private demo Sprite, with no API credentials in the process.
 import fs from 'node:fs';
+import { visitorWorker } from '../dist/server/demo/worker.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,9 +29,13 @@ async function serve(config, origin, visitEnd) {
   const stop = path.join(root, 'STOP');
   const service = await startPrivateDemo(root, origin, config, privateCleanup(config), planner, visitEnd);
   const server = demoListener(origin, service.app);
+  // Only the local Sprite automation can reach this socket. The public HTTP
+  // listener has no route to the worker and cannot supply visitor or file IDs.
+  let worker;
   let timer;
   try {
     await new Promise((resolve, reject) => server.once('error', reject).listen(8080, '0.0.0.0', resolve));
+    worker = await visitorWorker(root, visitEnd, service.reconcile);
     log('visitor listener started');
     await new Promise((resolve) => {
       process.once('SIGINT', resolve);
@@ -45,6 +50,7 @@ async function serve(config, origin, visitEnd) {
     });
   } finally {
     clearInterval(timer);
+    if (worker?.listening) await new Promise(resolve => worker.close(resolve));
     if (server.listening) await new Promise((resolve) => server.close(resolve));
     await service.stop();
   }
@@ -87,7 +93,7 @@ async function run() {
   );
   if (hosted) {
     phase = 'visitor service';
-    return serve(config, origin, end);
+    return serve({...config, plannerGateway}, origin, end);
   }
   if (['--session', '--accounts'].includes(process.argv[2])) {
     phase = 'session';

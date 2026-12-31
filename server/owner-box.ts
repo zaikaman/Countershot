@@ -1,3 +1,4 @@
+import { nextWake, type Lease } from './reconciliation.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
@@ -26,7 +27,8 @@ export function ownerBox(
   config: OwnerBoxConfig,
   library: Library,
   room: () => void,
-  changed: () => void,
+  changed: (immediate?:boolean, user?:string) => void,
+  externalWake = false,
 ) {
   const auth = ownerBoxAuth(db, origin, config);
   const catalog = ownerBoxCatalog(db, auth);
@@ -112,7 +114,7 @@ export function ownerBox(
           : db.prepare('SELECT count(*) n FROM box_catalog WHERE username=?').get(user)!.n,
     };
   }
-  async function remove(user: string, r: Receipt) {
+  async function remove(user: string, r: Receipt, immediate = true) {
     if (r.local) await library.removeBox(user, r.local, () => {
       // A scope change or a source removal must recheck any other eligible copy.
       // Manual Library deletion skips this step and keeps the receipts suppressed.
@@ -124,7 +126,7 @@ export function ownerBox(
       r.item,
       r.version,
     );
-    changed();
+    changed(immediate,user);
   }
   // A smaller selection is an explicit withdrawal. Do not defer it until a
   // possibly interrupted future inventory. Revoke all local versions before yielding.
@@ -145,8 +147,9 @@ export function ownerBox(
   function receipt(user: string, v: BoxVideo, local: string | null, outcome: string) {
     db.prepare('INSERT INTO box_imports VALUES(?,?,?,?,?)').run(user, v.item, v.version, local, outcome);
   }
-  async function ingest(user: string, v: BoxVideo, s: Snapshot) {
+  async function ingest(user: string, v: BoxVideo, s: Snapshot, lease?: Lease) {
     const guard = () => {
+      lease?.check();
       ensure(!closing);
       s.guard();
     };
@@ -223,13 +226,13 @@ export function ownerBox(
         return !stored.duplicate;
       });
       keep = !!local;
-      if (local) changed();
+      if (local) changed(!lease,user);
     } finally {
       stream.destroy();
       if (uploaded && !keep) fs.rmSync(uploaded.finalPath, { force: true });
     }
   }
-  async function run(user: string) {
+  async function run(user: string, lease?: Lease) {
     const current = sync(user);
     if (
       !current ||
@@ -252,31 +255,34 @@ export function ownerBox(
       if (catalog.job(user)?.phase === 'scanning') {
         for (let i = 0; i < 10; i++) {
           ensure(!closing);
-          if (await catalog.step(user)) break;
+          if (await catalog.step(user,lease?.check)) break;
         }
         if (catalog.job(user)?.phase === 'scanning') return;
       }
       const s = catalog.snapshot(user);
       const videos = new Map(s.videos.map((v) => [v.item, v]));
       for (const r of receipts(user)) {
+        lease?.check();
         s.guard();
-        if (videos.get(r.item)?.version !== r.version) await remove(user, r);
+        if (videos.get(r.item)?.version !== r.version) await remove(user, r, !lease);
       }
       // Removing one primary can invalidate another receipt, in either item order.
       for (const r of receipts(user)) videos.delete(r.item);
       let batch = 0;
       for (const v of videos.values()) {
         if (++batch > 4) return;
-        await ingest(user, v, s);
+        await ingest(user, v, s, lease);
       }
       s.guard();
-      set(
-        user,
-        receipts(user).some((r) => r.outcome === 'size' || r.outcome === 'format') ? 'skipped' : 'current',
-        Date.now() + 900000,
-      );
-      changed();
+      const skipped = receipts(user).some((r) => r.outcome === 'size' || r.outcome === 'format');
+      const finish = () => {
+        set(user, skipped ? 'skipped' : 'current', externalWake ? nextWake(Date.now()) : Date.now() + 900000);
+        changed(!lease,user);
+      };
+      if (lease) lease.commit(skipped ? 'deferred' : 'complete', finish);
+      else finish();
     } catch (err) {
+      lease?.check();
       if (closing || catalog.job(user)?.revision !== original.revision || sync(user)?.phase === 'removing')
         return;
       const n = Number(current.failures) + 1;
@@ -284,11 +290,27 @@ export function ownerBox(
       set(user, quota ? 'quota' : 'retry', Date.now() + Math.min(900000, 15000 * 2 ** Math.min(n, 6)), n);
     }
   }
+  async function reconcile(lease: Lease) {
+    const user = lease.subject;
+    if (closing || pending.has(user) || disconnecting.has(user)) return;
+    if (sync(user)?.phase === 'removing') {
+      await disconnect(user);
+      lease.commit('retired');
+      return;
+    }
+    const work = run(user,lease).finally(() => pending.delete(user));
+    pending.set(user,work);
+    await work;
+  }
   function queue(user: string) {
     if (closing || pending.has(user) || disconnecting.has(user)) return;
     const work = run(user)
       .catch(() => console.error('Private Box check paused.'))
-      .finally(() => pending.delete(user));
+      .finally(() => {
+        pending.delete(user);
+        if (externalWake && !closing && sync(user)?.phase === 'checking' && auth.status(user)==='ready')
+          setTimeout(() => queue(user),15000).unref();
+      });
     pending.set(user, work);
   }
   function disconnect(user: string) {
@@ -306,7 +328,7 @@ export function ownerBox(
       catalog.forget(user);
       if (!(await revoked)) throw failed();
       db.prepare('DELETE FROM box_sync WHERE username=?').run(user);
-      changed();
+      changed(true,user);
     })()
       .catch((err) => {
         set(user, 'removing', Date.now() + 300000);
@@ -327,10 +349,10 @@ export function ownerBox(
       .all(Date.now()))
       queue(String(r.username));
   }
-  const timer = setInterval(tick, 15000);
+  const timer = setInterval(() => { if (!externalWake) tick(); }, 15000);
   timer.unref();
   setImmediate(() => {
-    if (!closing) tick();
+    if (!closing && !externalWake) tick();
   });
   function userOf(req: Request) {
     const session = req.countershotSession;
@@ -419,6 +441,7 @@ export function ownerBox(
     router,
     auth,
     complete,
+    reconcile,
     pausedVersions,
     async stop() {
       closing = true;

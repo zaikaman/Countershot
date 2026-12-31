@@ -2,6 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { follow, etag } from '../support/follow.js';
 import { ok } from '../support/release.js';
+import { fork, spawnSync } from 'node:child_process';
+import { startRoleService } from '../../server/main.js';
+import { once } from 'node:events';
+import { connect } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadRoleConfig } from '../../server/config.js';
+import { runWorker } from '../../server/worker.js';
+import type { TestCluster } from '../support/cluster.js';
+import os from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { reconciliation } from '../../server/reconciliation.js';
 
 test('T123 late version, simultaneous checks, persisted single proposal, one import', async (t) => {
   const { a, b, url, db, box, save, read, cluster } = await follow(t);
@@ -33,16 +47,6 @@ test('T123 no activation on lost enrollment and no work before both confirmation
   assert.equal(box.downloads, 0);
   assert.equal(db.prepare('SELECT saved FROM wish_instructions').get()?.saved, 0);
 });
-
-import { fork, spawnSync } from 'node:child_process';
-import { startRoleService } from '../../server/main.js';
-import { once } from 'node:events';
-import { fileURLToPath } from 'node:url';
-import fs from 'node:fs';
-import path from 'node:path';
-import { loadRoleConfig } from '../../server/config.js';
-import { runWorker } from '../../server/worker.js';
-import type { TestCluster } from '../support/cluster.js';
 
 function environment(c: TestCluster, role = 'b') {
   return {
@@ -200,4 +204,87 @@ test('T123 every enrollment reply can be lost after commit without repeating the
   assert.equal(dropped, 4);
   for (const store of [db, cluster.stores.c.db])
     assert.equal(store.prepare("SELECT count(*) n FROM event_receipts WHERE kind='follow'").get()?.n, 2);
+});
+
+test('US2 durable wake fences a lost process, resumes once and replays only its final receipt', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-'));
+  const file = path.join(root, 'work.sqlite');
+  const db = new DatabaseSync(file);
+  const other = new DatabaseSync(file);
+  t.after(() => {
+    db.close();
+    other.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  let now = Date.now();
+  db.exec("CREATE TABLE tasks(subject TEXT PRIMARY KEY, due INTEGER); INSERT INTO tasks VALUES('private',0)");
+  const source = "SELECT 'event' kind,subject,due FROM tasks";
+  const first = reconciliation(db, source, () => now);
+  const next = reconciliation(other, source, () => now);
+  const wake = { runId: randomUUID(), limit: 2 };
+  let resume!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const lost = first.run(wake, async (lease) => {
+    await blocked;
+    lease.commit('complete', () => assert.fail('stale publication'));
+  });
+  await assert.rejects(next.run(wake, async () => assert.fail('concurrent replay')));
+  now += 180001;
+  const receipt = await next.run(wake, async (lease) => {
+    assert.equal(lease.recovered, true);
+    lease.commit('complete', () => other.exec('DELETE FROM tasks'));
+  });
+  resume();
+  await assert.rejects(lost);
+  assert.equal(receipt.completed, 1);
+  assert.equal(receipt.recovered, 1);
+  assert.equal(receipt.nextDue, null);
+  assert.doesNotMatch(JSON.stringify(receipt), /private/);
+  assert.deepEqual(await first.run(wake, async () => assert.fail('duplicate work')), receipt);
+  await assert.rejects(first.run({ ...wake, limit: 1 }, async () => {}));
+});
+
+test('US2 expired permission, cancellation and failed inventory cannot publish completed checks', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TABLE tasks(subject TEXT, due INTEGER); INSERT INTO tasks VALUES('cancel',1),('expired',2),('failure',3)",
+  );
+  const work = reconciliation(db, "SELECT 'event' kind,subject,due FROM tasks");
+  const result = await work.run({ runId: randomUUID(), limit: 3 }, async (lease) => {
+    if (lease.subject === 'failure') throw Error('provider /secret');
+    db.prepare('DELETE FROM tasks WHERE subject=?').run(lease.subject);
+    lease.commit('complete', () => assert.fail('retired work'));
+  });
+  assert.equal(result.completed, 0);
+  assert.equal(result.retired, 2);
+  assert.equal(result.deferred, 1);
+  assert.ok(result.nextDue! > result.finished);
+  assert.doesNotMatch(JSON.stringify(result), /secret/);
+});
+
+test('US2 an idle connection cannot hold a saved wish volume open during worker shutdown', async (t) => {
+  const { cluster, save } = await follow(t);
+  assert.equal((await save()).state, 'waiting');
+  // A preconnected browser can leave a TCP connection without an HTTP request.
+  const idle = connect(Number(new URL(cluster.aUrl).port), '127.0.0.1');
+  await once(idle, 'connect');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const stopped = cluster.stop();
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      stopped,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(Error('Idle connection blocked shutdown')), 3000);
+      }),
+    ]);
+    assert.equal(cluster.stores.b.db.isOpen, false);
+  } finally {
+    clearTimeout(timeout);
+    idle.destroy();
+    await stopped;
+  }
 });

@@ -74,3 +74,18 @@ Describe 'T150 UTC scheduled workers' {
     { & $provision -Schedule Observe -Runner $observer -FlyOrg test } | Should Throw 'Scheduled worker failed'
   }
 }
+
+Describe 'US2 independent account schedule' {
+  It 'pins the cold wake target, refuses a missing identity and keeps zero idle Machines' {
+    $worker = Join-Path $PSScriptRoot '../../infra/workspace-schedule.mjs'
+    (Test-Path -LiteralPath $worker) | Should Be $true
+    $fly = Get-Content (Join-Path $PSScriptRoot '../../fly.workspace.toml') -Raw
+    $fly | Should Match 'auto_start_machines = true'
+    $fly | Should Match 'min_machines_running = 0'
+    $fly | Should Match 'COUNTERSHOT_WAKE_INTERVAL = "900"'
+    $result = & node --input-type=module -e "delete process.env.COUNTERSHOT_WAKE_TOKEN; await import('node:url').then(u=>import(u.pathToFileURL(process.argv[2]))).then(m=>m.wake()).catch(()=>console.log('refused'))" probe $worker
+    $result | Should Be 'refused'
+    $result = & node --input-type=module -e "process.env.COUNTERSHOT_WAKE_TOKEN='x'.repeat(43); process.env.COUNTERSHOT_WAKE_STOP=String(Date.now()+1000); global.fetch=()=>process.exit(9); const u=await import('node:url'); const m=await import(u.pathToFileURL(process.argv[2])); await m.wake().catch(()=>console.log('expired'))" probe $worker
+    $result | Should Be 'expired'
+  }
+}

@@ -273,15 +273,17 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
               outcome !== 'paused')
           )
             throw new ApiError('bad_request', 'Invalid check result.', 'Review the request.');
+          // A completed scan with competing alignments has no retry cursor.
+          const uncertain = outcome === 'incomplete' && retry === null;
           db.prepare('INSERT INTO check_history VALUES(?,?,?,?,?)').run(
             env.eventId,
             w.wishId,
             trigger,
-            outcome,
+            uncertain ? 'uncertain' : outcome,
             at,
           );
           db.prepare('UPDATE wishes SET next_check_at=? WHERE wish_id=?').run(
-            outcome === 'waiting'
+            outcome === 'waiting' || uncertain
               ? nextCheck(clock(), w.deadlineAt)
               : retry && Date.parse(retry) < Date.parse(w.deadlineAt)
                 ? retry
@@ -297,12 +299,12 @@ function mountEvents(app: Express, auth: RequestHandler, options: StatusRouteOpt
                   ? 'Looking for another view'
                   : outcome === 'paused'
                     ? 'Checks paused'
-                    : 'Check incomplete',
+                    : uncertain ? 'No clear match yet' : 'Check incomplete',
             safeAction:
               outcome === 'paused'
                 ? 'Jo needs to restore access and resume checking.'
                 : outcome === 'incomplete'
-                  ? 'The next check will retry.'
+                  ? uncertain ? 'Several timings fit. We’ll check the next recording.' : 'The next check will retry.'
                   : null,
           });
         } else if (env.kind === 'wish.unavailable') {

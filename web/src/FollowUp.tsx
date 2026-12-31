@@ -33,7 +33,7 @@ export function FollowUp({
   const [invalid, setInvalid] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const historyId = useId();
-  const end = Math.min(sessionEnd ?? Infinity,Date.parse(w.deadlineAt));
+  const end = Math.min(sessionEnd ?? Infinity, Date.parse(w.deadlineAt));
   const date = custom ?? localInput(new Date(end));
   const complete = w.history?.find((h) => ['review', 'waiting'].includes(h.outcome));
   const secondary = 'cs-button cs-button--secondary';
@@ -46,12 +46,17 @@ export function FollowUp({
           const chosen = new Date(date);
           if (
             custom !== null &&
-            (!Number.isFinite(chosen.getTime()) || chosen.getTime() <= Date.now() || localInput(chosen) !== date)
+            (!Number.isFinite(chosen.getTime()) ||
+              chosen.getTime() <= Date.now() ||
+              localInput(chosen) !== date)
           ) {
             setInvalid(true);
             return;
           }
-          act('save', custom === null ? sessionEnd ? new Date(end).toISOString() : undefined : chosen.toISOString());
+          act(
+            'save',
+            custom === null ? (sessionEnd ? new Date(end).toISOString() : undefined) : chosen.toISOString(),
+          );
         }}
       >
         <label className="cs-field cs-label">
@@ -69,14 +74,26 @@ export function FollowUp({
           />
         </label>
         <p className="cs-hint">
-          {sessionEnd ? 'We’ll check when Jo adds a recording. This wish ends with your sample session or the time you choose, whichever comes first.' :
-           <>Times use {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}. The deadline follows your
-          local time zone when you travel. Checks run every 15 minutes until the deadline or the end of your pairing.</>}
+          {sessionEnd ? (
+            'We’ll check when Jo adds a recording. This wish ends with your sample session or the time you choose, whichever comes first.'
+          ) : (
+            <>
+              Times use {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}. The deadline
+              follows your local time zone when you travel. Checks run every 15 minutes until the deadline or
+              the end of your pairing.
+            </>
+          )}
         </p>
         {invalid ? <p role="alert">Choose a valid future time.</p> : null}
         <div className="cs-follow-actions">
           <button disabled={busy} className="cs-button cs-button--primary">
-            {busy ? 'Confirming…' : sessionEnd ? 'Keep looking' : custom === null ? 'Keep looking for 7 days' : 'Keep looking until then'}
+            {busy
+              ? 'Confirming…'
+              : sessionEnd
+                ? 'Keep looking'
+                : custom === null
+                  ? 'Keep looking for 7 days'
+                  : 'Keep looking until then'}
           </button>
           <button disabled={busy} type="button" className={secondary} onClick={() => act('cancel')}>
             Finish here
@@ -84,39 +101,48 @@ export function FollowUp({
         </div>
       </form>
     );
-  if (!w.keepLooking || w.state === 'ready' || w.state === 'closed') return null;
+  const active = w.keepLooking && w.state !== 'ready' && w.state !== 'closed';
+  if (!active && !w.history?.length) return null;
   return (
     <div className="cs-follow">
-      <div className="cs-follow-summary">
-        {recording ? (
-          <video
-            aria-hidden="true"
-            muted
-            playsInline
-            preload="metadata"
-            src={
-              '/api/recordings/' +
-              encodeURIComponent(recording.recordingId) +
-              '/media?version=' +
-              encodeURIComponent(recording.versionId) +
-              '#t=' +
-              w.selectedMs / 1000
-            }
-          />
-        ) : null}
-        <div>
-          {sessionEnd ? (w.state === 'waiting' && <p>Waiting for a recording from Jo</p>) : w.nextCheckAt ? (
-            <p>
-              Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>
-            </p>
+      {active && (
+        <div className="cs-follow-summary">
+          {recording ? (
+            <video
+              aria-hidden="true"
+              muted
+              playsInline
+              preload="metadata"
+              src={
+                '/api/recordings/' +
+                encodeURIComponent(recording.recordingId) +
+                '/media?version=' +
+                encodeURIComponent(recording.versionId) +
+                '#t=' +
+                w.selectedMs / 1000
+              }
+            />
           ) : null}
-          <p className="cs-muted">Until {display(w.deadlineAt)}</p>
-          {complete ? <p className="cs-hint">Last complete check {display(complete.at)}</p> : null}
+          <div>
+            {sessionEnd && w.state === 'waiting' && <p>Waiting for a recording from Jo</p>}
+            {w.nextCheckAt ? (
+              <p>
+                Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>
+              </p>
+            ) : null}
+            <p className="cs-muted">Until {display(w.deadlineAt)}</p>
+            {complete ? <p className="cs-hint">Last complete check {display(complete.at)}</p> : null}
+          </div>
         </div>
-      </div>
+      )}
       <div className="cs-follow-actions">
         {['waiting', 'incomplete'].includes(w.state) ? (
-          <button type="button" className="cs-button cs-button--primary" disabled={busy} onClick={() => act('check')}>
+          <button
+            type="button"
+            className="cs-button cs-button--primary"
+            disabled={busy}
+            onClick={() => act('check')}
+          >
             {busy ? 'Checking…' : 'Check now'}
           </button>
         ) : null}
@@ -131,24 +157,34 @@ export function FollowUp({
             <Icon name="clock" /> {showHistory ? 'Hide history' : 'View history'}
           </button>
         )}
-        <button type="button" className="cs-quiet" disabled={busy} onClick={() => act('cancel')}>
-          Cancel wish
-        </button>
+        {active && (
+          <button type="button" className="cs-quiet" disabled={busy} onClick={() => act('cancel')}>
+            Cancel wish
+          </button>
+        )}
       </div>
       <ol id={historyId} className="cs-history" hidden={!showHistory || !w.history.length}>
         {w.history.map((event, index) => (
           <li key={index}>
             <div>
-              <strong>{event.trigger === 'scheduled' ? 'Scheduled check' : event.trigger==='arrival' ? 'New recording check' : 'Manual check'}</strong>
-              <time dateTime={event.at}>{display(event.at)}</time>
+              <strong>
+                {event.trigger === 'scheduled'
+                  ? 'Scheduled check'
+                  : event.trigger === 'arrival'
+                    ? 'New recording check'
+                    : 'Manual check'}
+              </strong>
+              <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
             </div>
             {event.outcome === 'waiting'
               ? 'No clear new view'
               : event.outcome === 'review'
-                ? 'Waiting for a reply'
-                : event.outcome === 'paused'
-                  ? 'Paused'
-                  : 'Incomplete'}
+                ? 'Matching sound. Sent for private review.'
+                : event.outcome === 'uncertain'
+                  ? 'No clear match. Several timings fit.'
+                  : event.outcome === 'paused'
+                    ? 'Paused'
+                    : 'Interrupted before the check finished.'}
           </li>
         ))}
       </ol>
