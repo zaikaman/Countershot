@@ -9,124 +9,211 @@ import { startTestCluster, type TestCluster } from './cluster.js';
 
 export const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
+const TEST_MEDIA_CACHE_DIR = path.join(os.tmpdir(), 'countershot-test-media-cache');
+let cachedFfmpegVersion: string | undefined;
+
+function getFfmpegVersionSignature(): string {
+  if (!cachedFfmpegVersion) {
+    try {
+      cachedFfmpegVersion = execFileSync('ffmpeg', ['-version'], {
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+        .split(/\r?\n/, 1)[0]
+        ?.trim() ?? 'unknown';
+    } catch {
+      cachedFfmpegVersion = 'unknown';
+    }
+  }
+  return cachedFfmpegVersion;
+}
+
+export function cachedSyntheticMp4(keyInput: unknown, outPath: string, generate: (targetPath: string) => void): string {
+  if (process.env.COUNTERSHOT_NO_TEST_CACHE === '1') {
+    generate(outPath);
+    return outPath;
+  }
+  const key = createHash('sha256')
+    .update(JSON.stringify({ platform: process.platform, ffmpeg: getFfmpegVersionSignature(), keyInput }))
+    .digest('hex')
+    .slice(0, 24);
+  fs.mkdirSync(TEST_MEDIA_CACHE_DIR, { recursive: true });
+  const cachedFile = path.join(TEST_MEDIA_CACHE_DIR, `${key}.mp4`);
+  const cachedShaFile = path.join(TEST_MEDIA_CACHE_DIR, `${key}.sha256`);
+
+  if (fs.existsSync(cachedFile) && fs.existsSync(cachedShaFile)) {
+    try {
+      const expectedSha = fs.readFileSync(cachedShaFile, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/.test(expectedSha) && digest(fs.readFileSync(cachedFile)) === expectedSha) {
+        fs.copyFileSync(cachedFile, outPath);
+        return outPath;
+      }
+    } catch {
+      // Corrupt or mid-write cache entry; fall through to rebuild.
+    }
+  }
+
+  const tmpTag = `${key}.${process.pid}.${randomUUID()}`;
+  const tmpFile = path.join(TEST_MEDIA_CACHE_DIR, `${tmpTag}.mp4`);
+  const tmpShaFile = path.join(TEST_MEDIA_CACHE_DIR, `${tmpTag}.sha256`);
+  try {
+    generate(tmpFile);
+    const actualSha = digest(fs.readFileSync(tmpFile));
+    fs.writeFileSync(tmpShaFile, actualSha, 'utf8');
+    fs.copyFileSync(tmpFile, outPath);
+    try {
+      fs.renameSync(tmpFile, cachedFile);
+      fs.renameSync(tmpShaFile, cachedShaFile);
+    } catch {
+      // Parallel worker already committed this key or destination locked; local outPath is already valid.
+    }
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+    fs.rmSync(tmpShaFile, { force: true });
+  }
+  return outPath;
+}
+
+const MARKERS_IMPL_HASH = createHash('sha256').update(markers.toString()).digest('hex');
+
 // White and a high-frequency marker outside [4,10), blue and a nonperiodic test signal inside.
 // Add spoken markers using the offline system voice on the Windows verification host.
 export function markers(root: string, complex = false, rate = '25', secondView = false) {
-  const file = path.join(root, 'marker.mp4');
-  const speech = complex && process.platform === 'win32';
-  if (speech)
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-Command',
-        "Add-Type -AssemblyName System.Speech; $voice=New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.SetOutputToWaveFile($env:MARKER_PATH); $voice.Speak('outside'); $voice.Dispose()",
-      ],
-      { windowsHide: true, env: { ...process.env, MARKER_PATH: path.join(root, 'outside.wav') } },
-    );
-  fs.writeFileSync(path.join(root, 'hidden.srt'), '1\n00:00:04,000 --> 00:00:06,000\nConfidential\n');
-  fs.writeFileSync(
-    path.join(root, 'tags.txt'),
-    ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=4000\nEND=5000\ntitle=Secret\n',
-  );
-  const pattern = [420, 780, 1140, 560, 1420, 880, 620, 1290, 490, 1020]
-    .map(
-      (f, i) =>
-        'between(t,' +
-        (4.2 + i * 0.56) +
-        ',' +
-        (4.5 + i * 0.56) +
-        ')*' +
-        (secondView ? 0.25 : 0.5) +
-        '*sin(2*PI*' +
-        f +
-        '*t)',
-    )
-    .join('+');
-  execFileSync(
-    'ffmpeg',
-    [
-      '-v',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      `color=${secondView ? 'cyan' : 'blue'}:s=160x120:r=${rate}:d=12,drawbox=color=white:t=fill:enable='lt(t,4)+gte(t,10)'`,
-      '-f',
-      'lavfi',
-      '-i',
-      "aevalsrc='" +
-        pattern +
-        '+0.6*(lt(t,' +
-        (complex ? 3.87 : 3.99) +
-        ')+gte(t,' +
-        (complex ? 9.89 : 10.01) +
-        "))*sin(2*PI*6300*t)':s=48000:d=12",
-      '-i',
-      'hidden.srt',
-      '-i',
-      'tags.txt',
-      ...(speech
-        ? [
+  const file = path.join(root, complex ? 'delayed.mp4' : 'marker.mp4');
+  return cachedSyntheticMp4(
+    { kind: 'markers', impl: MARKERS_IMPL_HASH, complex, rate, secondView },
+    file,
+    (targetPath) => {
+      const buildDir = fs.mkdtempSync(path.join(TEST_MEDIA_CACHE_DIR, 'build-'));
+      try {
+        const innerFile = path.join(buildDir, 'marker.mp4');
+        const speech = complex && process.platform === 'win32';
+        if (speech)
+          execFileSync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-Command',
+              "Add-Type -AssemblyName System.Speech; $voice=New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.SetOutputToWaveFile($env:MARKER_PATH); $voice.Speak('outside'); $voice.Dispose()",
+            ],
+            {
+              windowsHide: true,
+              env: { ...process.env, MARKER_PATH: path.join(buildDir, 'outside.wav') },
+            },
+          );
+        fs.writeFileSync(path.join(buildDir, 'hidden.srt'), '1\n00:00:04,000 --> 00:00:06,000\nConfidential\n');
+        fs.writeFileSync(
+          path.join(buildDir, 'tags.txt'),
+          ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=4000\nEND=5000\ntitle=Secret\n',
+        );
+        const pattern = [420, 780, 1140, 560, 1420, 880, 620, 1290, 490, 1020]
+          .map(
+            (f, i) =>
+              'between(t,' +
+              (4.2 + i * 0.56) +
+              ',' +
+              (4.5 + i * 0.56) +
+              ')*' +
+              (secondView ? 0.25 : 0.5) +
+              '*sin(2*PI*' +
+              f +
+              '*t)',
+          )
+          .join('+');
+        execFileSync(
+          'ffmpeg',
+          [
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
             '-i',
-            'outside.wav',
-            '-filter_complex',
-            '[4:a]asplit[l][r];[l]adelay=2980:all=1[left];[r]adelay=10050:all=1[right];[1:a][left][right]amix=inputs=3:normalize=0[markers]',
-          ]
-        : []),
-      '-map',
-      '0:v',
-      '-map',
-      speech ? '[markers]' : '1:a',
-      '-map',
-      '1:a',
-      '-map',
-      '2:s',
-      '-map_chapters',
-      '3',
-      '-metadata',
-      'title=Secret',
-      '-metadata',
-      'location=+27.0000+085.0000/',
-      ...(complex ? ['-vf', "select='if(between(t,5,7),mod(n,2),1)'", '-fps_mode:v', 'vfr'] : []),
-      '-c:v',
-      'libx264',
-      '-g',
-      '300',
-      '-sc_threshold',
-      '0',
-      '-c:s',
-      'mov_text',
-      '-c:a',
-      'aac',
-      file,
-    ],
-    { cwd: root },
+            `color=${secondView ? 'cyan' : 'blue'}:s=160x120:r=${rate}:d=12,drawbox=color=white:t=fill:enable='lt(t,4)+gte(t,10)'`,
+            '-f',
+            'lavfi',
+            '-i',
+            "aevalsrc='" +
+              pattern +
+              '+0.6*(lt(t,' +
+              (complex ? 3.87 : 3.99) +
+              ')+gte(t,' +
+              (complex ? 9.89 : 10.01) +
+              "))*sin(2*PI*6300*t)':s=48000:d=12",
+            '-i',
+            'hidden.srt',
+            '-i',
+            'tags.txt',
+            ...(speech
+              ? [
+                  '-i',
+                  'outside.wav',
+                  '-filter_complex',
+                  '[4:a]asplit[l][r];[l]adelay=2980:all=1[left];[r]adelay=10050:all=1[right];[1:a][left][right]amix=inputs=3:normalize=0[markers]',
+                ]
+              : []),
+            '-map',
+            '0:v',
+            '-map',
+            speech ? '[markers]' : '1:a',
+            '-map',
+            '1:a',
+            '-map',
+            '2:s',
+            '-map_chapters',
+            '3',
+            '-metadata',
+            'title=Secret',
+            '-metadata',
+            'location=+27.0000+085.0000/',
+            ...(complex ? ['-vf', "select='if(between(t,5,7),mod(n,2),1)'", '-fps_mode:v', 'vfr'] : []),
+            '-c:v',
+            'libx264',
+            '-g',
+            '300',
+            '-sc_threshold',
+            '0',
+            '-c:s',
+            'mov_text',
+            '-c:a',
+            'aac',
+            innerFile,
+          ],
+          { cwd: buildDir, windowsHide: true },
+        );
+        if (!complex) {
+          fs.copyFileSync(innerFile, targetPath);
+          return;
+        }
+        execFileSync(
+          'ffmpeg',
+          [
+            '-v',
+            'error',
+            '-display_rotation:v:0',
+            '90',
+            '-i',
+            innerFile,
+            '-itsoffset',
+            '0.12',
+            '-i',
+            innerFile,
+            '-map',
+            '0:v',
+            '-map',
+            '1:a',
+            '-map',
+            '0:s',
+            '-c',
+            'copy',
+            targetPath,
+          ],
+          { windowsHide: true },
+        );
+      } finally {
+        fs.rmSync(buildDir, { recursive: true, force: true, maxRetries: 3 });
+      }
+    },
   );
-  if (!complex) return file;
-  const rotated = path.join(root, 'delayed.mp4');
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-display_rotation:v:0',
-    '90',
-    '-i',
-    file,
-    '-itsoffset',
-    '0.12',
-    '-i',
-    file,
-    '-map',
-    '0:v',
-    '-map',
-    '1:a',
-    '-map',
-    '0:s',
-    '-c',
-    'copy',
-    rotated,
-  ]);
-  return rotated;
 }
 
 export async function signIn(cluster: TestCluster, role: 'a' | 'b') {

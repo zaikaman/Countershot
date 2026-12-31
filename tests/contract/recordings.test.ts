@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { startTestCluster, type TestCluster } from '../support/cluster.js';
+import { cachedSyntheticMp4 } from '../support/release.js';
 
 async function login(baseUrl: string, username: string, password: string) {
   const res = await fetch(`${baseUrl}/api/session`, {
@@ -32,14 +33,16 @@ describe('US1 recordings, streaming import, byte ranges and captions (T051)', ()
   before(async () => {
     tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-rec-'));
     const mp4Path = path.join(tmpBase, 'sample.mp4');
-    execFileSync('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'lavfi', '-i', 'testsrc=duration=3:size=160x120:rate=15',
-      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast',
-      '-c:a', 'aac', '-ar', '48000', '-ac', '1',
-      mp4Path,
-    ]);
+    cachedSyntheticMp4({ kind: 'contract-rec-sample' }, mp4Path, (out) => {
+      execFileSync('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc=duration=3:size=160x120:rate=15',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast',
+        '-c:a', 'aac', '-ar', '48000', '-ac', '1',
+        out,
+      ]);
+    });
     validMp4 = fs.readFileSync(mp4Path);
     validMp4Sha = crypto.createHash('sha256').update(validMp4).digest('hex');
     cluster = await startTestCluster({ dataRoot: tmpBase });

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startTestCluster, type TestCluster } from '../support/cluster.js';
+import { cachedSyntheticMp4 } from '../support/release.js';
 
 let tmpBase: string;
 let cluster: TestCluster;
@@ -24,8 +25,12 @@ test.beforeAll(async () => {
   tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-req-e2e-'));
   clipAPath = path.join(tmpBase, 'alex.mp4');
   clipBPath = path.join(tmpBase, 'jo.mp4');
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=12:size=160x120:rate=15', '-f', 'lavfi', '-i', `aevalsrc=${makePattern(1.0)}:s=16000:d=12`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-ar', '48000', '-ac', '1', clipAPath]);
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=14:size=160x120:rate=15', '-f', 'lavfi', '-i', `aevalsrc=${makePattern(3.0)}:s=16000:d=14`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-ar', '48000', '-ac', '1', clipBPath]);
+  cachedSyntheticMp4({ kind: 'req-e2e-clip-a' }, clipAPath, (out) => {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=12:size=160x120:rate=15', '-f', 'lavfi', '-i', `aevalsrc=${makePattern(1.0)}:s=16000:d=12`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-ar', '48000', '-ac', '1', out]);
+  });
+  cachedSyntheticMp4({ kind: 'req-e2e-clip-b' }, clipBPath, (out) => {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=14:size=160x120:rate=15', '-f', 'lavfi', '-i', `aevalsrc=${makePattern(3.0)}:s=16000:d=14`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-ar', '48000', '-ac', '1', out]);
+  });
   cluster = await startTestCluster({ dataRoot: tmpBase });
 });
 
