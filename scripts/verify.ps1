@@ -1,6 +1,6 @@
 # Local candidate check. No live endpoints, benchmark manifests or release operations.
 [CmdletBinding()]
-param()
+param([ValidateRange(1, 2)][int]$WindowsWorkersPerShard = 2)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
@@ -92,8 +92,8 @@ $env:NO_COLOR='1'
 $env:CI='true'
 $env:COUNTERSHOT_FFMPEG_THREADS='1'
 $env:COUNTERSHOT_NO_TEST_CACHE='1'
-# Leave headroom for concurrent FFmpeg renders and SQLite writes on Windows.
-$shardWorkers = if ($IsWindows) { 2 } else { 3 }
+# On busy Windows hosts use one worker per shard without changing coverage or deadlines.
+$shardWorkers = if ($IsWindows) { $WindowsWorkersPerShard } else { 3 }
 $env:COUNTERSHOT_PLAYWRIGHT_WORKERS = [string](2 * $shardWorkers)
 $env:NODE_NO_WARNINGS='1'
 $env:PLAYWRIGHT_JSON_OUTPUT_NAME=Join-Path $root 'browser.json'

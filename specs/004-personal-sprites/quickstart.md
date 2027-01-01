@@ -44,7 +44,7 @@ npm run verify:affected -- --files $files
 npm run verify:release
 ```
 
-Check every exit code. Release uses an isolated source copy under `dist/verification`, installs locked dependencies and records hashes, stages and exclusions. Check both the Node and Pester results in the infrastructure log. The GitHub workflow, Linux container, public services, approvals and physical phone are separate gates.
+Check every exit code. On a busy Windows host, use `npm run verify:release -- -WindowsWorkersPerShard 1` instead of the default two workers per shard. Both shards still verify the whole discovered list with the same assertions and timeouts. Release uses an isolated source copy under `dist/verification`, installs locked dependencies and records hashes, stages and exclusions. Check both the Node and Pester results in the infrastructure log. The GitHub workflow, Linux container, public services, approvals and physical phone are separate gates.
 
 ## T023 · existing public visitor and account
 
@@ -71,7 +71,7 @@ For an authorized rollback, wait for idle and preserve all visitor state outside
 ### Apply one approved state at a time
 
 1. Offline, run `node infra/owner-sprites.mjs` twice and `node infra/owner-sprites.mjs $manifest`. Pin the verified build. Use the same private manifest path and protected state files. Inspect the plan, scopes, quota, receipts and digest independently. No apply flag means offline only.
-2. Set both installations to reserved (sequence 1), then provisioning (2), then active (3) **only after both installs are verified**. Each transition requires a separately confirmed coordinator restart. Increment sequence once per changed binding, preserve the original generation and serialized order. Keep operator credentials away from script output. In an authorized private shell with transcription disabled, generate a dotenv line on stdin for [Fly secrets import](https://docs.fly.io/flyctl/secrets-import/). The following changes the running Machine. Never run the producer alone.
+2. Set both installations to reserved (sequence 1), then provisioning (2), then active (3) **only after both installs are verified**. Each transition requires a separately confirmed coordinator restart. Increment sequence once per changed binding, preserve the original generation and serialized order. Keep operator credentials away from script output. In an authorized private shell with transcription disabled, generate a dotenv line on stdin for [Fly secrets import](https://docs.fly.io/flyctl/cmd/fly_secrets_import). The following changes the running Machine. Never run the producer alone.
 
 ```powershell
 node -e "const p=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')).pilot; process.stdout.write('COUNTERSHOT_OWNER_PILOT='+String.fromCharCode(39)+JSON.stringify(p)+String.fromCharCode(39))" $manifest | flyctl secrets import -a countershot
