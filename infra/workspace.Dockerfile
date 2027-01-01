@@ -20,7 +20,7 @@ COPY --from=media /opt/countershot/media /opt/countershot/media
 RUN ["/opt/countershot/media/bin/ffmpeg", "-version"]
 RUN ["/opt/countershot/media/bin/ffprobe", "-version"]
 
-FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends gosu libseccomp2 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node
@@ -42,13 +42,15 @@ COPY scripts/memory-models.py scripts/owner-worker.py scripts/
 # Create it before the runtime process sets its private umask.
 RUN mkdir -p /data && chmod 0711 /data
 COPY --from=deps /app/node_modules node_modules
-COPY package.json .
-COPY dist/scripts/bootstrap.js dist/scripts/workspace.js dist/scripts/
-COPY dist/server dist/server
-COPY dist/shared dist/shared
-COPY dist/web dist/web
 ENV PORT=8080 NODE_ENV=production COUNTERSHOT_WORKSPACES=/data/workspaces
 ENV COUNTERSHOT_OWNER_SEARCH=isolated COUNTERSHOT_MEMORY_PYTHON=/usr/local/bin/python3.12 COUNTERSHOT_MEMORY_MODELS=/opt/countershot/models
 EXPOSE 8080
 # The volume mounts as root. Only the private workspace directory belongs to Node.
 CMD ["sh","-ec","umask 077; mkdir -p \"$COUNTERSHOT_WORKSPACES\"; chown node:node \"$COUNTERSHOT_WORKSPACES\"; exec gosu node node --max-old-space-size=384 dist/scripts/workspace.js"]
+
+FROM base AS runtime
+COPY package.json .
+COPY dist/scripts/bootstrap.js dist/scripts/workspace.js dist/scripts/
+COPY dist/server dist/server
+COPY dist/shared dist/shared
+COPY dist/web dist/web

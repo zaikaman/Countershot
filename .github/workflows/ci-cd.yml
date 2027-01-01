@@ -243,19 +243,87 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           tar -xzf workspace.tgz
+      - name: Install verified Fly CLI
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest https://github.com/superfly/flyctl/releases/download/v0.5.42/flyctl_0.5.42_Linux_x86_64.tar.gz -OutFile flyctl.tar.gz
+          if ((Get-FileHash flyctl.tar.gz).Hash -ne 'd6f84b79fc986403c0f569b55164e59348d80d2a6645ca618a507b7e3c658493') { throw 'Unexpected flyctl checksum' }
+          tar -xzf flyctl.tar.gz flyctl
+          ./flyctl version
+      - name: Check reusable base image
+        id: base
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = @(
+            'package.json','package-lock.json',
+            'infra/workspace.Dockerfile','infra/workspace.Dockerfile.dockerignore',
+            'infra/owner-wheels.txt','infra/install-owner-models.py',
+            'scripts/memory-assets.json','scripts/memory-models.py','scripts/owner-worker.py'
+          )
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          try {
+            $buf = [System.IO.MemoryStream]::new()
+            foreach ($f in $files) {
+              $header = [Text.Encoding]::UTF8.GetBytes($f + "`n")
+              $buf.Write($header, 0, $header.Length)
+              $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $f).Path)
+              $buf.Write($bytes, 0, $bytes.Length)
+              $buf.WriteByte(10)
+            }
+            $baseHash = ([BitConverter]::ToString($sha.ComputeHash($buf.ToArray()))).Replace('-','').ToLowerInvariant().Substring(0, 16)
+          } finally {
+            $sha.Dispose()
+          }
+          $baseImage = "registry.fly.io/countershot:base-$baseHash"
+          "image=$baseImage" >> $env:GITHUB_OUTPUT
+          $hit = 'false'
+          if ($env:FLY_API_TOKEN) {
+            ./flyctl auth docker
+            $PSNativeCommandUseErrorActionPreference = $false
+            docker manifest inspect $baseImage *> $null
+            if ($LASTEXITCODE -eq 0) { $hit = 'true' }
+            $PSNativeCommandUseErrorActionPreference = $true
+          }
+          "hit=$hit" >> $env:GITHUB_OUTPUT
+          Write-Output "Base image $baseImage hit=$hit"
       - name: Restore cached owner models
+        if: steps.base.outputs.hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist/models
           key: owner-models-${{ hashFiles('scripts/memory-assets.json') }}
       - name: Verify and install owner models
+        if: steps.base.outputs.hit != 'true'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           ./scripts/memory-setup.ps1 -Directory dist/models
       - name: Build production image from tested files
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          docker build --file infra/workspace.Dockerfile --tag $env:IMAGE .
+          $baseImage = '${{ steps.base.outputs.image }}'
+          if ('${{ steps.base.outputs.hit }}' -eq 'true') {
+            docker pull $baseImage
+          } else {
+            docker build --file infra/workspace.Dockerfile --target base --tag $baseImage .
+          }
+          $ctx = Join-Path $env:RUNNER_TEMP 'app-ctx'
+          New-Item -ItemType Directory -Force -Path (Join-Path $ctx 'dist/scripts') | Out-Null
+          Copy-Item -LiteralPath package.json -Destination (Join-Path $ctx 'package.json')
+          Copy-Item -LiteralPath dist/scripts/bootstrap.js,dist/scripts/workspace.js -Destination (Join-Path $ctx 'dist/scripts')
+          Copy-Item -Recurse -LiteralPath dist/server -Destination (Join-Path $ctx 'dist/server')
+          Copy-Item -Recurse -LiteralPath dist/shared -Destination (Join-Path $ctx 'dist/shared')
+          Copy-Item -Recurse -LiteralPath dist/web -Destination (Join-Path $ctx 'dist/web')
+          @"
+          FROM $baseImage
+          COPY package.json .
+          COPY dist/scripts/bootstrap.js dist/scripts/workspace.js dist/scripts/
+          COPY dist/server dist/server
+          COPY dist/shared dist/shared
+          COPY dist/web dist/web
+          "@ | Set-Content -LiteralPath (Join-Path $ctx 'Dockerfile') -Encoding UTF8
+          docker build --tag $env:IMAGE $ctx
       - name: Exercise portrait cuts, combined films and the isolated search worker before publishing
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -301,13 +369,6 @@ jobs:
             docker logs smoke
             docker stop smoke
           }
-      - name: Install verified Fly CLI
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          Invoke-WebRequest https://github.com/superfly/flyctl/releases/download/v0.5.42/flyctl_0.5.42_Linux_x86_64.tar.gz -OutFile flyctl.tar.gz
-          if ((Get-FileHash flyctl.tar.gz).Hash -ne 'd6f84b79fc986403c0f569b55164e59348d80d2a6645ca618a507b7e3c658493') { throw 'Unexpected flyctl checksum' }
-          tar -xzf flyctl.tar.gz flyctl
-          ./flyctl version
       - name: Check current main before releasing
         id: head
         env:
@@ -329,6 +390,9 @@ jobs:
             if ($key -cnotin $names) { throw "Missing production Fly secret $key" }
           }
           ./flyctl auth docker
+          if ('${{ steps.base.outputs.hit }}' -ne 'true') {
+            docker push '${{ steps.base.outputs.image }}'
+          }
           docker push $env:IMAGE
           ./flyctl deploy -a countershot -c fly.workspace.toml --image $env:IMAGE --ha=false --no-public-ips --wait-timeout 180s
           ./flyctl checks list -a countershot
