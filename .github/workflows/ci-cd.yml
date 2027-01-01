@@ -251,7 +251,7 @@ jobs:
         run: node scripts/ci-shards.mjs integration --shard=${{ matrix.shard }}/2 --concurrency=4
 
   browser:
-    name: ${{ matrix.project }} (${{ matrix.shard }}/4)
+    name: ${{ matrix.project }} (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -261,7 +261,7 @@ jobs:
       fail-fast: false
       matrix:
         project: [laptop-chrome, phone-chrome]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -326,7 +326,7 @@ jobs:
         run: |
           echo "CPUs: $(nproc), Mem: $(free -h | awk '/Mem:/ {print $2}')"
           google-chrome --version
-          node scripts/ci-shards.mjs browser --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --workers=4 --reporter=list --plan="$RUNNER_TEMP/plan.json"
+          node scripts/ci-shards.mjs browser --project=${{ matrix.project }} --shard=${{ matrix.shard }}/5 --workers=3 --schedule=lpt --reporter=list --plan="$RUNNER_TEMP/plan.json"
 
   deploy:
     name: Fly production
@@ -366,7 +366,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.early.outputs.release == 'true'
         with:
-          node-version-file: package.json
+          node-version: '24.11.1'
       - name: Restore cached Fly CLI
         if: steps.early.outputs.release == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -404,13 +404,18 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
 
-          # 1. Extract tested workspace in parallel
+          # 1. Extract tested workspace in parallel and verify Node version matches engines.node
           (
             if command -v pigz >/dev/null 2>&1; then
               pigz -dc workspace.tgz | tar -xf -
             else
               tar -xzf workspace.tgz
             fi
+            node -e "
+              const assert = require('node:assert/strict');
+              const expected = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).engines.node;
+              assert.equal(process.versions.node, expected, 'Node version mismatch in deploy job');
+            "
           ) >"$tmp/extract.log" 2>&1 &
           p_extract=$!
 

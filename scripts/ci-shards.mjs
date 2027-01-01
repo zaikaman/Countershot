@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import console from 'node:console';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -233,14 +233,40 @@ function discoverBrowser(project) {
   return JSON.parse(listed.stdout);
 }
 
-function runBrowser(args) {
+function runPlaywrightLane({ runArgs, env, listPath, jsonPath, laneCases, logPath }) {
+  fs.writeFileSync(listPath, laneCases.join('\n') + '\n');
+  return new Promise((resolve, reject) => {
+    const logFd = fs.openSync(logPath, 'w');
+    const child = spawn(process.execPath, runArgs, {
+      cwd: repoRoot,
+      env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: jsonPath },
+      stdio: ['ignore', logFd, logFd],
+      windowsHide: true,
+    });
+    child.on('error', (error) => {
+      fs.closeSync(logFd);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      fs.closeSync(logFd);
+      resolve(code ?? 1);
+    });
+  });
+}
+
+async function runBrowser(args) {
   const shard = parseShardArg(getArg(args, '--shard'));
   const project = getArg(args, '--project');
   const workers = getArg(args, '--workers') ?? '2';
+  const workerCount = Number(workers);
+  const schedule = getArg(args, '--schedule');
   const reporter = getArg(args, '--reporter') ?? 'list';
   const outJson = getArg(args, '--out');
   const outputDir = getArg(args, '--output');
   const dryRun = args.includes('--dry-run');
+  if (!Number.isInteger(workerCount) || workerCount < 1) {
+    throw new Error(`Invalid --workers value: ${workers}`);
+  }
   if (!fs.existsSync(playwrightCli)) throw new Error(`Missing Playwright CLI at ${playwrightCli}`);
 
   const plan = getArg(args, '--plan');
@@ -264,6 +290,13 @@ function runBrowser(args) {
       const c = s.items.reduce((sum, item) => sum + item.count, 0);
       console.log(`  [plan] shard ${shards.indexOf(s) + 1}/${shard.total}: ${c} test(s), est=${s.total.toFixed(1)}s`);
     }
+    if (schedule === 'lpt' && workerCount >= 2 && selected.items.length >= 2) {
+      const lanes = partitionLpt(selected.items, Math.min(workerCount, selected.items.length)).filter((l) => l.items.length > 0);
+      for (const l of lanes) {
+        const c = l.items.reduce((sum, item) => sum + item.count, 0);
+        console.log(`  [lane ${lanes.indexOf(l) + 1}/${lanes.length}] ${c} test(s), est=${l.total.toFixed(1)}s`);
+      }
+    }
     return;
   }
   if (cases.length === 0) {
@@ -272,14 +305,63 @@ function runBrowser(args) {
   }
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-shard-'));
+  const reporters = reporter.split(',').includes('json') ? reporter : reporter + ',json';
+  const baseEnv = { ...process.env };
+  if (!baseEnv.COUNTERSHOT_FFMPEG_THREADS) baseEnv.COUNTERSHOT_FFMPEG_THREADS = '1';
+
+  // Playwright executes --test-list in alphabetical file order, which strands heavy
+  // workspaces.spec.ts tests at the tail behind shorter files. With --schedule=lpt,
+  // launch one LPT-balanced --workers=1 Playwright process per worker so the heaviest
+  // tests start at t=0 and never idle sibling workers.
+  if (schedule === 'lpt' && workerCount >= 2 && selected.items.length >= 2) {
+    const laneCount = Math.min(workerCount, selected.items.length);
+    const lanes = partitionLpt(selected.items, laneCount).filter((l) => l.items.length > 0);
+    assertComplete(selected.items, lanes);
+    try {
+      const results = await Promise.all(
+        lanes.map(async (lane, i) => {
+          const laneCases = lane.items.flatMap((item) => item.cases);
+          const listPath = path.join(temp, `tests-${i}.txt`);
+          const jsonPath = path.join(temp, `results-${i}.json`);
+          const logPath = path.join(temp, `lane-${i}.log`);
+          const laneOut = path.join(outputDir ?? temp, `out-${i}`);
+          const runArgs = [
+            playwrightCli, 'test', '--workers=1', `--reporter=${reporters}`,
+            '--test-list', listPath, '--output', laneOut,
+          ];
+          if (project) runArgs.push(`--project=${project}`);
+          const code = await runPlaywrightLane({ runArgs, env: baseEnv, listPath, jsonPath, laneCases, logPath });
+          return { i, lane, laneCases, jsonPath, logPath, code };
+        }),
+      );
+      let failedCode = 0;
+      for (const r of results) {
+        console.log(`--- Lane ${r.i + 1}/${results.length} (${r.laneCases.length} test(s), est=${r.lane.total.toFixed(1)}s, exit=${r.code}) ---`);
+        process.stdout.write(fs.readFileSync(r.logPath, 'utf8'));
+        if (r.code !== 0 && failedCode === 0) failedCode = r.code;
+      }
+      if (failedCode !== 0) {
+        process.exitCode = failedCode;
+        return;
+      }
+      const merged = {
+        suites: results.flatMap((r) => JSON.parse(fs.readFileSync(r.jsonPath, 'utf8')).suites ?? []),
+      };
+      if (outJson) fs.writeFileSync(outJson, JSON.stringify(merged));
+      assertBrowserCoverage(cases, merged);
+      console.log(`Verified all ${cases.length} assigned browser cases across ${results.length} LPT lanes.`);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+    return;
+  }
+
   const list = path.join(temp, 'tests.txt');
   const json = outJson ?? path.join(temp, 'results.json');
-  const reporters = reporter.split(',').includes('json') ? reporter : reporter + ',json';
   const runArgs = [playwrightCli, 'test', `--workers=${workers}`, `--reporter=${reporters}`, '--test-list', list];
   if (project) runArgs.push(`--project=${project}`);
   if (outputDir) runArgs.push('--output', outputDir);
-  const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json };
-  if (!env.COUNTERSHOT_FFMPEG_THREADS) env.COUNTERSHOT_FFMPEG_THREADS = '1';
+  const env = { ...baseEnv, PLAYWRIGHT_JSON_OUTPUT_NAME: json };
   try {
     fs.writeFileSync(list, cases.join('\n') + '\n');
     const res = spawnSync(process.execPath, runArgs, {
@@ -365,7 +447,7 @@ function runIntegration(args) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
-  if (command === 'browser') runBrowser(rest);
+  if (command === 'browser') await runBrowser(rest);
   else if (command === 'check-browser') {
     const [plan, ...reports] = rest.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
     const cases = collectBrowserUnits(plan).flatMap(unit => unit.cases);
