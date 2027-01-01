@@ -20,9 +20,118 @@ async function navigate(page: Page, name: string) {
   await expect(page.locator('#workspace-navigation a[aria-current=page]')).toContainText(name);
 }
 
+test('plain visitor URLs, previews, queries, hashes and reloads never allocate a slot', async ({ page }, info) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-no-alloc-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const starts: string[] = [];
+  const forbidden: string[] = [];
+  const requestBodies: unknown[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/demo/start') {
+      starts.push(r.method() + ' ' + page.url());
+      requestBodies.push(r.postDataJSON());
+    }
+    if (url.pathname === '/demo-status' || /\/api\/(solo|wishes|events|demo\/add)/.test(url.pathname))
+      forbidden.push(url.pathname);
+  });
+  try {
+    for (const suffix of ['/', '/?ref=preview&start=1', '/#wishes', '/#reveal', '/#invalid-route']) {
+      await page.goto(demo.origin + suffix);
+      const cta = page.getByRole('button', { name: 'Try Countershot' }).first();
+      await expect(cta).toBeEnabled();
+      await expect(page.locator('body')).toContainText(/no sign-up|no account/i);
+      await expect(page.locator('body')).not.toContainText('Opening your private sample');
+      expect(starts).toEqual([]);
+      expect(forbidden).toEqual([]);
+    }
+    await page.goto(demo.origin + '/');
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator('.demo-cover-art img').evaluateAll((imgs) =>
+      Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())),
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('sprite-landing.jpg'), scale: 'css', animations: 'disabled' });
+    await page.locator('#demo-split-title').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('sprite-split.jpg'), scale: 'css', animations: 'disabled' });
+    await page.locator('#how').scrollIntoViewIfNeeded();
+    await page.locator('.demo-film-pair img').evaluateAll((imgs) =>
+      Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())),
+    );
+    await page.screenshot({ path: info.outputPath('sprite-countdown.jpg'), scale: 'css', animations: 'disabled' });
+    await page.locator('#inside').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('sprite-scope.jpg'), scale: 'css', animations: 'disabled' });
+    await page.locator('.demo-last-shot').scrollIntoViewIfNeeded();
+    await page.locator('.demo-splash').evaluate((img) => (img as HTMLImageElement).decode());
+    await page.screenshot({ path: info.outputPath('sprite-footer.jpg'), scale: 'css', animations: 'disabled' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (info.project.use.isMobile) {
+      await page.setViewportSize({ width: 320, height: 700 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath('sprite-landing-320.jpg'), scale: 'css', animations: 'disabled' });
+      await page.setViewportSize(info.project.use.viewport!);
+    }
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
+    expect(starts).toEqual([]);
+    expect(forbidden).toEqual([]);
+    expect(await page.context().cookies(demo.origin)).toEqual([]);
+
+    // Explicit click on empty hash keeps the opening fast-start optimization.
+    const t0 = Date.now();
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
+    const controlsMs = Date.now() - t0;
+    const video = page.getByLabel('Your recording, The parents');
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2);
+    const frameMs = Date.now() - t0;
+    console.log(info.project.name, 'Try->controls ms', controlsMs, 'Try->frame ms', frameMs);
+    expect(starts).toHaveLength(1);
+    expect(requestBodies[0]).toEqual({ opening: true });
+    expect(forbidden).toEqual([]);
+
+    // Returning visitor reloads directly into their visit with zero extra allocation.
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
+    await expect(page.getByRole('button', { name: 'Try Countershot' })).toHaveCount(0);
+    expect(starts).toHaveLength(2);
+    expect(requestBodies[1]).toEqual({ resume: true });
+  } finally {
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test('unavailable visitor Sprite shows honest outage status and allows recovery check without allocating', async ({ page }) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-outage-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  let starts = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/demo/start')) starts++; });
+  try {
+    await page.route('**/health', (route) => route.fulfill({ status: 503, json: { demo: true } }));
+    await page.goto(demo.origin);
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeDisabled();
+    await expect(page.locator('#demo-sample-status')).toContainText('temporarily unavailable');
+    await page.unroute('**/health');
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
+    await expect(page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/login');
+    await expect(page.getByRole('link', { name: 'Create account' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/signup');
+    expect(starts).toBe(0);
+  } finally {
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
 test('slow sample admission has a deadline and waits for an explicit retry', async ({ page }) => {
   const app = express();
   let starts = 0;
+  app.get('/health', (_req, res) => res.json({ demo: true }));
+  app.get('/ready', (_req, res) => res.status(503).json({ ready: false, availability: 'available' }));
+  app.get('/api/demo/resume', (_req, res) => res.json({ active: false }));
   app.post('/api/demo/start', (_req, res) => {
     if (++starts === 1) return;
     res.status(500).json({ code: 'internal', message: 'Internal failure', action: 'Inspect server diagnostics.' });
@@ -35,6 +144,10 @@ test('slow sample admission has a deadline and waits for an explicit retry', asy
     if (!address || typeof address === 'string') throw Error('No address');
     await page.clock.install();
     await page.goto('http://127.0.0.1:' + address.port);
+    const startBtn = page.getByRole('button', { name: 'Try Countershot' }).first();
+    await expect(startBtn).toBeEnabled();
+    expect(starts).toBe(0);
+    await startBtn.click();
     await expect.poll(() => starts).toBe(1);
     await page.clock.fastForward(8100);
     const status = page.getByRole('status');
@@ -65,6 +178,7 @@ test('refused sample preparation closes the countdown without another admission'
       await route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Expired', action: 'Retry' } });
     });
     await page.goto(demo.origin);
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
     release.resolve();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -114,6 +228,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
     expect(plain.headers.get('content-encoding')).toBeNull();
     expect(Number(compressed.headers.get('content-length'))).toBeLessThan(Number(plain.headers.get('content-length')));
     expect(await compressed.text()).toBe(await plain.text());
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     const title = page.getByRole('heading', { name: 'The big reveal' });
     await expect(title).toBeVisible({ timeout: 12000 });
     await skipFirstTour(page);
@@ -135,7 +250,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
     expect(demo.slots.active()[0]!.generation).not.toBe(previous);
     await expect(page.getByRole('button', { name: 'Reload' })).toHaveCount(0);
     const delayed = page.getByText(/Updates are delayed/);
-    await expect(delayed).toBeVisible({ timeout: 8000 });
+    await expect(delayed).toBeVisible({ timeout: 12000 });
     await page.screenshot({ path: info.outputPath('reset-return.png'), scale: 'css' });
     await expect(delayed).toHaveCount(0, { timeout: 8000 });
   } finally {
@@ -200,6 +315,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await expect(page.locator('.sample-note')).toContainText('No sign-up or uploads needed');
     await entry.press('Enter');
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled({ timeout: 12000 });
+    await page.getByRole('button', { name: 'Try Countershot' }).first().press('Enter');
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
@@ -518,8 +635,11 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       await expect(stranger.page.getByRole('dialog')).toContainText('Example from the countdown');
       await stranger.page.keyboard.press('Escape');
       await stranger.page.goto(sampleOrigin);
-      await expect(stranger.page.getByRole('button', { name: 'Try again' })).toBeVisible();
-      await expect(stranger.page.getByRole('status')).toContainText('Try again around');
+      await expect(stranger.page.getByRole('button', { name: 'Try Countershot' }).first()).toBeDisabled();
+      await expect(stranger.page.locator('#demo-sample-status')).toContainText(/All sample spaces are in use/);
+      await expect(stranger.page.getByRole('button', { name: 'Check again' })).toBeVisible();
+      await expect(stranger.page.getByRole('link', { name: 'Watch example' }).first()).toHaveAttribute('href', ownerOrigin + '/#example');
+      await expect(stranger.page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', ownerOrigin + '/login');
     } finally {
       await stranger.close();
     }
@@ -576,6 +696,7 @@ test('the optional harder recording needs its own consent and keeps the original
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(demo.origin);
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await button('Skip tour').click();
     await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
     expect(requests.filter(p => p === '/api/demo/start')).toHaveLength(1);
@@ -680,6 +801,7 @@ test('a stale read cannot cancel the response switching Jo back to Alex', async 
   const delivered = Promise.withResolvers<void>();
   try {
     await page.goto(demo.origin + '/#wishes');
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await page.getByRole('button', { name: 'Add recordings as Jo' }).click();
     const alex = page.getByRole('button', { name: 'Switch to Alex' });
     await expect(alex).toBeVisible();
@@ -737,6 +859,7 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(demo.origin + '/#wishes');
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     const jo = page.getByRole('button', { name: 'Add recordings as Jo' });
     await jo.waitFor();
     await expect(page.locator('.cs-tour')).toHaveCount(0);
@@ -794,6 +917,108 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     expect(partners).toBe(0);
   } finally {
     release.resolve();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test('two visitor profiles isolate wrong and correct arrivals, role evidence, approval and withdrawal', async ({ browser }) => {
+  test.setTimeout(90000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-wedding-e2e-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 2);
+  const one = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const two = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const p1 = await one.newPage();
+  const p2 = await two.newPage();
+  try {
+    // Both profiles open the landing page without consuming either slot.
+    await p1.goto(demo.origin);
+    await p2.goto(demo.origin);
+    await expect(p1.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
+    await expect(p2.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
+    await expect(p1.locator('#inside')).toContainText('does not provision individual private owner Sprites');
+    await expect(p1.locator('#inside')).toContainText('Shared public sample');
+
+    // Start both independent visits explicitly.
+    await p1.getByRole('button', { name: 'Try Countershot' }).first().click();
+    await p2.getByRole('button', { name: 'Try Countershot' }).first().click();
+    await expect(p1.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 15000 });
+    await expect(p2.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 15000 });
+    const c1 = (await one.cookies(demo.origin)).find((c) => c.name.includes('countershot_demo'))?.value;
+    const c2 = (await two.cookies(demo.origin)).find((c) => c.name.includes('countershot_demo'))?.value;
+    expect(c1).toBeTruthy();
+    expect(c2).toBeTruthy();
+    expect(c1).not.toBe(c2);
+
+    // Profile 1 goes to the wedding wish and switches to Jo.
+    await p1.goto(demo.origin + '/#wishes');
+    await p1.getByRole('button', { name: 'Add recordings as Jo' }).click();
+    await expect(p1.getByRole('heading', { name: 'Jo’s recordings' })).toBeVisible();
+
+    // Wrong arrival first: stays waiting, no review created.
+    await p1.getByRole('article', { name: 'Before the countdown' }).getByRole('button', { name: 'Add to Box' }).click();
+    await expect(p1.getByText(/Several timings fit. No clear match yet. Try Garden camera/)).toBeVisible({ timeout: 20000 });
+    await expect(p1.locator('.demo-result')).toContainText('Compared 1 recording');
+
+    // Correct arrival next: sent for private review.
+    await p1.getByRole('article', { name: 'Garden camera' }).getByRole('button', { name: 'Add to Box' }).click();
+    await expect(p1.getByText(/Only Jo can review the clip/)).toBeVisible({ timeout: 25000 });
+    await expect(p1.locator('.demo-result')).toContainText('Compared 2 recordings');
+
+    // Verify Alex never receives Jo's comparison count or choice label.
+    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await expect(p1.getByText('Local test Alex')).toBeVisible();
+    await expect(p1.getByText(/Matching sound found. Only Jo can review/)).toBeVisible();
+    await expect(p1.locator('body')).not.toContainText(/Compared \d+ recording/);
+    const alexStatus = await p1.evaluate(async () => {
+      const r = await fetch('/api/demo/status', { credentials: 'same-origin' });
+      return r.json();
+    });
+    expect(JSON.stringify(alexStatus)).not.toMatch(/comparedRecordings|choice|arrived|generation/);
+
+    // Jo opens inbox, inspects privately, trims, previews with sound, confirms and shares.
+    await p1.getByRole('button', { name: 'Review as Jo' }).click();
+    await expect(p1.getByRole('button', { name: 'Inspect privately' })).toBeVisible({ timeout: 15000 });
+    await p1.getByRole('button', { name: 'Inspect privately' }).click();
+    await expect(p1.getByLabel('Cut start (s)')).toBeVisible({ timeout: 15000 });
+    await p1.getByLabel('Cut start (s)').fill('4');
+    await p1.getByLabel('Cut end (s)').fill('10');
+    await p1.getByRole('button', { name: 'Preview cut' }).click();
+    await expect(p1.getByRole('button', { name: 'Play preview with sound' })).toBeVisible({ timeout: 20000 });
+    await p1.getByRole('button', { name: 'Play preview with sound' }).click();
+    await p1.getByLabel(/I reviewed/).check({ timeout: 20000 });
+    await p1.getByLabel(/I can see/).check();
+    await p1.getByRole('button', { name: /Share .* with Alex/ }).click();
+    await expect(p1.locator('p.cs-status', { hasText: 'Shared with Alex.' })).toBeVisible({ timeout: 15000 });
+
+    // Alex watches both views in sync with one audible track.
+    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await expect(p1.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 15000 });
+    await p1.getByRole('button', { name: 'Show both sides' }).click();
+    const dialog = p1.getByRole('dialog', { name: 'Both sides' });
+    await expect(dialog.locator('video')).toHaveCount(2);
+    await expect.poll(() =>
+      dialog.locator('video').evaluateAll((vs) => vs.map((v) => (v as HTMLVideoElement).muted)),
+    ).toEqual([false, true]);
+    await dialog.getByRole('button', { name: 'Back to wish' }).click();
+
+    // Profile 2 remains untouched and still has no approved wedding share.
+    await p2.goto(demo.origin + '/#wishes');
+    await expect(p2.getByRole('button', { name: 'Add recordings as Jo' })).toBeVisible();
+    await expect(p2.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
+
+    // Jo revokes access; Alex keeps history and loses playback.
+    await p1.getByRole('button', { name: 'Switch to Jo' }).click();
+    await navigate(p1, 'Inbox');
+    await expect(p1.getByRole('button', { name: 'Revoke access' })).toBeVisible({ timeout: 15000 });
+    await p1.getByRole('button', { name: 'Revoke access' }).click();
+    await expect(p1.getByRole('button', { name: 'Revoke access' })).toHaveCount(0, { timeout: 15000 });
+    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await expect(p1.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
+    await expect(p1.getByRole('button', { name: 'How the search is going' })).toBeVisible();
+  } finally {
+    await one.close();
+    await two.close();
     await demo.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }

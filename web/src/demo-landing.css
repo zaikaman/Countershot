@@ -1,0 +1,860 @@
+.demo-front {
+  --sun: #ffe56e;
+  --sea: #042641;
+  --blue: #214de4;
+  --cream: #fbfaf6;
+  --margin: clamp(1.25rem, 5vw, 7rem);
+  background: var(--cream);
+  min-height: 100svh;
+  overflow-wrap: anywhere;
+}
+.demo-front a {
+  text-decoration: none;
+}
+.demo-front :is(.demo-cover h1, .demo-cover h2, main > section > h2, .demo-chapters h2, .demo-chapters h3) {
+  font-family: var(--title);
+  font-variation-settings: 'opsz' 115;
+  letter-spacing: -0.019em;
+  word-spacing: 0.04em;
+  text-wrap: balance;
+}
+.demo-front .demo-cover h2,
+.demo-front .demo-chapters h2,
+.demo-front .demo-scope h2,
+.demo-front .demo-your-call h2,
+.demo-front .demo-last-shot h2 {
+  font-size: clamp(2.4rem, 5vw, 5.4rem);
+  font-weight: 520;
+  line-height: 1.01;
+}
+.demo-front .demo-cover p:not(.cs-wordmark),
+.demo-front main p {
+  font-size: clamp(1.04rem, 1.4vw, 1.3rem);
+  letter-spacing: -0.014em;
+  line-height: 1.44;
+  text-wrap: pretty;
+  margin-top: 1.15rem;
+}
+.demo-front .ts-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75em;
+  background: var(--sun);
+  color: #071c2b;
+  min-height: 3.35em;
+  padding: 0.8em 1.55em;
+  border-radius: 99rem;
+  font-size: clamp(1rem, 1.2vw, 1.22rem);
+  font-weight: 660;
+  transition: background 0.12s, transform 0.2s var(--ease);
+}
+.demo-front .ts-button:disabled {
+  background: #d6dee2;
+  color: #1f2b34;
+  cursor: not-allowed;
+  opacity: 1;
+}
+.demo-front .ts-button:enabled:hover,
+.demo-front a.ts-button:hover {
+  background: #fff2b8;
+  transform: translateY(-2px);
+}
+.demo-front :is(.demo-opening, .demo-countdown, .demo-last-shot) :focus-visible {
+  outline-color: white;
+  box-shadow: 0 0 0 3px var(--sea);
+}
+
+.demo-cover {
+  display: grid;
+  grid-template-columns: 100%;
+  isolation: isolate;
+  color: var(--sea);
+  view-timeline-name: --demo-jump;
+  view-timeline-inset: 0;
+}
+.demo-opening,
+.demo-cover-art {
+  grid-area: 1 / 1;
+  min-height: 100svh;
+}
+.demo-cover-art {
+  position: relative;
+  overflow: clip;
+  background: var(--sea);
+  pointer-events: none;
+}
+.demo-jump-shot,
+.demo-jump-shot::after,
+.demo-reaction-shot {
+  position: absolute;
+  inset: 0;
+}
+.demo-jump-shot {
+  overflow: clip;
+}
+.demo-jump-shot::after {
+  content: '';
+  background:
+    linear-gradient(90deg, #021c3fb8, #03234385 38%, transparent 64%),
+    linear-gradient(180deg, #021c38c7, transparent 26%, transparent 64%, #021d35b0);
+}
+.demo-cover-art img,
+.demo-still-pair img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.demo-jump-shot img {
+  width: clamp(100%, 193svh, 115%);
+  object-position: 48% 68%;
+}
+@media (min-aspect-ratio: 2 / 1) {
+  .demo-jump-shot img {
+    object-position: 48% 46%;
+  }
+}
+.demo-reaction-shot {
+  inset: auto 5% 5% auto;
+  width: min(16vw, 26svh);
+  height: min(12vw, 19.5svh);
+  transform: rotate(7deg);
+  background: #fffef8;
+  padding: clamp(5px, 0.55vw, 11px);
+  border-radius: 0.65rem;
+  box-shadow: 0 1rem 2.5rem #07172e45;
+}
+.demo-reaction-shot img {
+  border-radius: inherit;
+  object-position: center 46%;
+}
+.demo-reaction-shot img,
+.demo-still-pair img:last-child {
+  filter: brightness(1.26);
+}
+.demo-angle-note {
+  position: absolute;
+  width: 74%;
+  top: 35%;
+  right: 105%;
+  color: white;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 1px 3px #00264480);
+}
+
+.demo-opening {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: white;
+  padding: 0 var(--margin) clamp(1.4rem, 4svh, 3.6rem);
+}
+.demo-cover .cs-header {
+  padding: clamp(1rem, 3.6svh, 2.8rem) 0;
+  flex-wrap: nowrap;
+  position: relative;
+}
+.demo-cover .cs-header nav {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+}
+.demo-cover .cs-header > div,
+.demo-cover-actions,
+.demo-example-link,
+.demo-explore {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.9rem, 2vw, 2.2rem);
+  font-weight: 600;
+}
+.demo-cover .cs-header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.demo-cover .cs-header .demo-account-link {
+  padding-inline: 1.25rem;
+  background: #ffffff0d;
+  border: 1px solid #ffffffb0;
+}
+.demo-cover .cs-header .demo-account-link:hover {
+  background: white;
+  color: var(--sea);
+}
+.demo-signin:hover,
+.demo-sample-note button,
+.demo-privacy-link:hover,
+.demo-front-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.demo-cover-copy {
+  align-self: center;
+  padding-block: 1.5rem;
+  margin-left: 2vw;
+}
+.demo-front .demo-cover h1 {
+  font-size: clamp(3.8rem, min(8.4vw, 14.5svh), 12rem);
+  line-height: 0.96;
+  letter-spacing: -0.018em;
+  word-spacing: 0.042em;
+  margin-left: -0.04em;
+  font-weight: 540;
+}
+.demo-cover-copy h1 span {
+  display: inline-block;
+  position: relative;
+}
+.demo-cover-copy h1 svg {
+  position: absolute;
+  inset: 95% 0 auto -1%;
+  width: 101%;
+  height: 0.2em;
+  fill: var(--sun);
+  rotate: -1.5deg;
+}
+.demo-front .demo-opening .demo-cover-copy > p {
+  margin-top: clamp(1.6rem, 4.2svh, 2.7rem);
+  width: min(23em, 45vw);
+  line-height: 1.43;
+  text-shadow: 0 1px 6px #00244470;
+}
+.demo-cover-actions {
+  margin-top: clamp(1.4rem, 3.6svh, 2.7rem);
+  flex-wrap: wrap;
+}
+.demo-example-link {
+  min-height: 48px;
+  gap: 0.7em;
+  font-size: clamp(1rem, 1.15vw, 1.2rem);
+}
+.demo-example-link .cs-icon,
+.demo-explore .cs-icon {
+  width: 2.35em;
+  height: 2.35em;
+  border-radius: 50%;
+  border: 1px solid #fffd;
+  padding: 0.65em;
+  transition: background 0.25s, color 0.25s;
+}
+.demo-example-link:hover .cs-icon,
+.demo-explore:hover .cs-icon {
+  color: var(--sea);
+  background: white;
+}
+.demo-sample-note {
+  margin-top: 0.9rem;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  max-width: min(34rem, 50vw);
+  text-shadow: 0 1px 4px #002444a8;
+}
+.demo-sample-note button {
+  min-height: 44px;
+  padding-inline: 0.25rem;
+  font-weight: 670;
+}
+.demo-explore {
+  justify-self: start;
+  font-size: 0.95rem;
+  min-height: 44px;
+  gap: 0.8em;
+}
+.demo-explore .cs-icon {
+  rotate: 90deg;
+  padding: 0.52em;
+}
+
+.demo-both-sides {
+  grid-area: 2 / 1;
+  position: relative;
+  text-align: center;
+  padding: clamp(3rem, 7vh, 6rem) var(--margin);
+  scroll-margin-top: -2rem;
+}
+.demo-still-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1vw;
+  margin-bottom: 3rem;
+}
+.demo-still-pair img {
+  height: 49svh;
+  border-radius: 1.25rem;
+}
+.demo-still-pair img:first-child {
+  object-position: 73% center;
+}
+.demo-front .demo-cover .demo-both-sides h2 {
+  font-size: clamp(2rem, min(5vw, 8svh), 5.6rem);
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (min-height: 36.25em) {
+    .demo-cover-art {
+      grid-row: 1 / 3;
+      position: sticky;
+      top: 0;
+      align-self: start;
+      height: 100svh;
+      background: transparent;
+    }
+    .demo-both-sides {
+      min-height: 100svh;
+      display: grid;
+      align-content: center;
+      padding-block: 60svh 5svh;
+    }
+    .demo-still-pair {
+      display: none;
+    }
+    .demo-jump-shot,
+    .demo-reaction-shot,
+    .demo-angle-note,
+    .demo-jump-shot::after {
+      animation-fill-mode: both;
+      animation-timing-function: linear;
+      animation-timeline: --demo-jump;
+      animation-range: contain 40% contain 94%;
+    }
+    .demo-opening > * {
+      animation: demo-leave-cover linear both;
+      animation-timeline: --demo-jump;
+      animation-range: contain 28% contain 53%;
+    }
+    .demo-opening:has(:focus-visible) > * {
+      animation: none;
+    }
+    .demo-both-sides > :not(.demo-still-pair) {
+      animation: demo-caption-rise linear both;
+      animation-timeline: --demo-jump;
+      animation-range: contain 59% contain 99%;
+    }
+    .demo-jump-shot {
+      animation-name: demo-frame-jump;
+    }
+    .demo-reaction-shot {
+      animation-name: demo-frame-friends;
+    }
+    .demo-angle-note,
+    .demo-jump-shot::after {
+      animation-name: demo-clear-photo;
+    }
+    .demo-angle-note {
+      animation-range: contain 0% contain 20%;
+    }
+    .demo-jump-shot img {
+      animation: demo-center-jump linear both;
+      animation-timeline: --demo-jump;
+      animation-range: contain 40% contain 94%;
+    }
+  }
+}
+@keyframes demo-frame-jump {
+  to {
+    inset: 5% 50.5% 43% 5%;
+    border-radius: 1.15rem;
+  }
+}
+@keyframes demo-frame-friends {
+  to {
+    width: 44.5%;
+    height: 52%;
+    right: 5%;
+    bottom: 43%;
+    transform: rotate(0);
+    padding: 0;
+    border-radius: 1.15rem;
+    box-shadow: none;
+  }
+}
+@keyframes demo-center-jump {
+  to {
+    width: 100%;
+    object-position: 73% 50%;
+  }
+}
+@keyframes demo-leave-cover {
+  to {
+    opacity: 0;
+    translate: 0 -82svh;
+  }
+}
+@keyframes demo-caption-rise {
+  from {
+    opacity: 0;
+    translate: 0 -23svh;
+  }
+}
+@keyframes demo-clear-photo {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .demo-cover-copy h1 svg {
+    animation: demo-draw-stroke 0.45s var(--ease) 0.08s backwards;
+  }
+  .demo-reaction-shot img {
+    animation: demo-develop 0.5s var(--ease) backwards;
+  }
+  @keyframes demo-draw-stroke {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  @keyframes demo-develop {
+    from {
+      opacity: 0.65;
+    }
+  }
+}
+
+.demo-countdown {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 6vw;
+  align-items: center;
+  padding: clamp(4rem, 7vw, 6.5rem) 7vw;
+  color: white;
+  background: var(--sea);
+}
+.demo-countdown figure {
+  display: grid;
+  place-content: center;
+}
+.demo-film-pair {
+  display: grid;
+  gap: 1.1rem;
+  width: min(44vw, 60svh);
+}
+.demo-film-pair img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.85rem;
+  background: #0d1d2d;
+}
+.demo-film-pair span {
+  display: block;
+  margin-top: 0.45rem;
+  font-size: 0.98rem;
+  color: #e6edf5;
+}
+.demo-chapters {
+  display: grid;
+  gap: clamp(2rem, 4.5svh, 3.5rem);
+  max-width: 34rem;
+}
+.demo-chapters h3 {
+  font-size: clamp(1.7rem, 2.7vw, 2.4rem);
+  font-weight: 540;
+  line-height: 1.1;
+}
+.demo-chapters .ts-button {
+  margin-top: 1.75rem;
+}
+
+.demo-scope {
+  padding: clamp(4rem, 8vw, 7rem) 7vw;
+  background: var(--cream);
+  color: var(--ink);
+}
+.demo-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(2rem, 5vw, 5rem);
+  margin-top: clamp(2rem, 4vw, 3.5rem);
+  max-width: 68rem;
+}
+.demo-scope-grid h3 {
+  font-family: var(--title);
+  font-size: clamp(1.5rem, 2.3vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.demo-scope-grid p {
+  max-width: 44ch;
+  color: #464540;
+}
+.demo-scope-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  max-width: 68rem;
+  margin-top: clamp(2rem, 4vw, 3rem);
+  padding: 1.05rem 1.25rem;
+  border-radius: 1rem;
+  background: #f0f3fb;
+  color: #2c3c55;
+  font-size: 0.96rem;
+  line-height: 1.48;
+}
+.demo-scope-note .cs-icon {
+  margin-top: 0.15em;
+  color: var(--blue);
+}
+
+.demo-your-call {
+  padding: clamp(4rem, 8vw, 7.5rem) var(--margin);
+  text-align: center;
+  color: var(--sea);
+  background: #dbeaff;
+}
+.demo-your-call > .cs-icon {
+  width: 2.3rem;
+  height: 2.3rem;
+  margin-bottom: 1rem;
+}
+.demo-your-call p {
+  max-width: 42em;
+  margin-inline: auto;
+}
+.demo-privacy-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin-top: 1.35rem;
+}
+.demo-privacy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  color: var(--sea);
+}
+.demo-scope-sub {
+  font-size: 0.95rem;
+  color: #223b54;
+}
+
+.demo-last-shot {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  color: white;
+  text-align: left;
+  background: var(--sea);
+  padding: clamp(5rem, 11vw, 10rem) 7vw;
+}
+.demo-last-shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #042641d9, #04264166 70%, transparent);
+}
+.demo-splash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.demo-front main > .demo-last-shot h2 {
+  max-width: 6.5em;
+  font-size: clamp(3rem, 7vw, 8rem);
+}
+.demo-last-shot .ts-button {
+  margin-top: 2rem;
+}
+.demo-back-top .cs-icon {
+  rotate: -90deg;
+}
+
+.demo-front-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding: 1.5rem var(--margin);
+  color: #464540;
+  font-size: 0.94rem;
+  border-top: 1px solid #e2e1da;
+}
+.demo-front-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.5rem;
+}
+.demo-front-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (max-width: 64em) {
+  .demo-cover .cs-header nav {
+    display: none;
+  }
+  .demo-cover-copy {
+    margin-left: 0;
+  }
+}
+@media (max-width: 760px), (max-aspect-ratio: 1 / 1) {
+  .demo-cover .cs-header {
+    padding-block: 1rem;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-self: start;
+  }
+  .demo-cover .cs-header a {
+    font-size: 0.9rem;
+  }
+  .demo-cover .cs-header .demo-account-link {
+    padding-inline: 0.85rem;
+  }
+  .demo-opening {
+    padding-bottom: 1rem;
+  }
+  .demo-jump-shot {
+    background: var(--sea);
+  }
+  .demo-cover-art {
+    height: 100svh;
+  }
+  .demo-cover {
+    background: var(--sea);
+  }
+  .demo-both-sides {
+    background: var(--cream);
+  }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) and (min-height: 36.25em) {
+      .demo-opening > * {
+        animation-range: contain 10% contain 43%;
+      }
+      .demo-jump-shot,
+      .demo-reaction-shot,
+      .demo-jump-shot::after,
+      .demo-jump-shot img {
+        animation-range: contain 21% contain 90%;
+      }
+      .demo-jump-shot::after {
+        animation-range: contain 55% contain 90%;
+      }
+      .demo-cover,
+      .demo-both-sides {
+        background: transparent;
+      }
+      .demo-cover .demo-both-sides {
+        padding-top: 65svh;
+      }
+    }
+  }
+  .demo-jump-shot img {
+    width: 100%;
+    height: 59%;
+    object-position: 64% 50%;
+  }
+  .demo-jump-shot::after {
+    background: linear-gradient(#042641cf, transparent 21%, transparent 35%, #04264159 44%, var(--sea) 59%);
+  }
+  .demo-reaction-shot {
+    right: 6%;
+    bottom: 45%;
+    width: min(27vw, 15svh);
+    height: min(21vw, 11svh);
+  }
+  .demo-angle-note {
+    top: 10%;
+    width: 89%;
+  }
+  .demo-cover-copy {
+    align-self: end;
+    padding: max(46svh, 10rem) 0 0;
+  }
+  .demo-front .demo-cover h1 {
+    font-size: clamp(3rem, min(16vw, 9svh), 6.4rem);
+  }
+  .demo-front .demo-opening .demo-cover-copy > p {
+    width: min(100%, 28rem);
+    margin-top: 1.25rem;
+    font-size: 1rem;
+  }
+  .demo-cover-actions {
+    margin-top: 1.2rem;
+    gap: 0.75rem 1.2rem;
+  }
+  .demo-cover-actions .ts-button,
+  .demo-cover-actions .demo-example-link {
+    font-size: 0.94rem;
+    min-height: 48px;
+    gap: 0.5rem;
+  }
+  .demo-cover-actions .ts-button {
+    padding-inline: 1.15rem;
+  }
+  .demo-example-link .cs-icon {
+    width: 2em;
+    height: 2em;
+    padding: 0.55em;
+  }
+  .demo-sample-note {
+    font-size: 0.85rem;
+    margin-top: 0.65rem;
+    max-width: 100%;
+  }
+  .demo-explore {
+    font-size: 0.85rem;
+    margin-top: 0.85rem;
+  }
+  .demo-explore .cs-icon {
+    width: 2em;
+    height: 2em;
+    padding: 0.38em;
+  }
+  .demo-still-pair {
+    grid-template-columns: 100%;
+    gap: 0.6rem;
+  }
+  .demo-still-pair img {
+    height: 29svh;
+  }
+  @keyframes demo-frame-jump {
+    to {
+      inset: 5% 5% 67%;
+      border-radius: 1rem;
+    }
+  }
+  @keyframes demo-center-jump {
+    to {
+      height: 100%;
+      object-position: 70% 50%;
+    }
+  }
+  @keyframes demo-frame-friends {
+    to {
+      right: 5%;
+      bottom: 37%;
+      width: 90%;
+      height: 28%;
+      transform: rotate(0);
+      padding: 0;
+      box-shadow: none;
+    }
+  }
+  .demo-both-sides {
+    padding-bottom: 5svh;
+  }
+  .demo-front .demo-cover .demo-both-sides h2 {
+    font-size: clamp(1.85rem, 8.7vw, 3.4rem);
+  }
+  .demo-countdown,
+  .demo-scope-grid {
+    grid-template-columns: 100%;
+    gap: 2rem;
+  }
+  .demo-countdown {
+    padding: 3.5rem var(--margin);
+  }
+  .demo-film-pair {
+    width: min(100%, 29rem);
+  }
+  .demo-scope {
+    padding: 3.5rem var(--margin);
+  }
+  .demo-last-shot {
+    padding-block: 35svh 3.5rem;
+  }
+  .demo-last-shot::after {
+    background: linear-gradient(transparent 18%, #042641d6 80%);
+  }
+  .demo-splash {
+    object-position: 73% top;
+  }
+  .demo-front-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 520px) {
+  .demo-front .demo-cover .cs-wordmark {
+    font-size: clamp(1rem, 5vw, 1.55rem);
+    gap: 0.26rem;
+  }
+  .demo-cover .cs-header > div {
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+  .demo-cover .cs-header a {
+    font-size: 0.84rem;
+  }
+  .demo-cover .cs-header .demo-account-link {
+    padding-inline: 0.65rem;
+  }
+}
+@media (max-width: 380px) {
+  .demo-cover .cs-header {
+    gap: 0.25rem;
+    padding-block: 0.55rem;
+  }
+  .demo-cover .cs-header > div {
+    gap: 0.45rem;
+  }
+  .demo-cover .cs-header a {
+    font-size: 0.78rem;
+  }
+  .demo-cover .cs-header .demo-account-link {
+    padding-inline: 0.5rem;
+  }
+  .demo-jump-shot img {
+    height: 51%;
+  }
+  .demo-jump-shot::after {
+    background: linear-gradient(#042641cf, transparent 21%, transparent 31%, #04264159 40%, var(--sea) 51%);
+  }
+  .demo-reaction-shot {
+    bottom: 53%;
+  }
+  .demo-cover-copy {
+    padding-top: max(39svh, 8.5rem);
+  }
+  .demo-front .demo-opening .demo-cover-copy > p {
+    margin-top: 0.85rem;
+    font-size: 0.95rem;
+  }
+  .demo-cover-actions {
+    margin-top: 0.95rem;
+    gap: 0.5rem 0.75rem;
+  }
+  .demo-sample-note {
+    margin-top: 0.45rem;
+    font-size: 0.82rem;
+  }
+  .demo-explore {
+    margin-top: 0.45rem;
+  }
+  .demo-example-link .cs-icon {
+    padding: 0;
+    border: 0;
+    width: 1em;
+    height: 1em;
+  }
+  .demo-cover-actions .ts-button,
+  .demo-cover-actions .demo-example-link {
+    font-size: 0.88rem;
+    gap: 0.35rem;
+  }
+  .demo-cover-actions .ts-button {
+    padding-inline: 0.85rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-front .ts-button:enabled:hover,
+  .demo-front a.ts-button:hover {
+    transform: none;
+  }
+}

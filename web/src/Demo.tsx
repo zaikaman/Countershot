@@ -124,12 +124,41 @@ class DemoClient extends CountershotClient {
   }
 }
 
-export function Demo() {
+export function Demo({
+  resumeOnly = false,
+  initialAccountOrigin = null,
+  onRestart,
+}: {
+  resumeOnly?: boolean;
+  initialAccountOrigin?: string | null;
+  onRestart?: () => void;
+}) {
   const [rotated, change] = useState<Sample>();
-  return <Admission key={rotated?.revision ?? 0} rotated={rotated} reopen={change} />;
+  return (
+    <Admission
+      key={rotated?.revision ?? 0}
+      rotated={rotated}
+      reopen={change}
+      resumeOnly={resumeOnly}
+      initialAccountOrigin={initialAccountOrigin}
+      onRestart={onRestart}
+    />
+  );
 }
 
-function Admission({ rotated, reopen }: { rotated: Sample | undefined; reopen: (next: Sample) => void }) {
+function Admission({
+  rotated,
+  reopen,
+  resumeOnly,
+  initialAccountOrigin,
+  onRestart,
+}: {
+  rotated: Sample | undefined;
+  reopen: (next: Sample) => void;
+  resumeOnly: boolean;
+  initialAccountOrigin: string | null;
+  onRestart?: (() => void) | undefined;
+}) {
   const [writing, setWriting] = useState(false);
   const client = useMemo(() => {
     const instance = new DemoClient(setWriting);
@@ -157,8 +186,9 @@ function Admission({ rotated, reopen }: { rotated: Sample | undefined; reopen: (
         setIssue('We didn’t hear back in time. Wait a moment, then try again in this browser.');
       }, 45000);
       try {
+        const body = resumeOnly ? { resume: true } : location.hash ? {} : { opening: true };
         once.current ??= client
-          .request<Sample>('/api/demo/start', { method: 'POST', body: location.hash ? {} : { opening: true } })
+          .request<Sample>('/api/demo/start', { method: 'POST', body })
           .then((r) => r.data);
         const data = await once.current;
         if (!active || expired) return;
@@ -200,7 +230,12 @@ function Admission({ rotated, reopen }: { rotated: Sample | undefined; reopen: (
       window.clearTimeout(notice);
       window.clearTimeout(deadline);
     };
-  }, [client, rotated]);
+  }, [client, rotated, resumeOnly]);
+  const restart = () => {
+    if (onRestart) onRestart();
+    else location.reload();
+  };
+  const fallbackAccount = accountOrigin(initialAccountOrigin ?? undefined);
   if (!entry)
     return (
       <main className="demo-wait">
@@ -213,16 +248,20 @@ function Admission({ rotated, reopen }: { rotated: Sample | undefined; reopen: (
         </div>
         {issue && (
           <>
-            <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
+            <button className="cs-button cs-button--primary" onClick={restart}>
               Try again
             </button>
-            {accountOrigin() && <a className="demo-link" href={accountOrigin() + '/#example'} rel="noreferrer">Watch example</a>}
-            <ReturnLink />
+            {fallbackAccount && (
+              <a className="demo-link" href={fallbackAccount + '/#example'} rel="noreferrer" referrerPolicy="no-referrer">
+                Watch example
+              </a>
+            )}
+            <ReturnLink local={initialAccountOrigin ?? undefined} />
           </>
         )}
       </main>
     );
-  return <Visit data={entry} client={client} writing={writing} reopen={reopen} />;
+  return <Visit data={entry} client={client} writing={writing} reopen={reopen} onRestart={onRestart} />;
 }
 
 function accountOrigin(local?: string) {
@@ -349,8 +388,12 @@ function SearchLog({ data, progress }: { data: Sample; progress: Progress }) {
   );
 }
 
-function Visit({ data, client, writing, reopen }: {
-  data: Sample; client: DemoClient; writing: boolean; reopen: (next: Sample) => void;
+function Visit({ data, client, writing, reopen, onRestart }: {
+  data: Sample;
+  client: DemoClient;
+  writing: boolean;
+  reopen: (next: Sample) => void;
+  onRestart?: (() => void) | undefined;
 }) {
   const [touring, setTouring] = useState(false);
   const [firstPage, setFirstPage] = useState(true);
@@ -545,8 +588,10 @@ function Visit({ data, client, writing, reopen }: {
         const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
         const rolePage = eventRoute ? workshop.slice(1) : ask ? joPage : 'wishes';
         if (action === 'reset') {
-          location.hash = 'reveal';
-          location.reload();
+          history.replaceState(null, '', location.pathname + location.search);
+          window.scrollTo(0, 0);
+          if (onRestart) onRestart();
+          else location.reload();
         } else {
           history.replaceState(null, '', '#' + (destination ?? rolePage));
           window.scrollTo(0, 0);
@@ -574,7 +619,10 @@ function Visit({ data, client, writing, reopen }: {
       <main className="demo-wait">
         <Wordmark />
         <h1>{closed}</h1>
-        <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
+        <button className="cs-button cs-button--primary" onClick={() => {
+          if (onRestart) onRestart();
+          else location.reload();
+        }}>
           Open sample
         </button>
         <ReturnLink local={data.accountOrigin} />
@@ -1045,7 +1093,13 @@ function Visit({ data, client, writing, reopen }: {
           {page === 'inbox' && ask && wishes}
           <footer>
             <ReturnLink local={data.accountOrigin} />
-            {!data.live && !(showArrivals && data.choices.length > 0) && <p>Local test with simulated Box, Pinecone and planning.</p>}
+            {data.live ? (
+              <p>Shared sample · Simulated Alex and Jo roles</p>
+            ) : (
+              !(showArrivals && data.choices.length > 0) && (
+                <p>Local test with simulated Box, Pinecone and planning.</p>
+              )
+            )}
             {visitDeadline}
           </footer>
         </main>
