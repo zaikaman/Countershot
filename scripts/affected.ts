@@ -372,6 +372,8 @@ export function analyzeAffected(options?: {
         browserSet.add('tests/browser/demo-entry.spec.ts');
       } else if (/Demo/i.test(f)) {
         browserSet.add('tests/browser/demo-entry.spec.ts');
+        // These journeys also start on the visitor landing page and resume after tabs close.
+        browserSet.add('tests/browser/follow-up.spec.ts');
       } else if (/Keepsake|ReviewCut|ReviewInbox/i.test(f)) {
         browserSet.add('tests/browser/keepsake.spec.ts');
         browserSet.add('tests/browser/review.spec.ts');
