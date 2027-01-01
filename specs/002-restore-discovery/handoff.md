@@ -1,5 +1,7 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Managed account storage, 1 January 2027.** [Fly v52 checks](evidence.md#managed-account-storage-on-1-january-2027) and [recovery limits](../../docs/operations.md#managed-account-storage). The direct Fly release includes local main commit `30d0e41`. Preserve it in the next authorized Git release. Never redeploy the older remote main against the frozen volume. Monitor cold starts, MPG size, backup retention and object cleanup. The original encrypted 3 GB volume remains attached at `/legacy` pending an owner retention decision. Keep the import flag unset.
+
 **Visitor synchronization.** [Checks and preflight](evidence.md#visitor-synchronization) and [operator procedure](../../docs/operations.md#updating-try-countershot-with-fly). Main releases can update the existing public Sprite and Fly admission pin together. Use the latest successful production run for release identity. Verify Try, the shared dashboard and visitor readiness independently after rollout. Keep the existing spending limits, shutdown, account integrations and private evidence.
 
 **Local interface follow-up.** See [interface checks](evidence.md#local-interface-checks) for the Library, Box, search history and site-wide typography changes. Work stays on main, local only. A future authorized release should verify the final candidate and check the hosted account and visitor paths separately.
