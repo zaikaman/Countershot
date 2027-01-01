@@ -508,3 +508,16 @@ main > .next-memory { margin: 0 0 .5rem; }
   .cs-duet .next-memory video { aspect-ratio: 1.4; }
   .cs-duet:has(.next-memory) .cs-player-status { margin-bottom: .3rem; }
 }
+
+.demo-result:not(:empty) {
+  display: grid;
+  gap: .7rem;
+  justify-items: start;
+  max-width: 55ch;
+  margin: 1rem 0;
+  padding: 1rem 1.2rem;
+  border-radius: 1rem;
+  background: #eef4ff;
+  line-height: 1.45;
+}
+.demo-result :is(h2, p) { margin: 0; }

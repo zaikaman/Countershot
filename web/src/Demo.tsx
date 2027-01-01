@@ -15,36 +15,22 @@ import { RequestMoment, type PlaybackPosition } from './RequestMoment';
 import { WishStatus, type WishSummary } from './WishStatus';
 import { ReviewInbox } from './ReviewInbox';
 import { SharedViews } from './SharedViews';
+import type { DemoCheck, DemoProgress } from '@shared/demo-checks';
 import './demo.css';
 
-interface Sample {
-  checks: Check[];
-  searches?: number;
+type Sample = DemoProgress & {
   initial?: { id: string; at: number };
   prepared: { id: string; created: number };
   live: boolean;
   accountOrigin?: string;
-  role: 'a' | 'b';
   csrf: string;
-  revision: number;
   expiry: number;
   pairAlias: string;
   catalog: { feature?: SampleMoment; recordings: RecordingItem[]; tracks: Record<string, CaptionCue[]> };
   event: (RecordingItem & { cues: CaptionCue[] })[];
   choices: { id: string; label: string; preview: string }[];
 }
-interface Check {
-  choice?: string;
-  uncertain?: number;
-  attempt: number;
-  queued: string;
-  started: string | null;
-  arrived: string | null;
-  checked: string | null;
-  retry: string | null;
-  status: string;
-  outcome: string;
-}
+
 const pages = [
   ['home', 'Home', 'home'],
   ['discoveries', 'Discoveries', 'discover'],
@@ -55,18 +41,21 @@ const pages = [
 ] as const;
 const time = (d: string | number) =>
   new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-function arrivalStatus(job: Check, suggestion?: string) {
+function arrivalStatus(job: DemoCheck) {
+  if (job.status === 'cancelled') return 'Check cancelled.';
+  if (job.status === 'failed_permanent') return 'The check could not finish.';
   if (job.status === 'paused') return 'The check was interrupted.';
   if (job.retry && job.attempt > 0) return 'Check interrupted. Retry due ' + time(job.retry);
   if (job.status !== 'completed') {
-    if (job.arrived) return 'Checking the sound…';
-    return job.started ? 'Verifying the file in Box…' : 'Waiting to check this recording…';
+    if ('arrived' in job && job.arrived) return 'Checking the sound…';
+    return job.started ? 'Checking the recording…' : 'Waiting to check this recording…';
   }
   if (job.outcome === 'review')
     return 'Sent for private review' + (job.checked ? ' at ' + time(job.checked) : '') + '.';
   if (job.outcome === 'no_open_wish') return 'Added to Box. No open wish to check.';
-  const result = job.uncertain ? 'Several timings fit. No clear match yet.' : 'No clear match yet.';
-  return suggestion ? result + ' Try ' + suggestion + '.' : result;
+  if (job.reason === 'ambiguous') return 'Several timings fit. No clear match yet.';
+  if (job.reason === 'no_match') return 'No matching sound found.';
+  return 'Check finished.';
 }
 const explain = (e: unknown) =>
   e instanceof ClientApiError
@@ -80,6 +69,11 @@ const here = () =>
 class DemoClient extends CountershotClient {
   protected override bindReads = true;
   private pending = 0;
+  private changed: ((action: 'rotate' | 'refresh') => void) | null = null;
+
+  setChangeHandler(handler: DemoClient['changed']) {
+    this.changed = handler;
+  }
 
   constructor(private readonly writing: (active: boolean) => void) {
     super();
@@ -88,11 +82,19 @@ class DemoClient extends CountershotClient {
   // Switching roles rotates the visit's CSRF token. Keep it stable until
   // the current owner's edits have settled, even across page navigation.
   override async request<T>(path: string, options: RequestOptions = {}) {
+    const rotate = path === '/api/demo/role' || path === '/api/demo/reset';
+    if (rotate || path === '/api/demo/add') {
+      const response = await super.request<T>(path, options);
+      this.changed?.(rotate ? 'rotate' : 'refresh');
+      return response;
+    }
     if (!options.method || options.method === 'GET' || path.endsWith('/playback') || path.startsWith('/api/demo/'))
       return super.request<T>(path, options);
     if (++this.pending === 1) this.writing(true);
     try {
-      return await super.request<T>(path, options);
+      const response = await super.request<T>(path, options);
+      if (/^\/api\/(grants|wishes)\b|^\/api\/reviews\/[^/]+\/decision$/.test(path)) this.changed?.('refresh');
+      return response;
     } finally {
       if (--this.pending === 0) this.writing(false);
     }
@@ -217,9 +219,8 @@ function useContinuation(data: Sample) {
   return { state, viewed, dismiss: () => remember('dismissed') };
 }
 
-function NextMemory({ recording, started, dismiss }: {
+function NextMemory({ recording, dismiss }: {
   recording: RecordingItem;
-  started: boolean;
   dismiss: () => void;
 }) {
   const section = useRef<HTMLElement>(null);
@@ -233,9 +234,8 @@ function NextMemory({ recording, started, dismiss }: {
       <video muted playsInline preload="metadata" aria-hidden="true"
         src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
       <div>
-        <h2>{started ? 'The first look' : 'What if the other video arrives tomorrow?'}</h2>
-        <p>{started ? 'See what Countershot checked for Alex’s wedding wish.'
-          : 'With a wish, Countershot keeps looking after you leave.'}</p>
+        <h2>What if the other video arrives tomorrow?</h2>
+        <p>With a wish, Countershot keeps looking after you leave.</p>
       </div>
       <a className="cs-button" href="#wishes">Open the wedding wish</a>
       <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
@@ -253,7 +253,7 @@ function NextMemory({ recording, started, dismiss }: {
   );
 }
 
-function Visit({ data, client, writing }: { data: Sample; client: CountershotClient; writing: boolean }) {
+function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
   const [page, setPage] = useState(here);
   const [issue, setIssue] = useState('');
   const [behind, setBehind] = useState(false);
@@ -268,8 +268,11 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
   const [privatePending, setPrivatePending] = useState(0);
   const workshop = '#events/' + data.prepared.id;
-  const [checks, setChecks] = useState<Check[]>(data.checks);
-  const [searches, setSearches] = useState(data.searches);
+  const [progress, setProgress] = useState<DemoProgress>(data);
+  const { checks, searches, current } = progress;
+  const privateChecks = progress.role === 'b' ? progress.checks : [];
+  const [refreshing, setRefreshing] = useState(false);
+  const [remoteChange, setRemoteChange] = useState(0);
   const [latest, setLatest] = useState<WishSummary | null>(null);
   const [announcement, announce] = useState('');
   const resume = useCallback(() => {
@@ -289,8 +292,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
   const continuation = useContinuation(data);
   const [returning, setReturning] = useState(continuation.state === 'seen');
-  const nextMemory = feature && continuation.state !== 'dismissed' && (
-    <NextMemory recording={feature} started={checks.length > 0} dismiss={continuation.dismiss} />
+  const nextMemory = !checks.length && current === 'waiting' && feature && continuation.state !== 'dismissed' && (
+    <NextMemory recording={feature} dismiss={continuation.dismiss} />
   );
   useEffect(() => {
     const change = () => {
@@ -307,11 +310,14 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     return () => window.removeEventListener('hashchange', change);
   }, [resume, continuation.state]);
   useEffect(() => {
+    if (closed) return;
     let active = true,
+      sequence = 0,
       loading = false,
       misses = 0;
     const finish = (message: string) => {
       if (active) {
+        active = false;
         setClosed(message);
         client.clearPrivateState();
       }
@@ -322,28 +328,57 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     );
     client.setSessionLostHandler(() => finish('Your sample session has ended.'));
     async function poll() {
-      if (loading || document.hidden) return;
+      if (!active || loading || document.hidden) return;
+      if (Date.now() >= data.expiry) return finish('Your sample session has ended.');
+      const request = ++sequence;
       loading = true;
       try {
-        const reply = await client.request<{ checks: Check[]; revision: number; searches?: number }>(
-          '/api/demo/status',
-          {
-            background: true,
-          },
-        );
-        if (active) {
-          if (reply.data.revision !== data.revision) return finish('You switched roles in another tab.');
-          misses = 0;
-          setBehind(false);
-          setChecks(reply.data.checks);
-          setSearches(reply.data.searches);
-        }
-      } catch {
-        if (active && ++misses >= 2) setBehind(true);
+        const { data: next } = await client.request<DemoProgress>('/api/demo/status', {
+          background: true, cancelKey: 'demo-progress',
+        });
+        if (!active || request !== sequence) return;
+        if (Date.now() >= data.expiry) return finish('Your sample session has ended.');
+        if (next.revision !== data.revision || next.role !== data.role)
+          return finish('You switched roles in another tab.');
+        misses = 0;
+        setBehind(false);
+        setProgress(next);
+        setRefreshing(false);
+      } catch (error) {
+        if (!active || request !== sequence) return;
+        if (error instanceof ClientApiError && [401, 403, 409].includes(error.status))
+          return finish('Your sample changed. Open it again to continue.');
+        if (++misses >= 2) setBehind(true);
       } finally {
-        loading = false;
+        if (request === sequence) loading = false;
       }
     }
+    const refresh = () => {
+      sequence++;
+      loading = false;
+      void poll();
+    };
+    // Notify sibling tabs without sharing any session or recording data.
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('countershot-visit') : null;
+    if (channel) channel.onmessage = ({ data: action }) => {
+      if (action === 'rotate') return finish('Your sample changed in another tab.');
+      setRefreshing(true);
+      setRemoteChange(n => n + 1);
+      refresh();
+    };
+    client.setChangeHandler(action => {
+      channel?.postMessage(action);
+      if (action === 'rotate') finish('Opening your sample…');
+      else {
+        setRefreshing(true);
+        refresh();
+      }
+    });
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) location.reload();
+    };
+    window.addEventListener('pageshow', restored);
+    document.addEventListener('visibilitychange', refresh);
     const start = setTimeout(poll, 0),
       interval = setInterval(poll, 3500);
     window.addEventListener('online', poll);
@@ -353,10 +388,15 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       clearTimeout(expire);
       clearInterval(interval);
       window.removeEventListener('online', poll);
+      window.removeEventListener('pageshow', restored);
+      document.removeEventListener('visibilitychange', refresh);
+      channel?.close();
+      client.setChangeHandler(null);
       client.setSessionLostHandler(null);
     };
-  }, [client, data]);
-  const sentToReview = checks.some(c => c.outcome === 'review');
+  }, [client, data, closed]);
+  const sentToReview = !refreshing && current === 'review';
+  const shared = !refreshing && current === 'shared';
   const inboxCount = !ask && sentToReview && page !== 'inbox'
     ? undefined
     : (workshopPending ?? 0) + privatePending;
@@ -369,12 +409,8 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
         method: 'POST',
         body: action === 'role' ? { role: ask ? 'b' : 'a' } : action === 'add' ? { choice } : {},
       });
-      if (action === 'add') {
-        const { data: result } = await client.request<{ checks: Check[] }>('/api/demo/status');
-        setChecks(result.checks);
-        announce('Recording queued.');
-      } else {
-        const joPage = page === 'inbox' || (page === 'wishes' && sentToReview) ? 'inbox' : 'events/drawing';
+      if (action !== 'add') {
+        const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
         const rolePage = eventRoute ? workshop : ask ? joPage : 'wishes';
         location.hash = action === 'reset' ? 'home' : destination ?? rolePage;
         location.reload();
@@ -409,9 +445,20 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
     </button>
   );
   const account = accountOrigin(data.accountOrigin);
-  const inProgress = checks.some(c => c.status !== 'completed' && c.status !== 'paused');
-  const remaining = data.choices.filter(c => !checks.some(job => job.choice === c.id));
-  const suggestion = !sentToReview && !inProgress && remaining.length === 1 ? remaining[0]?.label : undefined;
+  const running = checks.find(c => c.status === 'queued' || c.status === 'leased');
+  const paused = checks.find(c => c.status === 'paused');
+  const recent = running ?? paused ?? checks.at(-1);
+  const remaining = data.choices.filter(c => !privateChecks.some(job => job.choice === c.id));
+  const waiting = !refreshing && current === 'waiting';
+  const suggestion = waiting && !running && !paused && remaining.length === 1 &&
+    (recent?.reason === 'ambiguous' || recent?.reason === 'no_match') ? remaining[0]?.label : undefined;
+  const summary = refreshing ? 'Updating the search…'
+    : shared ? 'Jo shared a clip with Alex.'
+    : sentToReview ? 'A clip is ready for Jo’s private review.'
+    : current === 'closed' ? 'No open wish. You can still see past checks.'
+    : recent?.outcome === 'review' ? 'The previous review has ended. Other wishes are still open.'
+    : recent ? arrivalStatus(recent) + (suggestion ? ' Try ' + suggestion + '.' : '')
+    : '';
   const timeline = checks.length > 0 && (
     <ActivityDialog label="How the search is going">
       <p>{data.live ? 'Countershot searches Pinecone for similar sound, then checks the timing.'
@@ -420,19 +467,20 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
         {checks.map((c, i) => (
           <li key={i}>
             <div>
-              <strong>{data.choices.find((choice) => choice.id === c.choice)?.label ?? 'Recording'}</strong>
+              <strong>{data.choices.find((choice) => choice.id === privateChecks[i]?.choice)?.label ?? 'Recording'}</strong>
               <time dateTime={new Date(c.queued).toISOString()}>Queued {time(c.queued)}</time>
             </div>
             {c.started && <p>New recording check started {time(c.started)}</p>}
-            {!ask && c.arrived && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
+            {'arrived' in c && typeof c.arrived === 'string' && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
             {c.checked && (
               <p>
                 Check finished {time(c.checked)} ·{' '}
                 {c.outcome === 'review'
                   ? 'Matching sound sent for private review'
-                  : c.uncertain ? 'Several timings fit. Still looking.'
+                  : c.reason === 'ambiguous' ? 'Several timings fit. No clear match.'
+                  : c.reason === 'no_match' ? 'No matching sound found.'
                   : c.outcome === 'waiting'
-                    ? 'Still looking'
+                    ? 'Result unavailable'
                     : 'No open wish'}
               </p>
             )}
@@ -448,17 +496,23 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
       <h1>Jo’s recordings</h1>
       {data.choices.length ? (
         <>
-          <p>{sentToReview
-            ? 'Countershot found matching sound and sent a clip to your inbox. You decide which seconds Alex can see.'
+          <p>{sentToReview ? 'Open your inbox to choose which seconds Alex can see.'
+            : shared ? 'You can watch the two angles together or manage access in your inbox.'
+            : current === 'closed' ? 'Adding a recording won’t reopen a wish.'
             : 'Add a video to Jo’s private Box folder. Countershot checks the sound against saved wishes. Alex sees only what you share.'}</p>
           {!data.live && <small>Local test with simulated storage and search.</small>}
         </>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
+      <div className="demo-result" role="status" aria-atomic="true">
+        {summary && <p>{recent && !shared && !sentToReview && waiting && <strong>Latest check · </strong>}{summary}</p>}
+      </div>
+      {sentToReview && <a className="cs-button cs-button--primary" href="#inbox">Open inbox</a>}
+      {shared && changeView('Watch as Alex', 'wishes')}
       {data.choices.toSorted((a, b) => a.label.localeCompare(b.label)).map((c) => {
-        const job = checks.find((j) => j.choice === c.id);
-        const primary = !sentToReview && !inProgress;
+        const job = privateChecks.find((j) => j.choice === c.id);
+        const primary = waiting && !running && (!paused || job?.status === 'paused');
         return (
           <article className="solo-line" key={c.id} aria-labelledby={'arrival-' + c.id}>
             <video
@@ -470,26 +524,22 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
             />
             <div>
               <h2 id={'arrival-' + c.id}>{c.label}</h2>
-              {job && <p role="status">{arrivalStatus(job, suggestion)}</p>}
+              {job && <p>{job.checked ? 'Checked at ' + time(job.checked) : arrivalStatus(job)}</p>}
             </div>
             {!job || job.status === 'paused' ? (
               <button
                 className={primary ? 'cs-button cs-button--primary' : 'cs-button cs-button--secondary'}
                 aria-describedby={'arrival-' + c.id}
-                disabled={busy}
+                disabled={busy || refreshing}
                 onClick={() => void act('add', c.id)}
               >
                 {job ? 'Retry' : 'Add to Box'}
               </button>
-            ) : job.outcome === 'review' ? (
-              <a className="cs-button cs-button--primary" href="#inbox">
-                Open inbox
-              </a>
             ) : null}
           </article>
         );
       })}
-      {inProgress && <p role="status">You can close this tab. Return to Try Countershot in this browser before {time(data.expiry)} to see the result.</p>}
+      {running && <p>You can close this tab. Return to Try Countershot in this browser before {time(data.expiry)} to see the result.</p>}
       {timeline}
     </section>
   );
@@ -512,6 +562,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   );
   const wishes = ask && (
     <WishStatus
+      key={remoteChange}
       initial={data.initial}
       preparedAction={(wish) => {
         if (wish.state === 'ready' && wish.release) {
@@ -523,11 +574,13 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           <p>Countershot found matching sound. Only Jo can see the other recording and choose what to share.</p>
           {changeView('Review as Jo', 'inbox')}
         </>;
+        if (wish.state === 'paused' && paused) return changeView('Resume as Jo', 'events/drawing');
         if (!wish.keepLooking || !['waiting', 'incomplete'].includes(wish.state)) return null;
         return <>
           <p>Alex filmed the first look but missed the groom’s face. Jo’s video might still be on a phone.</p>
-          <p>{inProgress ? 'Countershot is checking a new recording.' : 'Countershot will listen for the same sounds in new videos in Jo’s Box folder, even with this tab closed.'}</p>
-          {changeView('Add recordings as Jo', 'events/drawing')}
+          {running || paused ? <p>Latest check · {arrivalStatus((running ?? paused)!)}</p>
+            : <p>Countershot will listen for the same sounds in new videos in Jo’s Box folder, even with this tab closed.</p>}
+          {!running && changeView(paused ? 'Resume as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
       afterPlayback={<p className="wedding-finale">
@@ -706,7 +759,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           {page === 'inbox' && !ask && (
             <>
               <ReviewInbox client={client} active sampleEvent onAnnounce={announce} onCount={setPrivatePending} />
-              <SharedViews client={client} announce={announce}
+              <SharedViews key={'grants-' + remoteChange} client={client} announce={announce}
                 watchAsRecipient={changeView('Watch as Alex', 'wishes')} />
             </>
           )}
@@ -769,6 +822,15 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
           )}
           {page === 'home' && ask && opening && originalAngle && (
             <>
+              {(checks.length > 0 || sentToReview || shared) && (
+                <section className="demo-result" aria-label="The first look">
+                  <h2>The first look</h2>
+                  <p role="status">{summary}</p>
+                  <a className="cs-button cs-button--primary" href="#wishes">
+                    {shared ? 'View shared moment' : 'Open the wedding wish'}
+                  </a>
+                </section>
+              )}
               {returning && continuation.state === 'seen' && nextMemory}
               <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
                 afterPlayback={nextMemory} onViewed={continuation.viewed}

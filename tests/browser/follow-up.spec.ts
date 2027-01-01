@@ -452,8 +452,30 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Show both sides' })).toBeFocused();
       await switchRole(page, 'Jo');
-      await page.getByRole('button', { name: 'Revoke access' }).click();
-      await expect(page.getByRole('button', { name: 'Watch as Alex' })).toHaveCount(0);
+      const returning = await open();
+      const watch = returning.getByRole('button', { name: 'Watch as Alex' });
+      await expect(watch).toBeVisible();
+      const held = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await returning.route('**/api/demo/status', async route => {
+        const response = await route.fetch();
+        held.resolve();
+        await release.promise;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      await returning.evaluate(() => window.dispatchEvent(new Event('online')));
+      await held.promise;
+      try {
+        await page.getByRole('button', { name: 'Revoke access' }).click();
+        await expect(page.getByRole('button', { name: 'Watch as Alex' })).toHaveCount(0);
+        await expect(watch).toHaveCount(0);
+      } finally {
+        release.resolve();
+      }
+      await expect(returning.getByText(/No open wish/)).toBeVisible();
+      await expect(returning.getByRole('link', { name: 'Open inbox' })).toHaveCount(0);
+      await expect(watch).toHaveCount(0);
+      await returning.close();
     }
     await switchRole(page, 'Alex');
     await page.close();

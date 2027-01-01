@@ -1,5 +1,15 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Visitor return after a background check
+
+1 January 2027 UTC, sponsor phase 3. The previous [phase 2 run](https://github.com/zaikaman/Countershot/actions/runs/53107083021) deployed `3fac892`. The hosted owner transferred the Spanish hit at 1,040 ms after playback advanced, with one six-second opt-out call through the private adapter. Withdrawal, deletion and sign-out left 18/36,000 seconds reserved and zero drafts. The v42 rotation supersedes the February renewal below. The replacement service-only speech proxy is valid until revoked. The previous token was revoked. Verified the Machine still selects `sprite`.
+
+Phase 3 baseline and rollback pair are Fly v42 `git-3fac892a8b0f408960af9ab2df79aa049ff21669-53107083021-1` and visitor manifest and admission pin `789d331e64fab986083f2c2857e28f920fc77328bb0a4f976008b1cae06dd737`. Five free slots and empty private folders, empty Trash, zero records across 23 namespaces, 80/460 planner attempts, zero holds or unresolved receipts. Fly reported $1.41 before credits for December through January 1, subject to lag. No budget, schedule, provider or permission changes.
+
+Local checks use cleared recordings and simulated providers. Verified tied timestamps, both arrival orders, duplicate delivery, original scheduled work, paused scan retry after restart, ambiguous or missing attempt links, isolated visits, stale role denial and expiry. Desktop Chrome and emulated Pixel 7 exercised the return controls and keyboard focus. At 320 px the 5.2-second mark and next recording fit. A delayed poll held across withdrawal could not restore playback. The visitor packer now verifies the five existing landing WebPs byte for byte. No physical phone test.
+
+Affected verification passed 413 checks (71 unit, 19 infrastructure, 82 contract, 135 integration, 106 Chrome, zero browser skips or flakes) after correcting a React lint failure. The restart regression also covers a crash between publishing a proposal and finishing both jobs. The network-disabled Linux rehearsal passed seven searches, secure admission, reset and retirement. A modified WebP failed packaging. Verified 179 files, archive `c93b09af8ae65bc47be81d59d3784292f837c0b2d7c3c122e50a72b4e10dee6c`, staged manifest `68731e2e9da4ee607bda2917bcfe89fed928d70ddf697fe708f9e081a4665514` and query startup on the visitor Sprite. See the [release handoff rule](../../docs/hackmas-sponsor-plan.md#production-checks-by-phase) for hosted results.
+
 ## Private account speech transport
 
 1 January 2027 UTC, sponsor phase 2 on main after `ef8124d`. Baseline Fly v39 `git-cefeb6b20f47591169ae43891c14e0fbd8508e9c-53102166375-1`, direct Deepgram. Matched rollback credential, 12/36,000 account seconds reserved, zero working drafts. Visitor health, readiness and admission agreed with Machine pin `789d331e64fab986083f2c2857e28f920fc77328bb0a4f976008b1cae06dd737`. No visitor rollout. Fly reported $1.41 before credits across December and January to date, subject to lag. Preserved planner reservations, $10 event ceiling and adapter limit $0.05/month.

@@ -432,3 +432,66 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
+
+test('a late visitor poll cannot restore a previous role or an expired visit', async ({ page }, info) => {
+  test.setTimeout(45000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-rotation-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const release = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  let adds = 0, partners = 0;
+  page.context().on('request', r => {
+    if (r.url().endsWith('/api/demo/add')) adds++;
+    if (/deepgram|workos|authkit|account-adapter|memory\/speech/.test(r.url())) partners++;
+  });
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(demo.origin + '/#wishes');
+    const jo = page.getByRole('button', { name: 'Add recordings as Jo' });
+    await jo.waitFor();
+    if (info.project.use.isMobile) await page.setViewportSize({ width: 320, height: 780 });
+    await expect(page.getByText(/Marked at 5.2 s/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath('selected.jpg'), fullPage: true, scale: 'css' });
+    await jo.press('Enter');
+    await page.getByRole('article', { name: 'Before the countdown' }).getByRole('button').press('Enter');
+    await expect(page.getByText(/Several timings fit. No clear match yet. Try Garden camera/))
+      .toBeVisible({ timeout: 15000 });
+    await page.reload();
+    await expect(page.getByText(/Latest check/)).toBeVisible();
+    await expect(page.getByText(/Local test with simulated storage/)).toBeVisible();
+    const history = page.getByRole('button', { name: 'How the search is going' });
+    await history.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await page.screenshot({ path: info.outputPath('ambiguous.jpg'), fullPage: true, scale: 'css' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.route('**/api/demo/status', async route => {
+      const response = await route.fetch();
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await held.promise;
+    const sibling = await page.context().newPage();
+    await sibling.goto(demo.origin);
+    await sibling.getByRole('button', { name: 'Switch to Alex' }).click();
+    await expect(page.getByRole('button', { name: 'Open sample' })).toBeVisible();
+    release.resolve();
+    await expect(sibling.getByText('Local test · Alex')).toBeVisible();
+    await expect(page.locator('.demo-arrivals')).toHaveCount(0);
+    await sibling.close();
+    await page.clock.install();
+    await page.reload();
+    await expect(page.getByText('Local test · Alex')).toBeVisible();
+    await page.clock.fastForward(3601000);
+    await expect(page.getByText('Your sample session has ended.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open the wedding wish' })).toHaveCount(0);
+    expect(adds).toBe(1);
+    expect(partners).toBe(0);
+  } finally {
+    release.resolve();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

@@ -91,6 +91,7 @@ test('a staged arrival survives shutdown and produces one review on the next sch
   );
   assert.equal(db.prepare("SELECT count(*) n FROM jobs WHERE kind='arrival'").get()!.n, 0);
   assert.equal(flags.uploads, 1);
+  assert.deepEqual(owner.queue.statuses(), []);
   await owner.clear();
   assert.equal(data.size, 0);
 });
@@ -202,9 +203,30 @@ for (const first of ['seat-02', 'seat-01'])
       assert.equal(read.wishId, w.wishId);
       if (choice === 'seat-02' && flags.uploads === 1) {
         assert.equal(read.state, 'incomplete');
+        const db = cluster.stores.b.db;
+        const receipt = () => queue.statuses()[0]!;
+        assert.equal(receipt().reason, 'ambiguous');
+        assert.equal(receipt().uncertain, 1);
+        const changes = db.prepare('SELECT total_changes() n').get()!.n;
+        assert.deepEqual(receipt(), receipt());
+        assert.equal(db.prepare('SELECT total_changes() n').get()!.n, changes);
+        db.exec('SAVEPOINT ambiguous');
+        db.exec("UPDATE search_effects SET outcome='waiting'");
+        assert.equal(receipt().reason, 'no_match');
+        db.exec("INSERT INTO search_effects SELECT wish,revision,attempt+1,corpus,'incomplete' FROM search_effects");
+        assert.equal(receipt().reason, undefined);
+        assert.equal(receipt().uncertain, 0);
+        db.exec('ROLLBACK TO ambiguous; UPDATE wish_instructions SET wish_revision=wish_revision+1');
+        assert.equal(receipt().reason, undefined);
+        db.exec('ROLLBACK TO ambiguous; UPDATE scans SET finished=NULL WHERE id IN (SELECT scan FROM demo_checks)');
+        assert.equal(receipt().reason, undefined);
+        db.exec('ROLLBACK TO ambiguous; RELEASE ambiguous');
         assert.equal((await ok<{ items: unknown[] }>(b('reviews'))).items.length, 0);
       } else assert.equal(read.state, 'review');
     }
+    assert.deepEqual(queue.statuses().map(c => c.choice), [first, first === 'seat-02' ? 'seat-01' : 'seat-02']);
+    assert.equal(queue.statuses()[0]!.queued, queue.statuses()[1]!.queued);
+    if (first === 'seat-01') assert.equal(queue.statuses()[1]!.outcome, 'no_open_wish');
     assert.ok(state.calls.some((c) => c.name === 'search' && c.body.top_k === 20 && c.body.fusion));
     const { items } = await ok<{ items: { reviewId: string; deadlineAt: string }[] }>(b('reviews'));
     assert.equal(items.length, 1);
@@ -285,3 +307,59 @@ for (const first of ['seat-02', 'seat-01'])
     now = requestStart + 2000;
     assert.equal((await a(url + '/media')).ok, false);
   });
+
+test('restart and explicit retry resume the same paused scan and verified arrival', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arrival-retry-'));
+  const { box, flags } = testFolder();
+  flags.deletion = true;
+  const { index } = fakeIndex();
+  const media = await clearedMedia();
+  let now = Date.now();
+  const open = () => openOwners(root, box, index, media, check, () => now);
+  let owner = await open();
+  t.after(async () => {
+    await owner.cluster.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const pair = await owner.prepare();
+  await owner.prepareWish(pair, now + 3600000);
+  const job = owner.queue.add('seat-01');
+  const db = owner.cluster.stores.b.db;
+  owner.cluster.checkArrival = async (_guard, scan) => {
+    db.prepare("UPDATE jobs SET status='paused' WHERE id=?").run(scan!);
+    return false;
+  };
+  for (const delay of [60000, 300000, 0]) {
+    assert.equal(await owner.queue.run(), true);
+    const receipt = owner.queue.statuses()[0]!;
+    assert.equal(receipt.reason, 'interrupted');
+    assert.equal(receipt.status, delay ? 'queued' : 'paused');
+    assert.equal(receipt.checked, null);
+    now += delay;
+  }
+  const linked = db.prepare('SELECT scan FROM demo_checks').get()!.scan;
+  await owner.cluster.stop();
+  owner = await open();
+  await owner.prepare();
+  assert.equal(owner.queue.add('seat-01'), job);
+  assert.equal(await owner.queue.run(), true);
+  assert.equal(owner.queue.statuses()[0]!.outcome, 'review');
+  assert.equal(flags.uploads, 1);
+  const recovered = owner.cluster.stores.b.db;
+  assert.equal(recovered.prepare("SELECT id FROM scans WHERE trigger='arrival' AND finished IS NOT NULL").get()!.id, linked);
+  // Recreate a stop after the review transaction but before both jobs finish.
+  recovered.prepare('UPDATE scans SET finished=NULL WHERE id=?').run(linked!);
+  recovered.prepare('UPDATE demo_checks SET checked=NULL,outcome=NULL WHERE id=?').run(job);
+  recovered.prepare("UPDATE jobs SET status='leased',lease_expires_at=? WHERE id IN (?,?)")
+    .run(new Date(now).toISOString(), job, linked!);
+  await owner.cluster.stop();
+  owner = await open();
+  await owner.prepare();
+  assert.equal(await owner.queue.run(), true);
+  assert.equal(owner.queue.statuses()[0]!.outcome, 'review');
+  assert.equal(flags.uploads, 1);
+  const afterCrash = owner.cluster.stores.b.db;
+  assert.equal(afterCrash.prepare('SELECT trigger FROM scans WHERE id=?').get(linked!)!.trigger, 'arrival');
+  assert.equal(afterCrash.prepare('SELECT count(*) n FROM reviews').get()!.n, 1);
+  await owner.clear();
+});

@@ -20,6 +20,21 @@ export interface ScanContext {
 }
 type Outcome = 'waiting' | 'review' | 'paused' | 'incomplete';
 
+// scan_results predates attempt keys. Even a current instruction cannot
+// disambiguate two effects for the same wish and corpus.
+export function finishedEffects(db: DatabaseSync, scan: string, pair: string, revision: number) {
+  return db.prepare(`
+    SELECT r.wish, r.corpus, i.wish_revision revision, i.attempt,
+      CASE WHEN count(e.outcome)=1 AND max(e.revision)=i.wish_revision AND max(e.attempt)=i.attempt
+        THEN max(e.outcome) END outcome
+    FROM scans s JOIN jobs j ON j.id=s.id
+    JOIN scan_results r ON r.scan=s.id AND r.corpus=s.corpus
+    LEFT JOIN wish_instructions i ON i.wish_alias=r.wish AND i.pair_alias=s.pair AND i.pair_revision=s.revision
+    LEFT JOIN search_effects e ON e.wish=r.wish AND e.corpus=r.corpus
+    WHERE s.id=? AND s.pair=? AND s.revision=? AND s.finished IS NOT NULL AND j.status='completed'
+    GROUP BY r.wish, r.corpus`).all(scan, pair, revision);
+}
+
 function saved(db: DatabaseSync, pair: string) {
   return db
     .prepare(
@@ -76,6 +91,8 @@ export async function runScan(
   const existing = currentScan(db, scope);
   if (!existing && !options.prepare && !saved(db, scope).length) return true;
   const id = options.id ?? existing?.id ?? queueScan(db, clock, pair, trigger);
+  if (!db.prepare('SELECT 1 FROM scans WHERE id=? AND pair=? AND revision=?').get(id, scope, pair.scopeRevision))
+    return false;
   const worker = randomUUID();
   const job = claimNextJob(db, clock, worker, 600000, id);
   if (!job) return !!db.prepare("SELECT 1 FROM jobs WHERE id=? AND status='completed'").get(id);
@@ -123,7 +140,9 @@ export async function runScan(
       current?.saved &&
       current.state !== 'closed' &&
       current.state !== 'review' &&
-      current.wishRevision === w.wishRevision
+      current.wishRevision === w.wishRevision &&
+      current.attempt === w.attempt &&
+      current.pairRevision === pair.scopeRevision
     );
   };
   try {
@@ -211,6 +230,8 @@ export async function runScan(
         if (
           !current?.saved ||
           current.wishRevision !== w.wishRevision ||
+          current.attempt !== w.attempt ||
+          current.pairRevision !== pair.scopeRevision ||
           current.state === 'closed' ||
           Date.parse(w.deadlineAt) <= clock()
         )
@@ -218,6 +239,9 @@ export async function runScan(
       };
       const record = (outcome: 'waiting' | 'review' | 'incomplete') => {
         valid();
+        // A restart after publication can leave no eligible wishes to scan.
+        // Keep the corpus with that publication, but require completion to explain it.
+        db.prepare('UPDATE scans SET corpus=? WHERE id=?').run(corpus, id);
         db.prepare('INSERT OR IGNORE INTO search_effects VALUES(?,?,?,?,?)').run(...args, outcome);
         db.prepare('INSERT OR IGNORE INTO scan_results VALUES(?,?,?)').run(id, w.wishAlias, corpus);
         notify(ctx, scan, w, outcome);

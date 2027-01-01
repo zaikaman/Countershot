@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type { ContributorCheck } from '../../shared/demo-checks.js';
+import { finishedEffects } from '../agent/scan.js';
 import type { LocalCluster } from '../local-cluster.js';
 import { atomic } from '../store/database.js';
 import {
@@ -46,22 +48,39 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
         intent,
         pair.scopeRevision,
       );
-      if (job.status === 'paused') resumeJob(db, clock, job.id);
+      if (job.status === 'paused') {
+        const scan = db.prepare(`SELECT s.id FROM demo_checks c JOIN scans s ON s.id=c.scan
+          WHERE c.id=? AND c.revision=? AND s.pair=? AND s.revision=c.revision AND s.finished IS NULL`)
+          .get(job.id, pair.scopeRevision, pair.pairAlias);
+        if (scan) resumeJob(db, clock, String(scan.id));
+        resumeJob(db, clock, job.id);
+      }
       return job.id;
     });
   }
-  const statuses = () => {
+  const statuses = (): ContributorCheck[] => {
     const pair = current();
-    return db
-      .prepare(
-        `SELECT a.choice,j.status,j.created_at queued,j.attempt,
-      EXISTS(SELECT 1 FROM scan_results r JOIN search_effects e USING(wish,corpus)
-        WHERE r.scan=c.scan AND e.outcome='incomplete') uncertain,
-      CASE WHEN j.status='queued' THEN j.next_run_at END retry,
-      c.started,c.arrived,c.checked,c.outcome FROM demo_checks c JOIN jobs j ON c.id=j.id
-      JOIN arrivals a ON a.id=c.intent WHERE j.scope_alias=? AND c.revision=? ORDER BY j.created_at`,
-      )
-      .all(pair.pairAlias, pair.scopeRevision);
+    type Row = Omit<ContributorCheck, 'uncertain' | 'reason'> & { scan: string | null };
+    const rows = db.prepare(
+      `SELECT a.choice,j.status,j.created_at queued,j.attempt,c.scan,
+        CASE WHEN j.status='queued' THEN j.next_run_at END retry,
+        c.started,c.arrived,c.checked,c.outcome FROM demo_checks c JOIN jobs j ON c.id=j.id
+        JOIN arrivals a ON a.id=c.intent WHERE j.scope_alias=? AND c.revision=?
+        ORDER BY j.created_at,j.rowid`,
+    ).all(pair.pairAlias, pair.scopeRevision) as unknown as Row[];
+    return rows.map(({ scan, ...job }) => {
+      if (job.status === 'paused' || job.status === 'failed_permanent' ||
+          (job.status === 'queued' && job.attempt > 0))
+        return { ...job, uncertain: 0, reason: 'interrupted' };
+      if (scan && job.status === 'completed' && job.checked && job.outcome === 'waiting') {
+        const effects = finishedEffects(db, scan, pair.pairAlias, pair.scopeRevision);
+        if (effects.length === 1) {
+          if (effects[0]!.outcome === 'incomplete') return { ...job, uncertain: 1, reason: 'ambiguous' };
+          if (effects[0]!.outcome === 'waiting') return { ...job, uncertain: 0, reason: 'no_match' };
+        }
+      }
+      return { ...job, uncertain: 0 };
+    });
   };
   async function run() {
     const pair = current();
@@ -71,7 +90,7 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
         `SELECT j.id,c.intent,c.scan FROM demo_checks c JOIN jobs j ON j.id=c.id
       WHERE j.status='queued' AND j.next_run_at<=? AND j.scope_alias=? AND c.revision=?
       AND NOT EXISTS(SELECT 1 FROM jobs WHERE kind='arrival' AND status='leased')
-      ORDER BY j.created_at LIMIT 1`,
+      ORDER BY j.created_at,j.rowid LIMIT 1`,
       )
       .get(iso(clock()), pair.pairAlias, pair.scopeRevision);
     if (!row) return false;
@@ -102,7 +121,8 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
       let scan = row.scan ? String(row.scan) : undefined;
       if (!scan && openWish()) {
         const prior = currentScan(db, pair.pairAlias);
-        if (prior && prior.trigger !== 'arrival') {
+        if (prior && (prior.trigger !== 'arrival' ||
+            db.prepare('SELECT 1 FROM demo_checks WHERE scan=?').get(prior.id))) {
           if (!(await cluster.checkArrival(check))) throw new BoxFailure('transient');
           check();
         }
@@ -111,17 +131,17 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
           db.prepare('UPDATE demo_checks SET scan=? WHERE id=?').run(scan, id);
         }
       }
-      if (scan && !(await cluster.checkArrival(check, scan))) throw new BoxFailure('transient');
+      // A cancellation or an already published review can finish recovery
+      // without starting another search. Require the durable completion.
+      if (scan && !(await cluster.checkArrival(check, scan)) &&
+          !db.prepare(`SELECT 1 FROM scans s JOIN jobs j USING(id) WHERE id=? AND pair=? AND revision=?
+            AND finished IS NOT NULL AND status='completed'`).get(scan, pair.pairAlias, pair.scopeRevision))
+        throw new BoxFailure('transient');
       await cluster.maintain(false);
       check();
-      const created =
-        scan &&
-        db
-          .prepare(
-            `SELECT 1 FROM scan_results r JOIN reviews v ON v.wish_alias=r.wish
-        WHERE r.scan=? AND v.state='pending' AND v.deadline_at>?`,
-          )
-          .get(scan, iso(clock()));
+      // Preserve what the scan published, even if Jo has already acted.
+      const created = scan && finishedEffects(db, scan, pair.pairAlias, pair.scopeRevision)
+        .some(effect => effect.outcome === 'review');
       const waiting = openWish();
       atomic(db, () => {
         check();
@@ -143,12 +163,13 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
     return true;
   }
   function openWish() {
+    const pair = current();
     return db
       .prepare(
-        `SELECT 1 FROM wish_instructions WHERE saved=1
+        `SELECT 1 FROM wish_instructions WHERE saved=1 AND pair_alias=? AND pair_revision=?
       AND state NOT IN ('closed','review') AND deadline_at>?`,
       )
-      .get(iso(clock()));
+      .get(pair.pairAlias, pair.scopeRevision, iso(clock()));
   }
   async function scheduled() {
     const pair = current();

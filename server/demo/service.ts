@@ -10,6 +10,7 @@ import { serializeRecording, sendOriginal } from '../http/recordings.js';
 import { listOwnerRecordings, recordingIsIntact } from '../store/pairs.js';
 import { digest } from '../store/fixtures.js';
 import { clearedMedia, liveProviders, requireEmptyInput, type DemoSettings, type DemoBox } from './inputs.js';
+import { visibleChecks } from './checks.js';
 import { openOwners } from './owner.js';
 import { preparedLibrary } from './library.js';
 import { Slots, type Visit } from './slots.js';
@@ -372,21 +373,15 @@ export async function demoApplication(
       });
       slots.assert(v);
       const role = v.role;
-      const visibleChecks = () => {
-        const entries = owner.queue.statuses();
-        return role === 'b' ? entries : entries.map(({ choice: _private, arrived: _pin, ...publicEntry }) => publicEntry);
-      };
+      const progress = () => visibleChecks(owner, v, clock(), meter?.remaining(v.generation));
       const records = listOwnerRecordings(owner.cluster.stores[role].db, role);
       if (req.path === '/demo/start' && req.method === 'POST') {
         return res.json({
-          role,
+          ...progress(),
           live: mode === live,
           accountOrigin: localAccountOrigin,
-          checks: visibleChecks(),
-          searches: meter?.remaining(v.generation),
           csrf,
           expiry: v.expiry,
-          revision: v.revision,
           attribution: media.attribution,
           staging: media.staging,
           catalog: library.catalog(role),
@@ -407,11 +402,7 @@ export async function demoApplication(
         });
       }
       if (req.path === '/demo/status' && read) {
-        return res.json({
-          searches: meter?.remaining(v.generation),
-          revision: v.revision,
-          checks: visibleChecks(),
-        });
+        return res.json(progress());
       }
       if (
         !read &&

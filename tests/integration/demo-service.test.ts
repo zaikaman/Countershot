@@ -11,6 +11,7 @@ import { clearedMedia } from '../../server/demo/inputs.js';
 import { findAngle, indexVideo } from '../../server/personal-match.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { testFolder } from '../support/demo-box.js';
+import type { DemoProgress } from '../../shared/demo-checks.js';
 import type { EventHome } from '../../shared/events.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -101,10 +102,8 @@ test('cleared discovery, waiting and review windows have independent camera evid
   }
 });
 
-interface Session {
-  checks: { choice?: string; outcome: string }[];
+type Session = DemoProgress & {
   csrf: string;
-  role: string;
   choices: { preview: string }[];
   event: { recordingId: string; versionId: string }[];
   catalog: { recordings: { recordingId: string; versionId: string }[] };
@@ -273,6 +272,17 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal(right.status, 'completed');
   assert.equal(right.outcome, 'review');
   const reopened = await start(next.cookie);
+  assert.equal(reopened.role, 'b');
+  assert.equal(reopened.current, 'review');
+  assert.equal(reopened.checks[0]?.reason, 'ambiguous');
+  assert.ok(reopened.checks.every(c => c.arrived));
+  const progress = async (v: typeof next) =>
+    (await (await call('demo/status', v.cookie, v.csrf)).json()) as DemoProgress;
+  assert.deepEqual((await progress(reopened)).checks, reopened.checks);
+  assert.deepEqual((await start(two.cookie)).checks, []);
+  assert.equal((await call('demo/add', reopened.cookie, reopened.csrf, { choice: 'seat-01' })).status, 202);
+  await service.tick();
+  assert.deepEqual((await progress(reopened)).checks, reopened.checks);
   assert.equal(reopened.checks.find((c) => c.choice === 'seat-01')?.outcome, 'review');
   assert.equal(reopened.checks.find((c) => c.choice === 'seat-02')?.outcome, 'waiting');
   assert.equal(
@@ -282,7 +292,14 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/role', next.cookie, reopened.csrf, { role: 'a' })).status, 200);
   const requester = await start(next.cookie);
   assert.equal(requester.checks.length, 2);
-  assert.ok(requester.checks.every((c) => !('choice' in c)));
+  assert.equal(requester.role, 'a');
+  assert.equal((await call('demo/status', reopened.cookie, reopened.csrf)).status, 401);
+  assert.deepEqual((await progress(requester)).checks, requester.checks);
+  for (const c of requester.checks)
+    assert.deepEqual(Object.keys(c).sort(), [
+      'attempt', 'checked', 'outcome', 'queued', ...(c.reason ? ['reason'] : []),
+      'retry', 'started', 'status', 'uncertain',
+    ]);
   // Leave without resetting. On restart the expired session must be denied even
   // while Box blocks erasure. Only the clean folder may be reused.
   assert.equal(

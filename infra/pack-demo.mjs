@@ -107,7 +107,9 @@ for (const entry of fs.readdirSync('dist/web', { recursive: true, withFileTypes:
   if (!/^dist\/web\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:woff2|js|css|svg))$/.test(file)) {
     const jpg = /^dist\/web\/assets\/(\d+-[0-9a-f]+)-[\w-]+\.jpg$/.exec(file);
     const clip = /^dist\/web\/assets\/((?:room|seat)-02)-[\w-]+\.mp4$/.exec(file);
-    const source = jpg ? 'web/src/photos/' + jpg[1] + '.jpg' : clip ? dir + clip[1] + '.mp4' : null;
+    const photo = /^dist\/web\/assets\/(family|parents|jump|reaction|splash)-[\w-]+\.webp$/.exec(file);
+    const source = photo ? 'web/src/photos/' + photo[1] + '.webp' :
+      jpg ? 'web/src/photos/' + jpg[1] + '.jpg' : clip ? dir + clip[1] + '.mp4' : null;
     if (!source || !fs.readFileSync(file).equals(fs.readFileSync(source)))
       throw Error('Unexpected account asset');
   }
