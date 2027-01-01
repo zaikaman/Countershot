@@ -36,7 +36,7 @@ test('plain visitor URLs, previews, queries, hashes and reloads never allocate a
       forbidden.push(url.pathname);
   });
   try {
-    for (const suffix of ['/', '/?ref=preview&start=1', '/#wishes', '/#reveal', '/#invalid-route']) {
+    for (const suffix of ['/', '/?ref=preview&start=1', '/#sample', '/#wishes', '/#reveal', '/#events/%ZZ', '/#invalid-route']) {
       await page.goto(demo.origin + suffix);
       const cta = page.getByRole('button', { name: 'Try Countershot' }).first();
       await expect(cta).toBeEnabled();
@@ -115,6 +115,12 @@ test('unavailable visitor Sprite shows honest outage status and allows recovery 
     await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeDisabled();
     await expect(page.locator('#demo-sample-status')).toContainText('temporarily unavailable');
     await page.unroute('**/health');
+    await page.route('**/ready', route => route.fulfill({
+      status: 503, json: { ready: false, availability: 'limited' },
+    }), { times: 1 });
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.locator('#demo-sample-status')).toContainText('New visits are paused');
+    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeDisabled();
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
     await expect(page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/login');
@@ -311,12 +317,14 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(signup).toHaveAttribute('href', '/signup');
     const entry = page.getByRole('link', { name: 'Try Countershot' });
     await expect(entry).toBeInViewport();
-    await expect(entry).toHaveAttribute('href', sampleOrigin);
+    await expect(entry).toHaveAttribute('href', sampleOrigin + '/#sample');
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await expect(page.locator('.sample-note')).toContainText('No sign-up or uploads needed');
     await entry.press('Enter');
-    await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled({ timeout: 12000 });
-    await page.getByRole('button', { name: 'Try Countershot' }).first().press('Enter');
+    const openSample = page.getByRole('button', { name: 'Open Alex’s sample' });
+    await expect(openSample).toBeFocused({ timeout: 12000 });
+    await expect(openSample).toBeInViewport();
+    await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
@@ -640,6 +648,12 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       await expect(stranger.page.getByRole('button', { name: 'Check again' })).toBeVisible();
       await expect(stranger.page.getByRole('link', { name: 'Watch example' }).first()).toHaveAttribute('href', ownerOrigin + '/#example');
       await expect(stranger.page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', ownerOrigin + '/login');
+      await stranger.page.getByRole('link', { name: 'Sign in' }).first().click();
+      await expect(stranger.page).toHaveURL(ownerOrigin + '/login');
+      await stranger.page.goBack();
+      await stranger.page.getByRole('link', { name: 'Create account' }).first().click();
+      await expect(stranger.page).toHaveURL(ownerOrigin + '/signup');
+      await expect(stranger.page.getByLabel('Your name')).toBeVisible();
     } finally {
       await stranger.close();
     }
@@ -936,7 +950,7 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await p2.goto(demo.origin);
     await expect(p1.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
     await expect(p2.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
-    await expect(p1.locator('#inside')).toContainText('does not provision individual private owner Sprites');
+    await expect(p1.locator('#inside')).toContainText('No personal agents are created');
     await expect(p1.locator('#inside')).toContainText('Shared public sample');
 
     // Start both independent visits explicitly.

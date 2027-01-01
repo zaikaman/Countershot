@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Icon, Wordmark } from './Identity';
 import './demo-landing.css';
 
@@ -55,6 +55,17 @@ export function DemoLanding({
 }) {
   const splitSection = useRef<HTMLElement>(null);
   const available = availability === 'available';
+  // A link from the account homepage can point at the balloon, never start a visit.
+  const sample = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (location.hash !== '#sample') return;
+    if (available) {
+      sample.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      sample.current?.focus({ preventScroll: true });
+    } else if (availability !== 'checking') {
+      document.getElementById('demo-sample-status')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }, [available, availability]);
   const busyPool = availability === 'full' || availability === 'cleaning' || availability === 'limited';
   const statusCopy =
     availability === 'available'
@@ -220,8 +231,8 @@ export function DemoLanding({
                 Move the mark, choose whether to allow planning, and play both cameras with one soundtrack.
               </p>
               {available ? (
-                <button type="button" className="cs-button ts-button" onClick={onStart}>
-                  Try Countershot <Icon name="arrow" />
+                <button ref={sample} type="button" className="cs-button ts-button" onClick={onStart}>
+                  Open Alex’s sample <Icon name="arrow" />
                 </button>
               ) : accountOrigin ? (
                 <a
@@ -250,17 +261,17 @@ export function DemoLanding({
             <div>
               <h3>The wedding wish</h3>
               <p>
-                Play simulated Alex and Jo roles. Add <strong>Before the countdown</strong> first, then{' '}
-                <strong>Garden camera</strong>. Close the tab while the worker checks via Box and Pinecone, then return
-                to review, trim, approve, play, and withdraw.
+                Alex’s wish is ready. As Jo, add <strong>Before the countdown</strong> first, then{' '}
+                <strong>Garden camera</strong>. You can close the tab while the search runs. Come back to choose
+                which seconds Alex can watch.
               </p>
             </div>
           </div>
           <p className="demo-scope-note">
             <Icon name="lock" />
             <span>
-              Shared public sample. Each isolated visit lasts up to one hour with limited spaces. Alex and Jo are
-              simulated roles in one visit—this sample does not provision individual private owner Sprites.
+              Shared public sample. You play both Alex and Jo in your own visit for up to one hour.
+              No personal agents are created.
             </span>
           </p>
         </section>
@@ -269,8 +280,8 @@ export function DemoLanding({
           <Icon name="lock" />
           <h2 id="demo-privacy-title">Your library stays yours.</h2>
           <p>
-            This sample needs no account or upload and clears on reset or expiry. Private accounts keep originals in
-            your own library until you approve each cut.
+            This sample needs no account or upload and clears on reset or expiry. In your own account,
+            originals stay private. You choose each clip and who can watch it.
           </p>
           {accountOrigin && (
             <div className="demo-privacy-actions">

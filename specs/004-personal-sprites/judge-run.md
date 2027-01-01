@@ -22,4 +22,3 @@ Alex had a prepared wedding wish (*“How did he react when he turned around?”
 - A separate earlier trial (`08:45 UTC`, 31 December 2026) exercised a scheduled cold wake via Sprite automation. See [that record](../002-restore-discovery/evidence.md#t023--private-sprite-countershot-demo-with-box-pinecone-planner-and-fly-automation).
 - Per-owner private Sprites, independent owner isolation, and self-service enrollment are **not** evidenced by this shared visitor run and require separate verification.
 - Reuses only already-cleared public repository facts; no raw logs, internal IDs, customer data, transcripts, or unapproved screenshots are included.
-

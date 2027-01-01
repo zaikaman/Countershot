@@ -243,8 +243,8 @@ jobs:
           /opt/countershot/media/bin/ffmpeg -version | head -n 1
           /opt/countershot/media/bin/ffprobe -version | head -n 1
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Build server and sample bundle in parallel
-        run: node scripts/build-all.mjs server web:sample sample
+      - name: Build server, sample and both visitor entry bundles
+        run: node scripts/build-all.mjs
       - name: Integration tests
         env:
           COUNTERSHOT_FFMPEG_THREADS: '1'

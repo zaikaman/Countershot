@@ -67,10 +67,11 @@ const explain = (e: unknown) =>
   e instanceof ClientApiError
     ? e.message + ' ' + (e.retryAt ? 'Try again around ' + time(e.retryAt) + '.' : e.action)
     : 'Connection interrupted. Check your network and try again.';
-const here = () =>
-  location.hash.startsWith('#events/')
+const sampleRoute = () =>
+  /^#events\/[\w-]+(?:\/[\w-]+)*$/.test(location.hash)
     ? location.hash.slice(1)
-    : (pages.find(id => location.hash === '#' + id) ?? 'home');
+    : pages.find(id => location.hash === '#' + id);
+const here = () => sampleRoute() ?? 'home';
 
 class DemoClient extends CountershotClient {
   protected override bindReads = true;
@@ -186,6 +187,8 @@ function Admission({
         setIssue('We didn’t hear back in time. Wait a moment, then try again in this browser.');
       }, 45000);
       try {
+        if (location.hash && !sampleRoute()) history.replaceState(null, '', location.pathname + location.search);
+        window.scrollTo({ top: 0, behavior: 'instant' });
         const body = resumeOnly ? { resume: true } : location.hash ? {} : { opening: true };
         once.current ??= client
           .request<Sample>('/api/demo/start', { method: 'POST', body })

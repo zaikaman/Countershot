@@ -42,6 +42,18 @@ export function verifyDemoPackage(root: string, expected: string) {
     const name = path.relative(root, path.join(file.parentPath, file.name)).split(path.sep).join('/');
     if (!file.isFile() || !Object.hasOwn(files, name)) failed();
   }
+  // The visitor also serves five photos from the account build. An extra file
+  // with a matching prefix must never shadow a signed asset.
+  const assets = path.join(root, 'dist/web/assets');
+  if (fs.existsSync(assets)) {
+    const seen = new Set<string>();
+    for (const name of fs.readdirSync(assets)) {
+      const photo = /^(jump|reaction|parents|family|splash)-[\w-]+\.webp$/.exec(name);
+      if (!photo) continue;
+      if (seen.has(photo[1]!) || !Object.hasOwn(files, 'dist/web/assets/' + name)) failed();
+      seen.add(photo[1]!);
+    }
+  }
   const version = JSON.parse(read('dist/web-demo/version.json').toString('utf8'));
   if (version.role !== 'demo' || !/^[a-f0-9]{64}$/.test(version.artifact)) failed();
   return expected;

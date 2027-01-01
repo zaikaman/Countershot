@@ -25,12 +25,21 @@ export async function verifyVisitor(pin, read = get, files) {
   assert(ready.ready === true && ready.release === pin && ready.availability === 'available',
     'Visitor is not accepting new visits');
   if (files) {
-    const checks = Object.entries(files).filter(
-      ([name]) => /^dist\/web-demo\/(index\.html|assets\/[\w-]+\.(?:css|js))$/.test(name),
-    );
+    const checks = new Map();
+    for (const [name, digest] of Object.entries(files)) {
+      if (/^dist\/web-demo\/(index\.html|assets\/[\w-]+\.(?:css|js|woff2|svg))$/.test(name))
+        checks.set(name.endsWith('/index.html') ? '/' : name.slice('dist/web-demo'.length), digest);
+      const photo = /^dist\/web\/assets\/(jump|reaction|parents|family|splash)-[\w-]+\.webp$/.exec(name);
+      if (photo) {
+        const url = '/entry-media/' + photo[1] + '.webp';
+        assert(!checks.has(url), 'Duplicate landing photo');
+        checks.set(url, digest);
+      }
+    }
+    assert(checks.has('/') && [...checks.keys()].filter(url => url.startsWith('/entry-media/')).length === 5,
+      'Incomplete visitor landing page');
     await Promise.all(
-      checks.map(async ([name, expected]) => {
-        const url = name.endsWith('/index.html') ? '/' : name.slice('dist/web-demo'.length);
+      [...checks].map(async ([url, expected]) => {
         const response = await read(origin + url);
         assert.equal(hash(new Uint8Array(await response.arrayBuffer())), expected, 'Wrong visitor asset ' + url);
       }),

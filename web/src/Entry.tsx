@@ -195,7 +195,7 @@ export function Landing({
           <p>Mark a moment. Countershot checks new videos for matching sound while you’re away. Watch both angles in sync.</p>
           <div className="cover-actions">
             {demoOrigin && (available || canResume) ? (
-              <a className="cs-button ts-button" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
+              <a className="cs-button ts-button" href={demoOrigin + '/#sample'} rel="noreferrer" referrerPolicy="no-referrer">
                 Try Countershot <Icon name="arrow" />
               </a>
             ) : (

@@ -144,10 +144,16 @@ test('health and readiness must both report the tested release without creating 
   };
   await verifyVisitor(next, read(next, next));
   const files = { 'dist/web-demo/index.html': hash('index'), 'dist/web-demo/assets/app.js': hash('app') };
-  const serve = script => async url => url.endsWith('/') ? new globalThis.Response('index') :
+  for (const name of ['jump', 'reaction', 'parents', 'family', 'splash'])
+    files['dist/web/assets/' + name + '-123.webp'] = hash('/entry-media/' + name + '.webp');
+  const serve = script => async url => url.includes('/entry-media/') ? new globalThis.Response(new URL(url).pathname) :
+    url.endsWith('/') ? new globalThis.Response('index') :
     url.endsWith('/assets/app.js') ? new globalThis.Response(script) : read(next, next)(url);
   await verifyVisitor(next, serve('app'), files);
   await assert.rejects(verifyVisitor(next, serve('stale'), files), /Wrong visitor asset/);
+  await assert.rejects(verifyVisitor(next, serve('app'), {
+    ...files, 'dist/web/assets/jump-123.webp': hash('stale'),
+  }), /Wrong visitor asset/);
   await assert.rejects(verifyVisitor(next, read(old, next)));
   await assert.rejects(verifyVisitor(next, read(next, old)));
   await assert.rejects(verifyVisitor(next, read(next, next, false)));
