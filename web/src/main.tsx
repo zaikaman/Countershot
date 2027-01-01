@@ -1,5 +1,6 @@
 import { Inbox } from './Inbox';
 import { groupMoments } from '@shared/moments';
+import { HomeStart } from './HomeStart';
 import { Home } from './Home';
 import { useInbox } from './useInbox';
 import './inbox.css';
@@ -296,7 +297,7 @@ function Workspace({
                 overview={{
                   View: Home,
                   activity: {
-                    guest,
+                    empty: <HomeStart guest={guest} />,
                     libraryStatus: library === undefined ? 'loading' : library === null ? 'failed' : 'ready',
                     reviews: guest ? 0 : shared.reviews,
                     replies: guest ? 0 : groupMoments(shared.wishes.filter(w => w.release)).size,

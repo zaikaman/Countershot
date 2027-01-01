@@ -107,28 +107,6 @@
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
-.demo-grid {
-  display: grid;
-  gap: 1.6rem 1.25rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 2rem;
-}
-.demo-grid button {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
-  font-weight: 650;
-  text-align: left;
-}
-.demo-grid video {
-  background: var(--ink);
-  width: 100%;
-  aspect-ratio: 1.5;
-  display: block;
-  border-radius: .9rem;
-  object-fit: cover;
-}
 .demo .cs-film-stage {
   margin: 0;
 }
@@ -295,9 +273,6 @@
 }
 
 .demo footer .demo-link, .demo footer p { margin: 0; }
-.demo-grid button small { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
-.demo-grid button:hover { color: var(--blue); }
-.demo-grid button:hover video { outline: 3px solid currentColor; outline-offset: 2px; }
 .sample-moment .solo-panel { min-height: 0; align-content: start; }
 .sample-moment .solo-panel .cs-hint { margin: 0 0 .2rem; }
 .sample-moment .solo-panel .cs-checkbox-row { margin-block: .55rem 1rem; text-wrap: pretty; }
@@ -315,9 +290,6 @@
   @keyframes compare-sound { to { background-position: 0 0; } }
 }
 @media (max-width: 720px) {
-  .demo .demo-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.3rem .8rem; margin-top: 1.2rem; }
-  .demo .demo-grid button { font-size: .96rem; gap: .4rem; align-content: start; }
-  .demo-grid button small { width: 100%; }
   .demo .sample-listen { font-size: 1rem; padding: .7rem 1rem; }
   .demo .sample-moment .dash-head { margin-bottom: .25rem; }
   .demo .sample-setting { margin-bottom: .65rem; }

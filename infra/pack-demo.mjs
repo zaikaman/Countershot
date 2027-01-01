@@ -5,7 +5,15 @@ import { createHash } from 'node:crypto';
 import ts from 'typescript';
 
 const files = new Set();
-if (process.argv.length !== 2) throw Error('The demo packer takes no arguments');
+// CI never receives the private prepared indexes or Linux model installation.
+// Pin their reviewed hashes here and require the installed copy to match at cutover.
+const update = process.argv.length === 3 && process.argv[2] === '--update';
+if (!update && process.argv.length !== 2) throw Error('Expected no arguments or --update');
+const retained = new Map();
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+if (update && digest(fs.readFileSync('package-lock.json', 'utf8').replaceAll('\r\n', '\n')) !==
+    '0a726cae449bb8748226a0429a5db86fd264afe957b8fab81108c44758dab1f2')
+  throw Error('Rehearse the new runtime and review its dependency lock before automatic rollout');
 function include(file) {
   if (files.has(file)) return;
   if (
@@ -73,6 +81,10 @@ files.add(visitorDir + 'manifest.json');
     const game = Object.hasOwn(games, alias);
     const item = JSON.parse(game ? visitor : manifest).items.find(i => i.alias === alias);
     const file = 'dist/prepared-memory/' + item.sha256 + '.json';
+    if (update) {
+      retained.set(file, expected);
+      continue;
+    }
     const bytes = fs.readFileSync(file);
     const prepared = JSON.parse(bytes);
     if (createHash('sha256').update(bytes).digest('hex') !== expected ||
@@ -82,7 +94,8 @@ files.add(visitorDir + 'manifest.json');
       throw Error('Recheck the private search evidence for ' + alias);
     files.add(file);
   }
-  files.add('dist/linux/query-files.json');
+  if (update) retained.set('dist/linux/query-files.json', '84c10283a0f0cc53572f8a77e40caf0047bc84aba6594c2723eacdd644339234');
+  else files.add('dist/linux/query-files.json');
   files.add('scripts/memory-models.py');
 }
 for (const [folder, receipt] of [[dir, manifest], [visitorDir, visitor]]) {
@@ -116,13 +129,15 @@ for (const entry of fs.readdirSync('dist/web', { recursive: true, withFileTypes:
   files.add(file);
 }
 for (const file of files) if (!fs.lstatSync(file).isFile()) throw Error('Unexpected link');
-const receipt = JSON.stringify(
-  Object.fromEntries(
-    [...files].sort().map((file) => [file, createHash('sha256').update(fs.readFileSync(file)).digest('hex')]),
-  ),
-);
-fs.writeFileSync('dist/demo-manifest.json', receipt);
-files.add('dist/demo-manifest.json');
-execFileSync('tar', ['-czf', 'dist/demo-trial.tar.gz', ...files]);
-console.log('Demo package SHA256', createHash('sha256').update(receipt).digest('hex'));
-console.log('Packaged private trial', files.size, 'files');
+const receipt = JSON.stringify(Object.fromEntries(
+  [...files, ...retained.keys()].sort().map(file => [file, retained.get(file) ?? digest(fs.readFileSync(file))]),
+));
+const output = update ? 'dist/visitor-update' : '.';
+fs.mkdirSync(output, { recursive: true });
+const receiptPath = 'dist/demo-manifest.json';
+fs.mkdirSync(path.join(output, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(output, receiptPath), receipt);
+const archive = update ? 'dist/visitor-update.tgz' : 'dist/demo-trial.tar.gz';
+execFileSync('tar', ['-czf', archive, ...files, '-C', output, receiptPath]);
+console.log('Demo package SHA256', digest(receipt));
+console.log('Packaged', files.size + 1, 'files, retained', retained.size);

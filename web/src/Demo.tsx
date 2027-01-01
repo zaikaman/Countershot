@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ClientApiError, CountershotClient, type RequestOptions } from './client';
-import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
+import { WorkspaceSections, WorkspaceNav } from './WorkspaceNav';
 import { Icon, Wordmark } from './Identity';
 import { ActivityDialog } from './ActivityDialog';
 import { People } from './workspace';
+import { Home } from './Home';
+import { RecordingList } from './RecordingList';
 import type { RecordingItem } from './Library';
 import type { CaptionCue } from './Captions';
 import { Solo, type SampleMoment } from './Solo';
@@ -31,14 +33,7 @@ type Sample = DemoProgress & {
   choices: { id: string; label: string; preview: string }[];
 }
 
-const pages = [
-  ['home', 'Home', 'home'],
-  ['discoveries', 'Discoveries', 'discover'],
-  ['recordings', 'Library', 'library'],
-  ['events', 'Events', 'events'],
-  ['wishes', 'Wishes', 'clock'],
-  ['inbox', 'Inbox', 'inbox'],
-] as const;
+const pages = ['home', 'reveal', 'discoveries', 'recordings', 'events', 'wishes', 'inbox'];
 const time = (d: string | number) =>
   new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 function arrivalStatus(job: DemoCheck) {
@@ -64,7 +59,7 @@ const explain = (e: unknown) =>
 const here = () =>
   location.hash.startsWith('#events/')
     ? location.hash.slice(1)
-    : (pages.find(([id]) => location.hash === '#' + id)?.[0] ?? 'home');
+    : (pages.find(id => location.hash === '#' + id) ?? 'home');
 
 class DemoClient extends CountershotClient {
   protected override bindReads = true;
@@ -242,7 +237,7 @@ function NextMemory({ recording, dismiss }: {
         const dialog = event.currentTarget.closest('dialog');
         const target = dialog?.querySelector<HTMLButtonElement>('.cs-transport-row button')
           ?? document.querySelector<HTMLButtonElement>('.sample-moment .solo-panel[data-found=true] .cs-button--primary')
-          ?? document.querySelector<HTMLElement>('.sample-moment .dash-head h1');
+          ?? document.querySelector<HTMLElement>('.solo .dash-head h1');
         if (target) {
           if (target.tagName === 'H1') target.tabIndex = -1;
           target.focus();
@@ -303,7 +298,9 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
 }
 
 function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
-  const [page, setPage] = useState(here);
+  const continuation = useContinuation(data);
+  const [page, setPage] = useState(() =>
+    !location.hash && continuation.state === 'new' ? 'reveal' : here());
   const [issue, setIssue] = useState('');
   const [behind, setBehind] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -311,7 +308,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const [closed, setClosed] = useState('');
   const drawing = page === 'events/drawing';
   const eventRoute = page.startsWith('events/') && !drawing;
-  const activePage = eventRoute || drawing ? 'events' : page;
+  const activePage = eventRoute || drawing ? 'events' : page === 'reveal' ? 'home' : page;
   const events = useEvents(client, !closed, eventRoute || ['events', 'inbox', 'wishes'].includes(page));
   const group = events.home?.events.find((e) => e.id === data.prepared.id);
   const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
@@ -329,6 +326,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     return id && data.catalog.recordings.find((item) => item.versionId === id);
   }, [data.catalog.recordings]);
   const [selected, choose] = useState(() => resume() || data.catalog.recordings[0]);
+  const [filter, setFilter] = useState('');
   const libraryChoice = useRef<RecordingItem | null>(null);
   const opening = data.catalog.feature;
   const originalAngle = data.catalog.recordings.find((item) => item.versionId === opening?.versionId);
@@ -339,8 +337,6 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const person = ask ? 'Alex' : 'Jo';
   const other = ask ? 'Jo' : 'Alex';
   const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
-  const continuation = useContinuation(data);
-  const [returning, setReturning] = useState(continuation.state === 'seen');
   const nextMemory = !checks.length && current === 'waiting' && feature && continuation.state !== 'dismissed' && (
     <NextMemory recording={feature} dismiss={continuation.dismiss} />
   );
@@ -350,14 +346,13 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
-      setReturning(continuation.state === 'seen');
       setConfirm(false);
       window.scrollTo(0, 0);
       main.current?.focus({ preventScroll: true });
     };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, [resume, continuation.state]);
+  }, [resume]);
   useEffect(() => {
     if (closed) return;
     let active = true,
@@ -461,7 +456,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       if (action !== 'add') {
         const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
         const rolePage = eventRoute ? workshop : ask ? joPage : 'wishes';
-        location.hash = action === 'reset' ? 'home' : destination ?? rolePage;
+        location.hash = action === 'reset' ? 'reveal' : destination ?? rolePage;
         location.reload();
       }
     } catch (e) {
@@ -513,7 +508,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       <SearchLog data={data} progress={progress} />
     </ActivityDialog>
   );
-  const showArrivals = !ask && (page === 'home' || drawing);
+  const showArrivals = !ask && (activePage === 'home' || drawing);
   const arrivals = (
     <section className="demo-arrivals">
       <h1>Jo’s recordings</h1>
@@ -631,11 +626,8 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     <People value={{ a: 'Alex', b: 'Jo', local: true, searches }}>
       <div className="desk owner demo">
         <WorkspaceNav page={activePage} footer={visitDeadline}>
-          {' '}
-          {pages.map(([id, title, icon]) => (
-            <WorkspaceLink key={id} id={id} title={title} icon={icon} active={activePage === id}
-              count={id === 'inbox' ? inboxCount : id === 'recordings' ? data.catalog.recordings.length : undefined} />
-          ))}
+          <WorkspaceSections page={activePage} recordings={data.catalog.recordings.length}
+            eventCount={workshopPending} inboxCount={inboxCount} />
         </WorkspaceNav>
         <main tabIndex={-1} ref={main}>
           <div className="demo-bar">
@@ -846,7 +838,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
               </a>
             </section>
           )}
-          {page === 'home' && ask && opening && originalAngle && (
+          {activePage === 'home' && ask && opening && originalAngle && (
             <>
               {(checks.length > 0 || sentToReview || shared) && (
                 <section className="demo-result" aria-label="The first look">
@@ -857,15 +849,28 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                   </a>
                 </section>
               )}
-              {returning && continuation.state === 'seen' && nextMemory}
-              <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
-                afterPlayback={nextMemory} onViewed={continuation.viewed}
-                client={client} page="home" name={person}>
-                {!returning && continuation.state === 'seen' && nextMemory}
-              </Solo>
+              {page === 'home' ? (
+                <>
+                  {continuation.state === 'seen' && nextMemory}
+                  <Solo key="home" prepared page="home" name={person} client={client}
+                    recordings={data.catalog.recordings} tracks={data.catalog.tracks} selected={selected}
+                    choose={item => { libraryChoice.current = item; }}
+                    overview={{ View: Home, activity: {
+                      prepared: true, libraryStatus: 'ready', replies: 0, reviews: 0, eventReviews: workshopPending ?? 0,
+                    } }} />
+                  <a className="demo-link" href="#reveal">Open the big reveal <Icon name="arrow" /></a>
+                </>
+              ) : (
+                <Solo key="reveal" prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
+                  afterPlayback={nextMemory} onViewed={continuation.viewed}
+                  client={client} page="home" name={person}>
+                  {continuation.state === 'seen' && nextMemory}
+                  <a className="demo-link" href="#home">Explore Alex’s home <Icon name="arrow" /></a>
+                </Solo>
+              )}
             </>
           )}
-          {((page === 'home' && !ask) || drawing) &&
+          {((activePage === 'home' && !ask) || drawing) &&
             (ask ? (
               <>
                 <h1>The first look</h1>
@@ -881,26 +886,11 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           {page === 'recordings' && (
             <>
               <h1>{person}’s library</h1>
-              <div className="demo-grid">
-                {data.catalog.recordings.map((rec) => (
-                  <button
-                    key={rec.versionId}
-                    onClick={() => {
-                      libraryChoice.current = rec;
-                      location.hash = 'discoveries';
-                    }}
-                  >
-                    <video
-                      muted
-                      playsInline
-                      preload="metadata"
-                      src={'/api/recordings/' + rec.recordingId + '/media?version=' + rec.versionId + '#t=3'}
-                    />
-                    <span>{rec.perspectiveLabel}</span>
-                    <small>{Math.round(rec.durationMs / 1000)} s</small>
-                  </button>
-                ))}
-              </div>
+              <RecordingList items={data.catalog.recordings} local filter={filter} setFilter={setFilter}
+                selectedId={selected?.recordingId ?? null} openRecording={rec => {
+                  libraryChoice.current = rec;
+                  location.hash = 'discoveries';
+                }} />
             </>
           )}
           {(page === 'discoveries' || page === 'wishes') && (

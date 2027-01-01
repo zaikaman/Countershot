@@ -86,3 +86,46 @@ export function WorkspaceNav({
     </aside>
   );
 }
+
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="side-group" role="group" aria-label={label}>
+      <span aria-hidden="true">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+export function WorkspaceSections({ page, recordings, eventCount, inboxCount, moment, partner, guest }: {
+  page: string;
+  recordings: number;
+  eventCount?: number | undefined;
+  inboxCount: number | undefined;
+  moment?: ReactNode;
+  partner?: ReactNode;
+  guest?: boolean;
+}) {
+  const link = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
+    <WorkspaceLink id={id} title={title} icon={icon} active={page === id} count={count} />
+  );
+  return (
+    <>
+      <NavGroup label="Explore">
+        {link('home', 'Home', 'home')}
+        {link('discoveries', 'Discoveries', 'discover')}
+        {link('events', 'Events', 'events', eventCount)}
+      </NavGroup>
+      <NavGroup label="Your videos">
+        {link('recordings', 'Library', 'library', recordings)}
+        {moment}
+        {link('wishes', 'Wishes', 'clock')}
+      </NavGroup>
+      {!guest && (
+        <NavGroup label="Sharing">
+          {link('inbox', 'Inbox', 'inbox', inboxCount)}
+          {partner}
+        </NavGroup>
+      )}
+    </>
+  );
+}

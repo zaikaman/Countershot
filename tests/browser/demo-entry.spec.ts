@@ -164,6 +164,9 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
     await expect(page.getByText('Local test Alex')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Explore Alex’s home' })).toBeVisible();
+    await expect(page.locator('#workspace-navigation [role=group]')).toHaveCount(3);
+    await expect(page.locator('#workspace-navigation a[href="#account"]')).toHaveCount(0);
     const continuation = page.getByRole('link', { name: 'Open the wedding wish' });
     await expect(continuation).toHaveCount(0);
     await expect(page.locator('video')).toHaveCount(1);
@@ -232,16 +235,31 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(page.getByRole('button', { name: 'Cancel wish' })).toHaveCount(1);
     await navigate(page, 'Home');
     await page.getByRole('button', { name: 'Dismiss wedding suggestion' }).press('Enter');
-    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Hello, Alex' })).toBeFocused();
     await page.reload();
+    await expect(page.getByRole('heading', { name: 'Recent recordings' })).toBeVisible();
+    await expect(page.locator('.home-strip button')).toHaveCount(6);
+    await expect.poll(() => page.locator('.home-pair video').evaluateAll(videos =>
+      videos.length === 2 && videos.every(video => (video as HTMLVideoElement).readyState >= 2))).toBe(true);
+    await page.screenshot({ path: info.outputPath('home.png'), scale: 'css' });
+    await page.getByRole('link', { name: 'Open the big reveal' }).click();
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible();
     await expect(continuation).toHaveCount(0);
     await expect(page.getByText(/Footage & credits|Baby Vazquez|Raging Yoni-Hawk|Xuanami|Used with permission|AI-generated|Unsplash/i)).toHaveCount(0);
     await navigate(page, 'Library');
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();
-    await expect(page.locator('.demo-grid button')).toHaveCount(6);
+    await expect(page.locator('.cs-recording-select')).toHaveCount(6);
+    await expect(page.getByRole('button', { name: /Delete video|Manage access|Add recording/ })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('library.png'), scale: 'css' });
+    const filter = page.getByRole('searchbox', { name: 'Search recordings' });
+    await filter.fill('missing title');
+    await expect(page.getByText('No recordings match that title.')).toBeVisible();
+    await filter.fill('after the pop');
+    await expect(page.locator('.cs-recording-select')).toHaveCount(1);
     await page.getByRole('button', { name: /After the pop/ }).click();
     await expect(page.getByLabel('Your recording, After the pop')).toBeVisible();
+    const search = page.getByRole('button', { name: 'Find another angle', exact: true });
+    await search.click();
     await page.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
     await find.click();
     await expect(page.getByText(/too little distinct|No other angle yet|More than one timing/).first()).toBeVisible();
@@ -279,6 +297,13 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await navigate(page, 'Discoveries');
     await expect(page.getByText(/Prepared discovery/)).toBeVisible({ timeout: 12000 });
     await expect(page.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 12000 });
+    await expect(page.locator('.discovery-pair video')).toHaveCount(2);
+    await expect(page.locator('canvas.cs-marker-range')).toBeVisible();
+    await expect.poll(() => page.locator('canvas.cs-marker-range').evaluate((canvas: HTMLCanvasElement) =>
+      canvas.getContext('2d')!.getImageData(canvas.width - 2, 1, 1, 1).data[3])).toBe(255);
+    await expect.poll(() => page.locator('.discovery-pair video').evaluateAll(videos =>
+      videos.every(video => (video as HTMLVideoElement).readyState >= 2))).toBe(true);
+    await page.screenshot({ path: info.outputPath('discoveries.png'), fullPage: true, scale: 'css' });
     await page.setViewportSize({ width: 667, height: 375 });
     await page.getByRole('button', { name: 'Show both sides' }).click();
     const player = page.getByRole('dialog', { name: 'Both sides' });
@@ -293,12 +318,14 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     const marker = page.getByRole('slider', { name: 'Mark an instant' });
     await marker.press('ArrowRight');
     await expect(marker).toHaveValue('10100');
+    await search.press('Enter');
     await page.getByLabel('Name your wish (optional)').fill('Private draft');
     const consent = page.getByRole('checkbox', { name: /Allow a third-party AI service/ });
     await consent.check();
     await page.reload();
     await expect(marker).toHaveValue('10100');
     await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(10.1);
+    await search.press('Enter');
     await expect(page.getByLabel('Name your wish (optional)')).toHaveValue('');
     await expect(consent).not.toBeChecked();
     const playhead = page.locator('.cs-marker-bar:visible .cs-marker-diamond');

@@ -154,6 +154,7 @@
 .home-list > a + a {
   border-top: 1px solid var(--line);
 }
+.home-reveal .cs-metadata { display: flex; }
 .home-list small {
   margin-top: .1rem;
   color: var(--muted);

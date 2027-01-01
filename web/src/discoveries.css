@@ -72,8 +72,10 @@
 }
 .discovery-layout .cs-marker-diamond {
   height: calc(100% + 14px);
-  background: #dc3818;
   box-shadow: 0 0 0 1px white;
+}
+@media (forced-colors: none) {
+  .discovery-layout .cs-marker-diamond { background: #dc3818; }
 }
 .discovery-layout .cs-marker-diamond::before {
   box-shadow: -1px -1px 0 white;

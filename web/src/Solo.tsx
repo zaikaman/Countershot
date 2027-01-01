@@ -521,7 +521,7 @@ export function Solo({
     ) : null;
   };
   const home = page === 'home';
-  const discovery = page === 'discoveries' && !prepared;
+  const discovery = page === 'discoveries';
   const canSearch = discovery && state?.enabled && selected && !selected.visualOnly &&
     state.status !== 'collection' && state.status !== 'interrupted' && state.indexed >= withSound;
   const searchOpen = !!canSearch && editingSearch;
@@ -819,7 +819,7 @@ export function Solo({
                   introduction
                 ) : (
                   <>
-                    {searchOpen && <>
+                    {searchOpen && !prepared && <>
                       <h2>Find another angle</h2>
                       <p>Pause on a sound both cameras caught.</p>
                     </>}
@@ -1007,8 +1007,8 @@ export function Solo({
           {state.enabled && !feature && (selected || state.status === 'collection') && (
             <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches">
               <div className="row-title">
-                <h2>Matching moments</h2>
-                {(!discovery || pending.length > 0) && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}
+                <h2>{prepared && hits.length ? 'Prepared discovery' : 'Matching moments'}</h2>
+                {pending.length > 0 && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}
               </div>
               {state.status === 'collection' && !hits.length ? (
                 <>
@@ -1025,33 +1025,16 @@ export function Solo({
                     : 'No clear overlap yet. Try marking a sound you remember.'}
                 </p>
               ) : (
-                <div className={discovery ? 'discovery-matches' : undefined}>
-                {hits.map((m) => {
-                  const item = find(m.sourceVersionId);
-                  const other = find(m.targetVersionId);
-                  if (!item || !other) return null;
-                  return discovery ? (
-                    <MatchPreview key={[m.sourceId, m.targetId, m.startMs].join('/')}
-                      source={item} target={other} match={m} watch={watch} />
-                  ) : (
-                    <article className="solo-line" key={[m.sourceId, m.targetId, m.startMs].join('/')}>
-                      <video
-                        muted
-                        playsInline
-                        preload="metadata"
-                        aria-hidden="true"
-                        src={media(item) + '#t=' + m.instantMs / 1000}
-                      />
-                      <div>
-                        <h3>{item.perspectiveLabel}{!prepared && ' & ' + other.perspectiveLabel}</h3>
-                        <p>{prepared ? 'Prepared discovery' : 'Two recordings line up'} at {sec(m.instantMs)}</p>
-                      </div>
-                      <button className="cs-button cs-button--secondary" onClick={() => watch(m)}>
-                        Show both sides
-                      </button>
-                    </article>
-                  );
-                })}
+                <div className="discovery-matches">
+                  {hits.map((m) => {
+                    const item = find(m.sourceVersionId);
+                    const other = find(m.targetVersionId);
+                    if (!item || !other) return null;
+                    return (
+                      <MatchPreview key={[m.sourceId, m.targetId, m.startMs].join('/')}
+                        source={item} target={other} match={m} watch={watch} />
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -1059,15 +1042,14 @@ export function Solo({
           {!feature && recordings.length > 1 && (
             <section className="solo-find">
               <div className="row-title">
-                <h2>{discovery ? 'Recordings' : 'Choose a recording'}</h2>
-                {!discovery && <a href="#recordings">Library</a>}
+                <h2>Recordings</h2>
               </div>
               <div className="solo-strip">
                 {recordings.map((item) => (
                   <button
                     key={item.versionId}
                     aria-pressed={item === selected}
-                    disabled={discovery && busy}
+                    disabled={busy}
                     onClick={() => {
                       setTarget(undefined);
                       choose(item);
@@ -1081,10 +1063,8 @@ export function Solo({
                       aria-hidden="true"
                       src={media(item) + '#t=0.2'}
                     />
-                    {discovery ? <>
-                      <span>{item.perspectiveLabel}<small aria-hidden="true">{clipTime(item.durationMs)}</small></span>
-                      {item === selected && <Icon name="check" />}
-                    </> : item.perspectiveLabel}
+                    <span>{item.perspectiveLabel}<small aria-hidden="true">{clipTime(item.durationMs)}</small></span>
+                    {item === selected && <Icon name="check" />}
                   </button>
                 ))}
               </div>

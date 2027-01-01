@@ -17,6 +17,9 @@ defaults:
 jobs:
   checks:
     name: checks
+    outputs:
+      visitor-pin: ${{ steps.visitor.outputs.pin }}
+      visitor-archive: ${{ steps.visitor.outputs.archive }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -54,11 +57,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+      - name: Build visitor update from the same tested browser and server outputs
+        id: visitor
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node infra/pack-demo.mjs --update
+          node --test tests/infra/visitor-update.test.mjs
+          $pin = (Get-FileHash dist/visitor-update/dist/demo-manifest.json).Hash.ToLowerInvariant()
+          $archive = (Get-FileHash dist/visitor-update.tgz).Hash.ToLowerInvariant()
+          "pin=$pin" >> $env:GITHUB_OUTPUT
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+          "Visitor package for $env:GITHUB_SHA is $pin" >> $env:GITHUB_STEP_SUMMARY
       - name: Package tested workspace
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          tar -czf workspace.tgz package.json package-lock.json fly.workspace.toml infra/workspace.Dockerfile infra/workspace.Dockerfile.dockerignore infra/install-owner-models.py infra/owner-wheels.txt infra/check-owner-search.mjs scripts/memory-assets.json scripts/memory-setup.ps1 scripts/memory-models.py scripts/owner-worker.py dist/server dist/shared dist/scripts/bootstrap.js dist/scripts/workspace.js dist/web
+          tar -czf workspace.tgz infra/visitor-install.mjs infra/sync-visitor.mjs dist/visitor-update.tgz package.json package-lock.json fly.workspace.toml infra/workspace.Dockerfile infra/workspace.Dockerfile.dockerignore infra/install-owner-models.py infra/owner-wheels.txt infra/check-owner-search.mjs scripts/memory-assets.json scripts/memory-setup.ps1 scripts/memory-models.py scripts/owner-worker.py dist/server dist/shared dist/scripts/bootstrap.js dist/scripts/workspace.js dist/web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -244,6 +258,9 @@ jobs:
       name: production
       url: https://countershot.fly.dev
     env:
+      SYNC_VISITOR: ${{ vars.COUNTERSHOT_SYNC_VISITOR }}
+      VISITOR_PIN: ${{ needs.checks.outputs.visitor-pin }}
+      VISITOR_ARCHIVE_SHA256: ${{ needs.checks.outputs.visitor-archive }}
       IMAGE: registry.fly.io/countershot:git-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -253,6 +270,9 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           tar -xzf workspace.tgz
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
       - name: Install verified Fly CLI
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -389,7 +409,7 @@ jobs:
           $tip = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
           if ($tip -eq $env:GITHUB_SHA) { 'release=true' >> $env:GITHUB_OUTPUT }
           else { 'Skipped deployment because main has moved.' >> $env:GITHUB_STEP_SUMMARY }
-      - name: Publish and roll out the tested image
+      - name: Publish the tested image
         if: steps.head.outputs.release == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
@@ -405,11 +425,37 @@ jobs:
           foreach ($key in ($speech + @('WORKOS_API_KEY','WORKOS_CLIENT_ID','WORKOS_AUDIT_ORGANIZATION_ID'))) {
             if ($key -cnotin $names) { throw "Missing production Fly secret $key" }
           }
+          if ($env:SYNC_VISITOR -ceq 'true') {
+            foreach ($key in 'COUNTERSHOT_DEMO_URL','COUNTERSHOT_DEMO_SHA256') {
+              if ($key -cnotin $names) { throw "Visitor release requires existing Fly secret $key" }
+            }
+          }
           ./flyctl auth docker
           if ('${{ steps.base.outputs.hit }}' -ne 'true') {
             docker push '${{ steps.base.outputs.image }}'
           }
           docker push $env:IMAGE
+      - name: Update the existing visitor Sprite when authorized
+        if: steps.head.outputs.release == 'true'
+        env:
+          SPRITE_TOKEN: ${{ secrets.COUNTERSHOT_VISITOR_DEPLOY_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:SYNC_VISITOR -ceq 'true') {
+            node infra/sync-visitor.mjs --sync
+          } else {
+            Write-Warning 'Visitor synchronization is off. Keeping the existing admission pin.'
+            'Visitor package built only. Production synchronization is off.' >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Roll out Fly with the verified visitor fingerprint
+        if: steps.head.outputs.release == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:SYNC_VISITOR -ceq 'true') {
+            ./flyctl secrets set --stage -a countershot "COUNTERSHOT_DEMO_SHA256=$env:VISITOR_PIN"
+          }
           ./flyctl deploy -a countershot -c fly.workspace.toml --image $env:IMAGE --ha=false --no-public-ips --wait-timeout 180s
           ./flyctl checks list -a countershot
       - name: Verify public health and frontend
@@ -420,4 +466,8 @@ jobs:
           if ($health.status -ne 'ok' -or !$health.registration -or $health.privateSetup -or !$health.deepgram -or !$health.authKit -or !$health.auditLogs) { throw 'Production health check failed' }
           Invoke-WebRequest "https://countershot.fly.dev/app?release=$env:GITHUB_SHA" -OutFile public.html
           if ((Get-FileHash public.html).Hash -ne (Get-FileHash dist/web/index.html).Hash) { throw 'Production frontend differs from tested build' }
+          if ($env:SYNC_VISITOR -ceq 'true') {
+            node infra/sync-visitor.mjs --verify
+            "Verified visitor health, readiness and Try admission for $env:VISITOR_PIN" >> $env:GITHUB_STEP_SUMMARY
+          }
           "Verified [Countershot](https://countershot.fly.dev/) on $env:IMAGE" >> $env:GITHUB_STEP_SUMMARY

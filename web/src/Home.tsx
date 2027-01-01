@@ -3,13 +3,12 @@ import type { RecordedPlan } from './AgentPlan';
 import { Icon } from './Identity';
 import type { RecordingItem } from './Library';
 import { mediaPath } from './useEvents';
-import jump from './photos/jump.webp';
-import reaction from './photos/reaction.webp';
 import './home.css';
 
 export type HomeActivity = {
   libraryStatus: 'loading' | 'failed' | 'ready';
-  guest: boolean;
+  prepared?: boolean;
+  empty?: React.ReactNode;
   reviews: number;
   replies: number;
   eventReviews: number;
@@ -64,43 +63,6 @@ function latestMatch(state: SoloState, items: Map<string, RecordingItem>) {
   return { match, wish, source: items.get(match.sourceVersionId)!, target: items.get(match.targetVersionId)! };
 }
 
-function Start({ guest }: { guest: boolean }) {
-  return (
-    <>
-      <section className="home-start">
-        <div>
-          <h2>Who caught the reaction?</h2>
-          <p>{guest
-            ? 'Add your event videos. You approve every clip before sharing.'
-            : 'Add two videos of the same moment. We’ll line them up by sound.'}</p>
-          <a className="cs-button" href="#recordings"><Icon name="plus" /> Add my videos</a>
-        </div>
-        <div className="home-prints" aria-hidden="true">
-          <img src={jump} alt="" />
-          <img src={reaction} alt="" />
-        </div>
-      </section>
-      <section className="home-list">
-        <h2>Filmed with others?</h2>
-        <a href="#events">
-          <Icon name="events" />
-          <span>{guest ? 'View your events' : 'Start or join a private event'}
-            <small>Find other angles with people who were there.</small>
-          </span>
-          <Icon name="arrow" />
-        </a>
-        {!guest && (
-          <a href="#partner">
-            <Icon name="partner" />
-            <span>Connect with a friend<small>Ask each other for a specific moment.</small></span>
-            <Icon name="arrow" />
-          </a>
-        )}
-      </section>
-    </>
-  );
-}
-
 function NextStep({ state, recordings, open }: Pick<Props, 'recordings' | 'open'> & { state: SoloState }) {
   const video = recordings.find(item => !item.visualOnly) ?? recordings[0]!;
   const sound = recordings.filter(item => !item.visualOnly).length;
@@ -131,7 +93,7 @@ function NextStep({ state, recordings, open }: Pick<Props, 'recordings' | 'open'
   );
 }
 
-export function Home({ state, recordings, guest, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
+export function Home({ state, recordings, empty, prepared, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
   const items = new Map(recordings.map(item => [item.versionId, item]));
   const ordered = [...recordings].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const recent = ordered.slice(0, 6);
@@ -144,7 +106,7 @@ export function Home({ state, recordings, guest, reviews, replies, eventReviews,
       {latest && (
         <section aria-labelledby="home-found">
           <div className="row-title">
-            <h2 id="home-found">{latest.wish ? 'Your wish came through' : 'Latest discovery'}</h2>
+            <h2 id="home-found">{latest.wish ? 'Your wish came through' : prepared ? 'Prepared discovery' : 'Latest discovery'}</h2>
             {latest.wish ? <a href="#wishes">All wishes</a> : <a href="#discoveries">All discoveries</a>}
           </div>
           <button className="home-pair" onClick={() => watch(latest.match, latest.wish?.plan)}>
@@ -212,7 +174,7 @@ export function Home({ state, recordings, guest, reviews, replies, eventReviews,
         </div>
       )}
       {state && libraryStatus === 'ready' && !paused && !latest && !waiting.length && !needsInput && (
-        recent.length ? <NextStep state={state} recordings={ordered} open={open} /> : <Start guest={guest} />
+        recent.length ? <NextStep state={state} recordings={ordered} open={open} /> : empty
       )}
       {!!recent.length && (
         <section aria-labelledby="home-recent">

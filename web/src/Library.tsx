@@ -1,3 +1,4 @@
+import { RecordingList } from './RecordingList';
 import { usePeople, type Profile, type Friend } from './workspace';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Captions, type CaptionCue } from './Captions';
@@ -40,11 +41,6 @@ interface LibraryProps {
 }
 
 const EXCLUSIVE_MAX_BYTES = 31_457_280;
-
-function formatDuration(ms: number): string {
-  const s = ms / 1000;
-  return `${s.toFixed(1)} s`;
-}
 
 function FriendPicker({
   friends,
@@ -187,9 +183,6 @@ export function Library({
   const [filter, setFilter] = useState('');
   const [dragging, setDragging] = useState(false);
   const usedBytes = items.reduce((n, v) => n + v.byteSize, 0);
-  const filtered = items.filter((item) =>
-    item.perspectiveLabel.toLocaleLowerCase().includes(filter.toLocaleLowerCase().trim()),
-  );
   type UploadRow = {
     file: File;
     key: string;
@@ -595,116 +588,59 @@ export function Library({
         <BoxCollection client={client} count={items.length} changed={() => refreshBox(i => i + 1)} />
       )}
       {boxFilms && <BoxHistory client={client} />}
-      {local && items.length > 1 && (
-        <input
-          className="cs-input library-search"
-          type="search"
-          aria-label="Search recordings"
-          placeholder="Search by video title"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      )}
-      {items.length > 0 && !filtered.length && <p className="cs-hint">No recordings match that title.</p>}
-      {items.length > 0 && (
-        <ul className="cs-recording-list">
-          {filtered.map((item) => {
-            const active = item.recordingId === selectedId;
-            return (
-              <li key={item.versionId} className={`cs-recording-item ${active ? 'is-selected' : ''}`}>
-                <div className="cs-recording-row">
-                  <button
-                    type="button"
-                    className="cs-recording-select"
-                    onClick={() => openRecording(item)}
-                    aria-pressed={active}
-                  >
-                    <span className="cs-recording-title">
-                      {local ? (
-                        <video
-                          aria-hidden="true"
-                          muted
-                          playsInline
-                          preload="metadata"
-                          src={
-                            '/api/recordings/' +
-                            encodeURIComponent(item.recordingId) +
-                            '/media?version=' +
-                            encodeURIComponent(item.versionId) +
-                            '#t=0.2'
-                          }
-                        />
-                      ) : (
-                        <Icon name={active ? 'check' : 'camera'} />
-                      )}
-                      <span>
-                        {item.perspectiveLabel}
-                        <span className="cs-muted cs-tabular cs-metadata">
-                          <span>{formatDuration(item.durationMs)}</span>
-                          <span>{item.displayWidth}×{item.displayHeight}</span>
-                          {item.fromBox && <span>From Box</span>}
-                        </span>
-                      </span>
-                    </span>
-                    {local && (
-                      <span className="cs-button cs-button--compact recording-action">{item.visualOnly ? 'Watch video' : 'Find a moment'}</span>
-                    )}
-                  </button>
-                </div>
-                {item.visualOnly && <p className="cs-hint">Private video without audio</p>}
-                {local && !profile?.guest && !item.visualOnly && (
-                  <button
-                    type="button"
-                    className="video-access"
-                    aria-haspopup="dialog"
-                    disabled={uploading || deleting}
-                    onClick={() => {
-                      setAccessError('');
-                      setEditing(item);
-                      setSelectedFriends(item.friends ?? []);
-                      accessDialog.current?.showModal();
-                    }}
-                  >
-                    <Icon name={item.friends?.length ? 'partner' : 'lock'} />
-                    <span>
-                      {item.friends?.length
-                        ? friends
-                            .filter((f) => item.friends!.includes(f.id))
-                            .map((f) => f.partner)
-                            .join(', ') + ' can request clips'
-                        : eventCount===0?'Only you':'No direct requests'}
-                    </span>
-                    <strong>Manage access</strong>
-                  </button>
-                )}
-                <Captions
-                  client={client}
-                  title={item.perspectiveLabel}
-                  onCuesChange={onCuesChange}
-                  recordingId={item.recordingId}
-                  versionId={item.versionId}
-                  durationMs={item.durationMs}
-                />
-                {local && (
-                  <button
-                    type="button"
-                    className="remove-recording cs-quiet"
-                    aria-haspopup="dialog"
-                    disabled={uploading}
-                    onClick={() => {
-                      setRemoveError('');
-                      setRemoving(item);
-                      confirm.current?.showModal();
-                    }}
-                  >
-                    Delete video
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <RecordingList items={items} local={local} filter={filter} setFilter={setFilter}
+        selectedId={selectedId} openRecording={openRecording} actions={item => (
+          <>
+            {local && !profile?.guest && !item.visualOnly && (
+              <button
+                type="button"
+                className="video-access"
+                aria-haspopup="dialog"
+                disabled={uploading || deleting}
+                onClick={() => {
+                  setAccessError('');
+                  setEditing(item);
+                  setSelectedFriends(item.friends ?? []);
+                  accessDialog.current?.showModal();
+                }}
+              >
+                <Icon name={item.friends?.length ? 'partner' : 'lock'} />
+                <span>
+                  {item.friends?.length
+                    ? friends
+                        .filter((f) => item.friends!.includes(f.id))
+                        .map((f) => f.partner)
+                        .join(', ') + ' can request clips'
+                    : eventCount===0?'Only you':'No direct requests'}
+                </span>
+                <strong>Manage access</strong>
+              </button>
+            )}
+            <Captions
+              client={client}
+              title={item.perspectiveLabel}
+              onCuesChange={onCuesChange}
+              recordingId={item.recordingId}
+              versionId={item.versionId}
+              durationMs={item.durationMs}
+            />
+            {local && (
+              <button
+                type="button"
+                className="remove-recording cs-quiet"
+                aria-haspopup="dialog"
+                disabled={uploading}
+                onClick={() => {
+                  setRemoveError('');
+                  setRemoving(item);
+                  confirm.current?.showModal();
+                }}
+              >
+                Delete video
+              </button>
+            )}
+          </>
+        )} />
       {local && (
         <dialog
           ref={accessDialog}

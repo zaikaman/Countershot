@@ -1,5 +1,7 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Visitor synchronization.** [Checks and preflight](evidence.md#visitor-synchronization) and [operator procedure](../../docs/operations.md#updating-try-countershot-with-fly). Main releases can update the existing public Sprite and Fly admission pin together. Use the latest successful production run for release identity. Verify Try, the shared dashboard and visitor readiness independently after rollout. Keep the existing spending limits, shutdown, account integrations and private evidence.
+
 **Local interface follow-up.** See [interface checks](evidence.md#local-interface-checks) for the Library, Box, search history and site-wide typography changes. Work stays on main, local only. A future authorized release should verify the final candidate and check the hosted account and visitor paths separately.
 
 **Sponsor phase 7 · combined QA.** [Combined evidence](evidence.md#combined-sponsor-verification) includes the phase 6 hosted trial, v47 rollback set and new Box and speech regression. Use the phase 7 release receipt for the final SHA, clean suite, CI run and hosted checks. Preserve the phase 4 admission pin, private speech adapter and service-only proxy valid until revoked. WorkOS remains direct. No new provider work or Sprite rollout for test-only changes.

@@ -1,6 +1,5 @@
 import { groupMoments, momentKey } from '@shared/moments';
-import type { ReactNode } from 'react';
-import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
+import { WorkspaceLink, WorkspaceNav, WorkspaceSections } from './WorkspaceNav';
 import { Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
@@ -22,15 +21,6 @@ interface Props {
   eventCount?: number;
 }
 
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="side-group" role="group" aria-label={label}>
-      <span aria-hidden="true">{label}</span>
-      {children}
-    </div>
-  );
-}
-
 export function Sidebar({
   session,
   profile,
@@ -49,8 +39,6 @@ export function Sidebar({
   const nav = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
     <WorkspaceLink id={id} title={title} icon={icon} active={page === id} count={count} />
   );
-  const home = nav('home', 'Home', 'home');
-  const library = nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length);
   const moment =
     ask && recordings.length > 0 && (!profile || eligible || page === 'moment') &&
     nav('moment', 'Moment', 'frames');
@@ -82,22 +70,9 @@ export function Sidebar({
     >
       {profile ? (
         <>
-          <NavGroup label="Explore">
-            {home}
-            {nav('discoveries', 'Discoveries', 'discover')}
-            {nav('events', 'Events', 'events', eventCount)}
-          </NavGroup>
-          <NavGroup label="Your videos">
-            {library}
-            {moment}
-            {nav('wishes', 'Wishes', 'clock')}
-          </NavGroup>
-          {!profile.guest && (
-            <NavGroup label="Sharing">
-              {nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)}
-              {partner}
-            </NavGroup>
-          )}
+          <WorkspaceSections page={page} recordings={recordings.length} eventCount={eventCount}
+            moment={moment} partner={partner} guest={!!profile.guest}
+            inboxCount={reviews + groupMoments(wishes.filter(w => w.release)).size} />
           <div className="side-tools">
             {nav('account', 'Account', 'person')}
             <Guide />
@@ -105,8 +80,8 @@ export function Sidebar({
         </>
       ) : (
         <>
-          {home}
-          {!box && library}
+          {nav('home', 'Home', 'home')}
+          {!box && nav('recordings', 'Recordings', 'library', recordings.length)}
           {moment}
           {nav(
             'requests',

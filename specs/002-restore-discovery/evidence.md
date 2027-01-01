@@ -1,5 +1,11 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Visitor synchronization
+
+1 January 2027 UTC. Shared Home, navigation, searchable Library, filmstrip and paired previews. First entry keeps the guided reveal. Local browser checks covered the visitor journey, consent, stale roles, reset, account Home and library, scheduled and queued checks on Chrome desktop and phone emulation. The initial forced-colors marker regression was fixed. All 16 focused account and visitor cases passed after the changes. The local server, web builds, type check, lint and 34 targeted watchdog, contract, integration and updater tests passed. The full private package and update reconstructed with seven prepared indexes and the query receipt produced the same manifest. Rollback and denials were exercised locally.
+
+Authorized preflight before release. Fly v49 and the phase 4 visitor pin. Five idle slots and empty Box folders, empty Trash, zero Pinecone records in 27 namespaces, 88 of 460 planner attempts with no holds or pending receipts. The scheduler last exited 0. Fly usage before credits was $1.41 subject to lag. The dedicated deployment credential verified the installed package and idle state. See [release procedure](../../docs/operations.md#updating-try-countershot-with-fly). No physical device check.
+
 ## Local interface checks
 
 Replaced middle-dot separators with grouped labels, times and status rows across the web client. Reviewed the Library, Box picker, paused checks and search activity on desktop and emulated phones. Checked the skipped-import breakdown, keyboard focus, 320 px button wrapping, preview tiles after resize and mixed guest uploads. No physical device or hosted provider checks.
