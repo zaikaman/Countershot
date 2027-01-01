@@ -1,4 +1,4 @@
-import { skipFirstTour, freshVisitor } from '../support/discovery.js';
+import { skipFirstTour, freshVisitor, switchRole } from '../support/discovery.js';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import express from 'express';
@@ -980,7 +980,7 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await expect(p1.locator('.demo-result')).toContainText('Compared 2 recordings');
 
     // Verify Alex never receives Jo's comparison count or choice label.
-    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await switchRole(p1, 'Alex');
     await expect(p1.getByText('Local test Alex')).toBeVisible();
     await expect(p1.getByText(/Matching sound found. Only Jo can review/)).toBeVisible();
     await expect(p1.locator('body')).not.toContainText(/Compared \d+ recording/);
@@ -1006,7 +1006,7 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await expect(p1.locator('p.cs-status', { hasText: 'Shared with Alex.' })).toBeVisible({ timeout: 15000 });
 
     // Alex watches both views in sync with one audible track.
-    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await switchRole(p1, 'Alex');
     await expect(p1.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 15000 });
     await p1.getByRole('button', { name: 'Show both sides' }).click();
     const dialog = p1.getByRole('dialog', { name: 'Both sides' });
@@ -1022,12 +1022,12 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await expect(p2.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
 
     // Jo revokes access; Alex keeps history and loses playback.
-    await p1.getByRole('button', { name: 'Switch to Jo' }).click();
+    await switchRole(p1, 'Jo');
     await navigate(p1, 'Inbox');
     await expect(p1.getByRole('button', { name: 'Revoke access' })).toBeVisible({ timeout: 15000 });
     await p1.getByRole('button', { name: 'Revoke access' }).click();
     await expect(p1.getByRole('button', { name: 'Revoke access' })).toHaveCount(0, { timeout: 15000 });
-    await p1.getByRole('button', { name: 'Switch to Alex' }).click();
+    await switchRole(p1, 'Alex');
     await expect(p1.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     await expect(p1.getByRole('button', { name: 'How the search is going' })).toBeVisible();
   } finally {
