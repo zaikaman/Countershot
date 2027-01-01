@@ -104,7 +104,7 @@ async function main() {
     const lintArgs = [eslintBin];
     if (lintCache) {
       fs.mkdirSync(path.dirname(lintCache), { recursive: true });
-      lintArgs.push('--cache', '--cache-location', lintCache);
+      lintArgs.push('--cache', '--cache-strategy', 'content', '--cache-location', lintCache);
     }
     lintArgs.push('.');
     tasks.push(runNode('lint', lintArgs));

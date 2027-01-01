@@ -74,6 +74,7 @@ jobs:
           node-version-file: package.json
           cache: npm
       - name: Restore cached media tools
+        id: media-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/countershot-media
@@ -83,7 +84,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if (Test-Path /opt/countershot/media) { throw 'Unexpected media installation' }
           $cacheDir = Join-Path $env:HOME '.cache/countershot-media'
-          if ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+          if ('${{ steps.media-cache.outputs.cache-hit }}' -eq 'true' -and (Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+            sudo mkdir -p /opt/countershot
+            sudo mv $cacheDir /opt/countershot/media
+          } elseif ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
             sudo mkdir -p /opt/countershot
             sudo cp -a $cacheDir /opt/countershot/media
           } else {
@@ -123,6 +127,7 @@ jobs:
           node-version-file: package.json
           cache: npm
       - name: Restore cached media tools
+        id: media-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/countershot-media
@@ -132,7 +137,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if (Test-Path /opt/countershot/media) { throw 'Unexpected media installation' }
           $cacheDir = Join-Path $env:HOME '.cache/countershot-media'
-          if ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+          if ('${{ steps.media-cache.outputs.cache-hit }}' -eq 'true' -and (Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+            sudo mkdir -p /opt/countershot
+            sudo mv $cacheDir /opt/countershot/media
+          } elseif ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
             sudo mkdir -p /opt/countershot
             sudo cp -a $cacheDir /opt/countershot/media
           } else {
@@ -175,6 +183,7 @@ jobs:
           node-version-file: package.json
           cache: npm
       - name: Restore cached media tools
+        id: media-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/countershot-media
@@ -184,7 +193,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if (Test-Path /opt/countershot/media) { throw 'Unexpected media installation' }
           $cacheDir = Join-Path $env:HOME '.cache/countershot-media'
-          if ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+          if ('${{ steps.media-cache.outputs.cache-hit }}' -eq 'true' -and (Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
+            sudo mkdir -p /opt/countershot
+            sudo mv $cacheDir /opt/countershot/media
+          } elseif ((Test-Path (Join-Path $cacheDir 'bin/ffmpeg')) -and (Test-Path (Join-Path $cacheDir 'bin/ffprobe'))) {
             sudo mkdir -p /opt/countershot
             sudo cp -a $cacheDir /opt/countershot/media
           } else {
