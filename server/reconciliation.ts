@@ -246,7 +246,7 @@ export function auditHistory(db: DatabaseSync, config: Partners['audit'], clock 
       const row = db
         .prepare(
           `UPDATE cut_decisions SET attempts=attempts+1,due=?
-        WHERE id=(SELECT id FROM cut_decisions WHERE due<=? ORDER BY due,rowid LIMIT 1)
+        WHERE id=(SELECT id FROM cut_decisions WHERE delivery='pending' AND due<=? ORDER BY due,rowid LIMIT 1)
         RETURNING id,payload,attempts,occurred`,
         )
         .get(clock() + 30000, clock());
@@ -259,12 +259,21 @@ export function auditHistory(db: DatabaseSync, config: Partners['audit'], clock 
         clock() - Number(row.occurred) < 23 * 3600000 &&
         JSON.parse(body).organization_id === provider.organization;
       const sent = allowed && (await deliverAudit(provider, id, body).catch(() => false));
-      const retry = !sent && allowed && attempt < 4;
-      db.prepare('UPDATE cut_decisions SET delivery=?,due=? WHERE id=?').run(
-        sent ? 'delivered' : retry ? 'pending' : 'unconfirmed',
+      // A confirmation applies to the immutable request, even after its claim expires.
+      if (sent) {
+        db.prepare(`UPDATE cut_decisions SET delivery='delivered',due=NULL
+          WHERE id=? AND payload=? AND delivery IN ('pending','unconfirmed')`).run(id, body);
+        continue;
+      }
+      // Only the current claim can schedule a retry or declare delivery unconfirmed.
+      const retry = allowed && attempt < 4;
+      const { changes } = db.prepare(`UPDATE cut_decisions SET delivery=?,due=?
+        WHERE id=? AND payload=? AND attempts=? AND delivery='pending'`).run(
+        retry ? 'pending' : 'unconfirmed',
         retry ? clock() + 1000 * 10 ** (attempt - 1) : null,
-        id,
+        id, body, attempt,
       );
+      if (!changes) continue;
     }
   }
   function tick() {

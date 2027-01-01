@@ -73,6 +73,7 @@ async function boot(enabled = true, mail?: GuestMailer, repeated = false) {
   if (!addr || typeof addr === 'string') throw Error('missing address');
   const origin = 'http://127.0.0.1:' + addr.port;
   const calls = { auth: 0, speech: 0, audit: [] as string[] };
+  const auditOutage = Promise.withResolvers<void>();
   const plans: string[] = [];
   const service = createWorkspaces(
     root,
@@ -140,6 +141,7 @@ async function boot(enabled = true, mail?: GuestMailer, repeated = false) {
             organization: 'org_test',
             send: async (_, init) => {
               calls.audit.push(new Headers(init?.headers).get('idempotency-key')!);
+              if (calls.audit.length === 1) await auditOutage.promise;
               return new Response(null, { status: calls.audit.length === 1 ? 503 : 204 });
             },
           },
@@ -152,7 +154,9 @@ async function boot(enabled = true, mail?: GuestMailer, repeated = false) {
     calls,
     plans,
     root,
+    recoverAudit: auditOutage.resolve,
     async stop() {
+      auditOutage.resolve();
       server.closeAllConnections();
       server.close();
       await service.stop();
@@ -799,16 +803,31 @@ test('V8 verified return, private Spanish draft, review, playback and withdrawal
     await button(alex, 'Watch clip').click();
     const player = alex.getByRole('dialog');
     await expect(player).toBeVisible();
+    const shared = player.locator('video');
+    await expect.poll(() => shared.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(1);
+    await shared.press('Space');
+    await expect.poll(() => shared.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
     await expect(alex.getByText('Your sharing history')).toHaveCount(0);
+    expect(service.calls.audit).toHaveLength(1);
     await button(jo, 'Withdraw access').click();
     const start = Date.now();
     await button(jo, 'Yes, withdraw').click();
     await expect(player).toBeHidden({ timeout: 2000 });
     expect(Date.now() - start).toBeLessThan(2000);
-    await button(jo, 'Your sharing history').click();
-    await expect(jo.getByRole('dialog', { name: 'Your sharing history' })).toBeVisible();
-    await expect(jo.getByText('Delivered to WorkOS')).toHaveCount(2, { timeout: 10000 });
+    await expect(button(alex, 'Watch clip')).toHaveCount(0);
+    await jo.emulateMedia({ reducedMotion: 'reduce' });
+    if (info.project.use.isMobile) await jo.setViewportSize({ width: 320, height: 700 });
+    const history = button(jo, 'Your sharing history');
+    await history.press('Enter');
+    const decisions = jo.getByRole('dialog', { name: 'Your sharing history' });
+    await expect(decisions.getByText('Waiting for WorkOS')).toHaveCount(2);
+    await snap(jo, info, 'outage');
+    expect(service.calls.audit).toHaveLength(1);
+    service.recoverAudit();
+    await expect(decisions.getByText('Delivered to WorkOS')).toHaveCount(2, { timeout: 10000 });
     await snap(jo, info, 'decisions');
+    await jo.keyboard.press('Escape');
+    await expect(history).toBeFocused();
     expect(service.calls.auth).toBe(2);
     expect(service.calls.speech).toBe(2);
     expect(service.calls.audit).toHaveLength(3);

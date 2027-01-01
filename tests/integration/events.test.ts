@@ -4,11 +4,195 @@ import fs from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { plannerConsentId } from '../../server/agent/planner.js';
+import { auditHistory } from '../../server/reconciliation.js';
+import { accountDirectory } from '../../server/workspace-accounts.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import type { EventHome, EventReview } from '../../shared/events.js';
+import { testPlanner } from '../support/workspace-planner.js';
+
+for (const [first, success] of [['B', 'B'], ['A', 'B'], ['A', 'A'], ['B', 'A']] as const) {
+  test(`audit claim expiry: ${first} finishes first, only ${success} confirms delivery`, async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-audit-'));
+    const file = path.join(root, 'accounts.sqlite');
+    const db = new DatabaseSync(file);
+    const other = new DatabaseSync(file);
+    db.exec("CREATE TABLE accounts(username TEXT PRIMARY KEY); INSERT INTO accounts VALUES('owner')");
+    let now = 1_800_000_000_000;
+    const requests: { key: string | null; body: string }[] = [];
+    function worker(connection: DatabaseSync) {
+      let finish!: (response: Response) => void;
+      const response = new Promise<Response>((resolve) => { finish = resolve; });
+      const history = auditHistory(connection, {
+        key: 'test',
+        organization: 'org_private',
+        send: async (_, init) => {
+          requests.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: String(init?.body) });
+          return response;
+        },
+      }, () => now);
+      return { history, finish: (ok: boolean) => finish(new Response(null, { status: ok ? 204 : 503 })) };
+    }
+    const workers = { A: worker(db), B: worker(other) };
+    t.after(async () => {
+      for (const w of Object.values(workers)) w.finish(false);
+      await Promise.all(Object.values(workers).map(w => w.history.stop()));
+      other.close();
+      db.close();
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    });
+    const state = () => ({ ...db.prepare('SELECT attempts,delivery,due FROM cut_decisions').get() });
+    const a = workers.A.history, b = workers.B.history;
+    a.record('owner', randomUUID(), 2, 'cut.approved');
+    const pendingA = a.tick();
+    await b.tick();
+    assert.equal(requests.length, 1);
+    now += 30001;
+    const pendingB = b.tick();
+    await Promise.resolve();
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0]!.key);
+    assert.deepEqual(requests[0], requests[1]);
+    const pending = { A: pendingA, B: pendingB };
+    const second = first === 'A' ? 'B' : 'A';
+    workers[first].finish(first === success);
+    await pending[first];
+    if (first === 'A' && success === 'B')
+      assert.deepEqual(state(), { attempts: 2, delivery: 'pending', due: now + 30000 });
+    const exhaust = first === 'B' && success === 'A';
+    if (exhaust) {
+      // The replacement worker exhausts its retries before the original confirmation arrives.
+      for (const wait of [10000, 100000]) {
+        now += wait;
+        await b.tick();
+      }
+      assert.deepEqual(state(), { attempts: 4, delivery: 'unconfirmed', due: null });
+    }
+    workers[second].finish(second === success);
+    await pending[second];
+    const attempts = exhaust ? 4 : 2;
+    assert.deepEqual(state(), { attempts, delivery: 'delivered', due: null });
+    now += 60000;
+    await b.tick();
+    assert.equal(requests.length, attempts);
+    for (const request of requests) assert.deepEqual(request, requests[0]);
+  });
+}
+
+test('scheduled wake after restart retries only due remote decisions with the original key and bytes', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-wake-audit-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = 'http://127.0.0.1:' + address.port;
+  const token = randomUUID() + randomUUID();
+  const requests: { key: string | null; body: string }[] = [];
+  const audit = {
+    key: 'test', organization: 'org_private',
+    send: async (_, init) => {
+      requests.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: String(init?.body) });
+      return new Response(null, { status: requests.length === 1 ? 503 : 204 });
+    },
+  } satisfies NonNullable<Parameters<typeof auditHistory>[1]>;
+  const { db } = accountDirectory(root);
+  t.after(async () => {
+    server.close();
+    if (db.isOpen) db.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  db.exec(`INSERT INTO accounts(username,name,workspace,role) VALUES('jo','Private name','space','a');
+    INSERT INTO workos_identities VALUES('client_test/user_jo','jo')`);
+  const cut = randomUUID();
+  const now = Date.now();
+  const local = auditHistory(db, undefined, () => now - 90000);
+  local.record('jo', cut, 2, 'cut.approved');
+  await local.stop();
+  const before = auditHistory(db, audit, () => now - 60000);
+  before.record('jo', cut, 3, 'cut.revoked');
+  await before.tick();
+  await before.stop();
+  assert.equal(before.list('jo')[0]?.delivery, 'pending');
+  db.close();
+  const service = createWorkspaces(root, origin, undefined, undefined, undefined, testPlanner,
+    undefined, undefined, token, { audit });
+  server.on('request', service.app);
+  const wake = (key: string) => fetch(origin + '/internal/reconcile', {
+    method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+    body: JSON.stringify({ runId: randomUUID(), limit: 1 }),
+  });
+  try {
+    assert.equal((await wake('wrong')).status, 403);
+    assert.equal(requests.length, 1);
+    assert.equal((await wake(token)).status, 200);
+    assert.equal((await wake(token)).status, 200);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], requests[0]);
+  } finally {
+    await service.stop();
+  }
+  const restored = accountDirectory(root).db;
+  try {
+    const history = auditHistory(restored, undefined);
+    assert.deepEqual(history.list('jo').map(d => [d.action, d.delivery]), [
+      ['cut.revoked', 'delivered'], ['cut.approved', 'local'],
+    ]);
+    assert.deepEqual(history.list('alex'), []);
+    await history.stop();
+  } finally {
+    restored.close();
+  }
+});
+
+test('audit respects the retry schedule, organization, age and batch limits', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE accounts(username TEXT PRIMARY KEY); INSERT INTO accounts VALUES('jo')");
+  let now = Date.now();
+  const sent: string[] = [];
+  const open = (organization: string) => auditHistory(db, {
+    key: 'test', organization,
+    send: async (_, init) => {
+      sent.push(String(init?.body));
+      throw Error('offline');
+    },
+  }, () => now);
+  const old = open('org_old');
+  old.record('jo', randomUUID(), 1, 'cut.approved');
+  await old.stop();
+  const history = open('org_new');
+  t.after(async () => { await history.stop(); db.close(); });
+  await history.tick();
+  history.record('jo', randomUUID(), 1, 'cut.approved');
+  now += 23 * 3600000;
+  await history.tick();
+  assert.deepEqual(history.list('jo').map(d => d.delivery), ['unconfirmed', 'unconfirmed']);
+  assert.equal(sent.length, 0);
+  history.record('jo', randomUUID(), 2, 'cut.revoked');
+  await history.tick();
+  for (const [i, wait] of [1000, 10000, 100000].entries()) {
+    now += wait - 1;
+    await history.tick();
+    assert.equal(sent.length, i + 1);
+    now++;
+    await history.tick();
+  }
+  now += 3600000;
+  await history.tick();
+  assert.equal(sent.length, 4);
+  assert.equal(new Set(sent).size, 1);
+  assert.equal(history.list('jo')[0]?.delivery, 'unconfirmed');
+  for (let i = 0; i < 5; i++) history.record('jo', randomUUID(), 1, 'cut.approved');
+  await history.tick();
+  assert.equal(sent.length, 8);
+  await history.tick();
+  assert.equal(sent.length, 9);
+});
 
 test('event waits across restart, checks actual clips, snapshots the audience and revokes independently', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-event-'));
@@ -197,6 +381,8 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   await b.api({ action: 'revoke', clipId: angle.id, revision: angle.revision });
   assert.equal((await a.call(undefined, media)).status, 404);
   assert.equal((await a.call({ ...play, action: 'renew', sequence: 2 }, playPath)).status, 404);
+  assert.equal((await a.call({ ...play, playId: randomUUID() }, playPath)).status, 404);
+  for (const viewer of [a, c, d]) assert.deepEqual((await viewer.api()).decisions, []);
   assert.equal((await a.read()).moments.length, 0);
   for(let i=0;i<60 && attempts.length<3;i++) await delay(100);
   assert.equal(attempts.length,3);
@@ -205,14 +391,25 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   const approved=attempts.filter(a=>a.body.includes('cut.approved'));
   assert.equal(approved.length,2);
   assert.deepEqual(approved[0],approved[1]);
+  const decisions = (await b.api()).decisions!;
   for (const {body} of attempts) {
     assert.doesNotMatch(body,/ev-|sketch|room-01|seat-01|December|@|https:|token|email|\d+\.\d+\.\d+\.\d+/i);
     const payload=JSON.parse(body);
-    assert.equal(payload.organization_id,'org_private');
-    assert.deepEqual(Object.keys(payload.event).sort(),['action','actor','context','metadata','occurred_at','targets']);
-    assert.ok(payload.event.metadata.revision>1);
+    const decision = decisions.find(d => d.action === payload.event.action)!;
+    assert.match(payload.event.actor.id, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(payload, {
+      organization_id: 'org_private',
+      event: {
+        action: decision.action,
+        occurred_at: new Date(decision.occurred).toISOString(),
+        actor: { type: 'owner', id: payload.event.actor.id },
+        targets: [{ type: 'cut', id: angle.id }],
+        metadata: { revision: decision.revision },
+        context: { location: 'Countershot account service' },
+      },
+    });
   }
-  assert.deepEqual((await b.api()).decisions?.map(d=>[d.action,d.delivery]),
+  assert.deepEqual(decisions.map(d=>[d.action,d.delivery]),
     [['cut.revoked','delivered'],['cut.approved','delivered']]);
   await b.api({ action: 'leave', eventId, revision: (await b.read()).revision });
   assert.equal((await b.api()).events.length, 0);
@@ -353,7 +550,6 @@ test('proactive zero-wish event discovery handles join, late arrival, deduplicat
   await service.stop();
   service = open(true);
   server.on('request', service.app);
-  const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(path.join(root, 'accounts.sqlite'));
   try {
     db.prepare("UPDATE event_scans SET due=0,corpus='',status='scanning' WHERE event=?").run(eventId);
