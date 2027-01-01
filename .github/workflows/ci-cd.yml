@@ -284,6 +284,7 @@ jobs:
             $PSNativeCommandUseErrorActionPreference = $false
             docker manifest inspect $baseImage *> $null
             if ($LASTEXITCODE -eq 0) { $hit = 'true' }
+            $global:LASTEXITCODE = 0
             $PSNativeCommandUseErrorActionPreference = $true
           }
           "hit=$hit" >> $env:GITHUB_OUTPUT
