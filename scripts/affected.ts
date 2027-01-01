@@ -334,6 +334,18 @@ export function analyzeAffected(options?: {
   const lintFiles = new Set<string>();
 
   for (const f of codeFiles) {
+    if (/^(server\/personal-agent\/|scripts\/owner-agent\.ts|infra\/owner-sprites\.mjs|tests\/infra\/owner-sprites\.test\.mjs|tests\/integration\/owner-fixture\.ts)/.test(f)) {
+      infra = true;
+      contractSet.add('tests/contract/owner-agent.test.ts');
+      for (const suite of ['owner-bindings', 'owner-event', 'events', 'resume'])
+        integrationSet.add('tests/integration/' + suite + '.test.ts');
+      browserSet.add('tests/browser/event-discovery.spec.ts');
+    }
+    if (/^(web\/src\/(Demo|demo-landing|Entry)|server\/demo\/|infra\/(pack-demo|sync-visitor|visitor-install)\.mjs)/.test(f)) {
+      infra = true;
+      integrationSet.add('tests/integration/demo-service.test.ts');
+      browserSet.add('tests/browser/demo-entry.spec.ts');
+    }
     if (/\.(ts|tsx|js|mjs)$/.test(f) && fs.existsSync(path.join(repoRoot, f))) {
       lintFiles.add(f);
     }
@@ -435,6 +447,12 @@ export function analyzeAffected(options?: {
     needsTypecheckServer = true;
   }
 
+  // Offline infra tests package the visitor using both current browser builds.
+  if (infra) {
+    needsBuildServer = true;
+    needsBuildWeb = true;
+    needsBuildDemo = true;
+  }
   // If browser specs were transitively affected through shared server modules, ensure web dist is ready.
   if (runFullBrowser || browserSet.size > 0) {
     needsBuildWeb = true;

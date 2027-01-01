@@ -59,9 +59,12 @@ export async function probeDemo(origin: string, release: string, request = fetch
 
 export async function visitorAvailability(origin: string, expected?: string, request = fetch, timeout = 5000) {
   const local = /^http:\/\/localhost:[1-9]\d{0,4}$/.test(origin);
-  if (!local) demoOrigin(origin);
+  if (!local) {
+    demoOrigin(origin);
+    if (!expected || !/^[a-f0-9]{64}$/.test(expected)) throw Error('Missing visitor release pin');
+  }
   const signal = AbortSignal.timeout(timeout);
-  let release = expected;
+  const release = expected;
   for (const route of ['health', 'ready']) {
     const response = await request(origin + '/' + route, { redirect: 'error', credentials: 'omit', signal });
     if (response.status !== 200 && response.status !== 503) {
@@ -69,8 +72,6 @@ export async function visitorAvailability(origin: string, expected?: string, req
       throw Error('Demo endpoint unreachable');
     }
     const status = (await boundedJson(response, 512)) as Record<string, unknown>;
-    if (!local && route === 'health' && !release && typeof status.release === 'string' &&
-        /^[a-f0-9]{64}$/.test(status.release)) release = status.release;
     if ((!local && !release) || status.release !== release || (route === 'health' && (status.demo !== true || !response.ok)))
       throw Error('Check demo health and build');
     if (route === 'ready') {

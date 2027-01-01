@@ -229,6 +229,14 @@ function runSuite(suiteName: string, extraFilter?: string | undefined): void {
 }
 
 function runInfra(): void {
+  const packages = collectFiles(path.join(repoRoot, 'tests', 'infra'), '.test.mjs');
+  if (!packages.length) fail('Missing offline package checks.');
+  for (const args of [['infra/pack-demo.mjs', '--update'], ['--test', ...packages]]) {
+    const result = spawnSync(process.execPath, args, {
+      cwd: repoRoot, env: sanitizeEnv(false), stdio: 'inherit', windowsHide: true,
+    });
+    if (result.error || result.status !== 0) fail('Offline package verification failed.');
+  }
   const files = collectFiles(path.join(repoRoot, 'tests', 'infra'), '.Tests.ps1');
   if (files.length === 0) {
     fail('Infrastructure suite discovered zero *.Tests.ps1 files under tests/infra/.');

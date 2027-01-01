@@ -91,7 +91,7 @@ async function probeAvailability(signal: AbortSignal): Promise<{
   return { healthy: true, availability: state as VisitorAvailability };
 }
 
-function EntryGate() {
+export function EntryGate() {
   const [availability, setAvailability] = useState<VisitorAvailability>('checking');
   const [accountOrigin, setAccountOrigin] = useState<string | null>(() => resolveAccountOrigin());
   const [probeAttempt, setProbeAttempt] = useState(0);

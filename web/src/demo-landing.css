@@ -852,6 +852,11 @@
     padding-inline: 0.85rem;
   }
 }
+@media (max-width: 350px) and (max-height: 740px) {
+  .demo-explore {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .demo-front .ts-button:enabled:hover,
   .demo-front a.ts-button:hover {

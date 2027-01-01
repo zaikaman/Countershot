@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { demoOrigin, demoListener, probeDemo, visitorWindow } from '../../server/demo/host.js';
+import { demoOrigin, demoListener, probeDemo, visitorAvailability, visitorWindow } from '../../server/demo/host.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { verifyPreparedIndexes } from '../../server/demo/query.js';
@@ -109,6 +109,7 @@ test('hosted demo accepts the configured host and rejects authorization credenti
   assert.equal(calls, 1);
 });
 test('admission rejects inconsistent readiness and a stale worker', async () => {
+  await assert.rejects(visitorAvailability(origin, undefined, async () => assert.fail()), /Missing visitor release pin/);
   await assert.rejects(probeDemo(origin, release, async (url) =>
     Response.json(String(url).endsWith('/health') ? { demo: true, release } :
       { ready: true, availability: 'full', release })));

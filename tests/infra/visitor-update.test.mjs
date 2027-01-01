@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { URL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { requireIdle, restoreIndexes, swap } from '../../infra/visitor-install.mjs';
 import { synchronize, verifyVisitor } from '../../infra/sync-visitor.mjs';

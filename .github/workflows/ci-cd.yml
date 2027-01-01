@@ -78,7 +78,7 @@ jobs:
 
           (
             node infra/pack-demo.mjs --update
-            node --test tests/infra/visitor-update.test.mjs
+            node --test tests/infra/visitor-update.test.mjs tests/infra/owner-sprites.test.mjs
           ) >"$tmp/visitor.log" 2>&1 &
           p_visitor=$!
 
@@ -636,7 +636,6 @@ jobs:
         if: steps.head.outputs.release == 'true'
         env:
           SPRITE_TOKEN: ${{ secrets.COUNTERSHOT_VISITOR_DEPLOY_TOKEN }}
-          COUNTERSHOT_FORCE_VISITOR_SYNC: 'true'
         run: |
           if [ "$SYNC_VISITOR" = "true" ]; then
             node infra/sync-visitor.mjs --sync
