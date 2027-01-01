@@ -77,6 +77,7 @@ export class Playback {
   private expires = 0;
   private renewal = Infinity;
   private renewing = false;
+  private slowConnection = false;
   private afterRenewal: Action | undefined;
   private repairs: number[] = [];
   private lastElapsed = -1;
@@ -163,6 +164,7 @@ export class Playback {
   open(current: number, play = false, restored = false) {
     if (this.live) return;
     this.live = true;
+    this.slowConnection = false;
     this.lastAction = 'start';
     this.requestedAt = this.options.now();
     this.alignmentDeadline = Infinity;
@@ -208,11 +210,10 @@ export class Playback {
     if (!this.valid()) return;
     const { now } = this.options;
     const started = now();
-    // Inside the last second of a lease, cancelling an in-flight renewal
-    // can leave too little time to authorize a new gesture. Freeze now, let
-    // every angle renew, then check the latest gesture on its own sequence.
-    // The original deadline still applies while waiting for the renewal.
-    if (this.renewing && this.expires - started < 1000 && action !== 'renew') {
+    // Slow connections renew earlier. Superseding that request even just
+    // before the halfway point can leave too little time for the gesture.
+    // Freeze now, keep the original deadline and require both permissions.
+    if (this.renewing && action !== 'renew' && (this.slowConnection || this.expires - started < 1000)) {
       this.afterRenewal = action;
       this.freeze();
       this.stalled = this.positioned = false;
@@ -259,8 +260,8 @@ export class Playback {
       // A slow round trip can consume most of the next request's budget.
       // Start sooner on that connection without moving the hard cutoff or
       // overlapping renewals. Fast connections keep their normal cadence.
-      const slow = now() - started >= 450;
-      this.renewal = Math.min(started + (slow ? 700 : 1000), started + (this.expires - started) / 2);
+      this.slowConnection = now() - started >= 450;
+      this.renewal = Math.min(started + (this.slowConnection ? 700 : 1000), started + (this.expires - started) / 2);
       if (action === 'renew') {
         this.renewing = false;
         const queued = this.afterRenewal;

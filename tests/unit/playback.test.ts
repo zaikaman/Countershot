@@ -441,6 +441,40 @@ test('a slow tunnel starts renewal early but never extends the original cutoff',
   }
 });
 
+test('a replay with 1045 ms left keeps an early renewal in flight and needs a separate approval', async () => {
+  for (const outcome of ['granted', 'revoked', 'expired', 'replay expired']) {
+    const f = rig();
+    f.delay();
+    f.player.open(7200, true);
+    f.advance(703);
+    f.replies[0]!(true);
+    await settle();
+    f.advance(1);
+    f.advance(251);
+    f.player.replay();
+    assert.deepEqual(f.commands.map(c => c.action), ['start', 'renew']);
+    assert.ok(f.a.paused && f.b.paused);
+    f.advance(outcome === 'expired' ? 1045 : 449);
+    f.replies[1]!(outcome !== 'revoked');
+    await settle();
+    if (outcome === 'granted' || outcome === 'replay expired') {
+      assert.deepEqual(f.commands.map(c => c.action), ['start', 'renew', 'replay']);
+      assert.equal(f.state().phase, 'checking');
+      f.advance(outcome === 'granted' ? 1100 : 1300);
+      assert.ok(f.a.paused && f.b.paused);
+      f.replies[2]!(true);
+      await settle();
+    } else assert.equal(f.commands.length, 2);
+    if (outcome === 'granted') {
+      assert.equal(f.state().phase, 'playing');
+      assert.equal(f.a.currentTime, 6.2);
+    } else {
+      assert.equal(f.state().phase, 'denied');
+      assert.equal(f.b.src, '');
+    }
+  }
+});
+
 test('T108 slow renewal and replay must each succeed without extending an expired lease', async () => {
   for (const outcome of ['ok', 'renew denied', 'replay denied', 'timeout', 'disposed']) {
     const f = rig();

@@ -2,6 +2,8 @@
 
 ## Faster visitor opening and role changes
 
+Follow-up on `25329a4`. Fly v59 served the matching visitor build. Try to first frame was 4.233 s. Both arrivals and the optional challenge through approved playback took 82.552 s. A later replay while checking stale-tab behavior stopped at its deadline, 1045 ms after the gesture. Slow requests had been taking 700–932 ms. The client could cancel a renewal with barely over a second left. It now pauses and waits for an early renewal already in flight on a slow connection, then separately authorizes the gesture. All 19 playback unit tests passed, including a 1100 ms replay response, refusal, renewal expiry and expired replay. Neither deadline moved. Complete hosted replay, revocation and cleanup using the same approved visit and record them outside Git.
+
 1 January 2027 UTC, main based on `c7d25b8`. Rebuilt the previous revision and candidate on Windows. Same local Chrome controls, production bundles, real sample media, simulated planning, Box and Pinecone. One cold context with first tour dismissal and one new visit retaining the browser cache per build. Timings in milliseconds include Playwright waits. Reload measured the current wish.
 
 | From action to visible result | Prior cold | Current cold | Prior warm | Current warm |
