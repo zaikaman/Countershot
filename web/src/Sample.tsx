@@ -232,7 +232,9 @@ function Requester({ client, library, initial, switchRole }: Workspace & { switc
             onLoadedMetadata={(e) => {
               e.currentTarget.currentTime = (wish?.selectedMs ?? clip.selectedMs) / 1000;
             }}
-            onTimeUpdate={(e) => setTime(Math.round(e.currentTarget.currentTime * 1000))}
+            onTimeUpdate={(e) => {
+              if (!e.currentTarget.seeking) setTime(Math.round(e.currentTarget.currentTime * 1000));
+            }}
           />
           <button
             className="sample-toggle"

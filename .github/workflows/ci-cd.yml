@@ -406,6 +406,7 @@ jobs:
 
           # 1. Extract tested workspace in parallel and verify Node version matches engines.node
           (
+            t0=$SECONDS
             if command -v pigz >/dev/null 2>&1; then
               pigz -dc workspace.tgz | tar -xf -
             else
@@ -416,6 +417,7 @@ jobs:
               const expected = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).engines.node;
               assert.equal(process.versions.node, expected, 'Node version mismatch in deploy job');
             "
+            echo "extract_s=$((SECONDS - t0))"
           ) >"$tmp/extract.log" 2>&1 &
           p_extract=$!
 
@@ -423,6 +425,7 @@ jobs:
           p_secrets=""
           if [ -n "${FLY_API_TOKEN:-}" ]; then
             (
+              t0=$SECONDS
               raw=$(./flyctl secrets list -a countershot --json)
               RAW_SECRETS="$raw" node <<'EOF'
           const names = JSON.parse(process.env.RAW_SECRETS).map(s => s.name);
@@ -441,6 +444,7 @@ jobs:
           }
           console.log('Validated', names.length, 'production Fly secrets.');
           EOF
+              echo "secrets_s=$((SECONDS - t0))"
             ) >"$tmp/secrets.log" 2>&1 &
             p_secrets=$!
           fi
@@ -449,9 +453,13 @@ jobs:
           hit=false
           pull_rc=0
           if [ -n "${FLY_API_TOKEN:-}" ]; then
+            t0=$SECONDS
             ./flyctl auth docker
+            echo "auth_s=$((SECONDS - t0))"
+            t0=$SECONDS
             if docker pull "$BASE_IMAGE" >"$tmp/pull.log" 2>&1; then
               hit=true
+              echo "pull_s=$((SECONDS - t0))"
             else
               pull_rc=$?
               cat "$tmp/pull.log"
@@ -466,8 +474,8 @@ jobs:
 
           extract_rc=0
           wait "$p_extract" || extract_rc=$?
+          cat "$tmp/extract.log"
           if [ "$extract_rc" -ne 0 ]; then
-            cat "$tmp/extract.log" >&2
             if [ -n "$p_secrets" ]; then wait "$p_secrets" || true; fi
             exit "$extract_rc"
           fi
