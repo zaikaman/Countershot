@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -121,39 +122,51 @@ export function partitionLpt(items, shardCount, options = {}) {
   return shards;
 }
 
-/**
- * Group Playwright specs by atomic "<file>:<line>" target so loop-generated tests
- * sharing one line are never duplicated across shards.
- */
-export function collectBrowserUnits(report, weights = BROWSER_WEIGHTS) {
-  const byTarget = new Map();
-  const walk = (suite, fallbackFile = '') => {
+// Playwright can report a transformed line during discovery and the source line
+// during execution. Use its --test-list format for both selection and evidence.
+function visitBrowserCases(report, visit) {
+  const walk = (suite, fallbackFile, parents) => {
     const file = (suite.file || fallbackFile).replaceAll('\\', '/');
-    for (const child of suite.suites ?? []) walk(child, file);
+    for (const child of suite.suites ?? []) walk(child, file, [...parents, child.title]);
     for (const spec of suite.specs ?? []) {
       const specFile = (spec.file || file).replaceAll('\\', '/').replace(/^tests\/browser\//, '');
-      const relTarget = `tests/browser/${specFile}:${spec.line}`;
-      const matchKey = `${specFile}::${spec.title}`;
-      const perProject = weights[matchKey] ?? DEFAULT_BROWSER_WEIGHT;
-      const testCount = Math.max(1, (spec.tests ?? []).length);
-      const unitWeight = perProject * testCount;
-      const existing = byTarget.get(relTarget);
-      if (existing) {
-        existing.weight += unitWeight;
-        existing.count += testCount;
-        existing.titles.push(spec.title);
-      } else {
-        byTarget.set(relTarget, {
-          key: relTarget,
-          weight: unitWeight,
-          count: testCount,
-          titles: [spec.title],
-        });
+      for (const test of spec.tests) {
+        const name = [`[${test.projectName}]`, specFile, ...parents, spec.title].join(' › ');
+        visit(name, test, specFile, spec);
       }
     }
   };
-  for (const suite of report.suites ?? []) walk(suite);
+  for (const suite of report.suites) walk(suite, '', []);
+}
+
+// Keep loop-generated tests on one line together for balancing only.
+export function collectBrowserUnits(report, weights = BROWSER_WEIGHTS) {
+  const byTarget = new Map();
+  visitBrowserCases(report, (name, _test, file, spec) => {
+    const key = `tests/browser/${file}:${spec.line}`;
+    const unit = byTarget.get(key) ?? { key, weight: 0, count: 0, titles: [], cases: [] };
+    unit.weight += weights[`${file}::${spec.title}`] ?? DEFAULT_BROWSER_WEIGHT;
+    unit.count++;
+    if (!unit.titles.includes(spec.title)) unit.titles.push(spec.title);
+    unit.cases.push(name);
+    byTarget.set(key, unit);
+  });
   return [...byTarget.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export function assertBrowserCoverage(planned, report) {
+  if (!planned.length) throw Error('No browser cases planned');
+  const missing = new Set(planned);
+  if (missing.size !== planned.length) throw Error('Duplicate browser case in discovery');
+  const seen = new Set();
+  visitBrowserCases(report, (name, test) => {
+    if (seen.has(name)) throw Error(`Duplicate browser case: ${name}`);
+    if (!missing.delete(name)) throw Error(`Unexpected browser case: ${name}`);
+    if (test.results?.length !== 1 || test.results[0].status !== 'passed')
+      throw Error(`Browser case did not pass exactly once: ${name}`);
+    seen.add(name);
+  });
+  if (missing.size) throw Error(`Missing browser cases: ${[...missing].join('\n')}`);
 }
 
 function parseShardArg(value) {
@@ -186,16 +199,7 @@ function assertComplete(units, shards) {
   }
 }
 
-function runBrowser(args) {
-  const shard = parseShardArg(getArg(args, '--shard'));
-  const project = getArg(args, '--project');
-  const workers = getArg(args, '--workers') ?? '2';
-  const reporter = getArg(args, '--reporter') ?? 'list';
-  const outJson = getArg(args, '--out');
-  const outputDir = getArg(args, '--output');
-  const dryRun = args.includes('--dry-run');
-  if (!fs.existsSync(playwrightCli)) throw new Error(`Missing Playwright CLI at ${playwrightCli}`);
-
+function discoverBrowser(project) {
   const listEnv = { ...process.env };
   delete listEnv.PLAYWRIGHT_JSON_OUTPUT_NAME;
   const listArgs = [playwrightCli, 'test', '--list', '--reporter=json'];
@@ -211,7 +215,22 @@ function runBrowser(args) {
     process.stderr.write(listed.stderr || listed.stdout || 'Failed to list Playwright tests.\n');
     process.exit(listed.status ?? 1);
   }
-  const report = JSON.parse(listed.stdout);
+  return JSON.parse(listed.stdout);
+}
+
+function runBrowser(args) {
+  const shard = parseShardArg(getArg(args, '--shard'));
+  const project = getArg(args, '--project');
+  const workers = getArg(args, '--workers') ?? '2';
+  const reporter = getArg(args, '--reporter') ?? 'list';
+  const outJson = getArg(args, '--out');
+  const outputDir = getArg(args, '--output');
+  const dryRun = args.includes('--dry-run');
+  if (!fs.existsSync(playwrightCli)) throw new Error(`Missing Playwright CLI at ${playwrightCli}`);
+
+  const plan = getArg(args, '--plan');
+  const report = plan ? JSON.parse(fs.readFileSync(plan, 'utf8')) : discoverBrowser(project);
+  if (report.errors?.length) throw Error('Browser discovery reported errors');
   const units = collectBrowserUnits(report);
   if (units.length === 0) throw new Error('Playwright discovered zero browser tests.');
   const isolateAbove = project && shard.total >= 6 ? 60 : Infinity;
@@ -219,12 +238,11 @@ function runBrowser(args) {
   assertComplete(units, shards);
 
   const selected = shards[shard.index - 1];
-  const targets = selected.items.map((item) => item.key);
-  const testCount = selected.items.reduce((sum, item) => sum + item.count, 0);
+  const cases = selected.items.flatMap((item) => item.cases);
   const totalTests = units.reduce((sum, item) => sum + item.count, 0);
   console.log(
     `Browser shard ${shard.index}/${shard.total}${project ? ` (${project})` : ' (all projects)'}: ` +
-      `${testCount}/${totalTests} test(s) across ${targets.length} target(s), est=${selected.total.toFixed(1)}s`,
+      `${cases.length}/${totalTests} test(s) across ${selected.items.length} target(s), est=${selected.total.toFixed(1)}s`,
   );
   if (dryRun) {
     for (const s of shards) {
@@ -233,28 +251,37 @@ function runBrowser(args) {
     }
     return;
   }
-  if (targets.length === 0) {
+  if (cases.length === 0) {
     console.log('No tests assigned to this shard; exiting cleanly.');
     return;
   }
 
-  const runArgs = [playwrightCli, 'test', `--workers=${workers}`, `--reporter=${reporter}`];
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-shard-'));
+  const list = path.join(temp, 'tests.txt');
+  const json = outJson ?? path.join(temp, 'results.json');
+  const reporters = reporter.split(',').includes('json') ? reporter : reporter + ',json';
+  const runArgs = [playwrightCli, 'test', `--workers=${workers}`, `--reporter=${reporters}`, '--test-list', list];
   if (project) runArgs.push(`--project=${project}`);
   if (outputDir) runArgs.push('--output', outputDir);
-  runArgs.push(...targets);
-
-  const env = { ...process.env };
+  const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json };
   if (!env.COUNTERSHOT_FFMPEG_THREADS) env.COUNTERSHOT_FFMPEG_THREADS = '1';
-  if (outJson) env.PLAYWRIGHT_JSON_OUTPUT_NAME = outJson;
-
-  const res = spawnSync(process.execPath, runArgs, {
-    cwd: repoRoot,
-    env,
-    stdio: 'inherit',
-    windowsHide: true,
-  });
-  if (res.error) throw res.error;
-  process.exit(res.status ?? 1);
+  try {
+    fs.writeFileSync(list, cases.join('\n') + '\n');
+    const res = spawnSync(process.execPath, runArgs, {
+      cwd: repoRoot, env, stdio: 'inherit', windowsHide: true,
+    });
+    if (res.error) throw res.error;
+    if (res.status !== 0) {
+      process.exitCode = res.status ?? 1;
+      return;
+    }
+    assertBrowserCoverage(cases, JSON.parse(fs.readFileSync(json, 'utf8')));
+    console.log(`Verified all ${cases.length} assigned browser cases.`);
+  } finally {
+    fs.rmSync(list, { force: true });
+    if (!outJson) fs.rmSync(json, { force: true });
+    fs.rmdirSync(temp);
+  }
 }
 
 function collectIntegrationFiles(dir) {
@@ -324,9 +351,15 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'browser') runBrowser(rest);
+  else if (command === 'check-browser') {
+    const [plan, ...reports] = rest.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+    const cases = collectBrowserUnits(plan).flatMap(unit => unit.cases);
+    assertBrowserCoverage(cases, { suites: reports.flatMap(report => report.suites) });
+    console.log(`Verified all ${cases.length} discovered browser cases across ${reports.length} reports.`);
+  }
   else if (command === 'integration') runIntegration(rest);
   else {
-    console.error('Usage: node scripts/ci-shards.mjs <browser|integration> --shard=<i>/<n> [options]');
+    console.error('Usage: node scripts/ci-shards.mjs <browser|integration> --shard=<i>/<n> [options] or check-browser <plan> <reports...>');
     process.exit(1);
   }
 }

@@ -228,15 +228,20 @@ try {
   Invoke-LocalStage 'integration' @('run','test:integration') 'node'
   Write-Host 'Running browser (2 LPT-balanced shards: a=3, b=3)'
   $browserSw = [Diagnostics.Stopwatch]::StartNew()
+  # Both shards must partition the same discovery, even with a cold transform cache.
+  $env:PLAYWRIGHT_JSON_OUTPUT_NAME = Join-Path $root 'browser-plan.json'
+  Invoke-LocalStage 'browser-discovery' @('node_modules/@playwright/test/cli.js','test','--list','--reporter=json') 'command' 'node'
+  $env:PLAYWRIGHT_JSON_OUTPUT_NAME = Join-Path $root 'browser.json'
   $jsonA = Join-Path $root 'browser-a.json'
   $jsonB = Join-Path $root 'browser-b.json'
   $artA = Join-Path $root 'browser-artifacts-a'
   $artB = Join-Path $root 'browser-artifacts-b'
   Invoke-ParallelStages @(
-    @{ Stage='browser-a'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--shard=1/2','--workers=3','--reporter=json',("--out="+$jsonA),("--output="+$artA)) },
-    @{ Stage='browser-b'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--shard=2/2','--workers=3','--reporter=json',("--out="+$jsonB),("--output="+$artB)) }
+    @{ Stage='browser-a'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=1/2','--workers=3','--reporter=json',("--out="+$jsonA),("--output="+$artA)) },
+    @{ Stage='browser-b'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=2/2','--workers=3','--reporter=json',("--out="+$jsonB),("--output="+$artB)) }
   )
   $browserSw.Stop()
+  Invoke-LocalStage 'browser-coverage' @('scripts/ci-shards.mjs','check-browser','../browser-plan.json',$jsonA,$jsonB) 'command' 'node'
   $repA = Get-Content -LiteralPath $jsonA -Raw -Encoding UTF8 | ConvertFrom-Json
   $repB = Get-Content -LiteralPath $jsonB -Raw -Encoding UTF8 | ConvertFrom-Json
   $merged = [ordered]@{
