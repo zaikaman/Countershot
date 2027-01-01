@@ -210,6 +210,8 @@ export function Library({
   // An upload can outlast an inbox refresh or a partner disconnect.
   const selectCurrent = useRef(onSelect);
   useLayoutEffect(() => { selectCurrent.current = onSelect; }, [onSelect]);
+  const selectedIdRef = useRef(selectedId);
+  useLayoutEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
   const skipped = useRef(new Set<string>());
   const fileRef = useRef<HTMLInputElement | null>(null);
   const ready = rows.filter((r) => r.state === 'ready');
@@ -347,8 +349,8 @@ export function Library({
         if (!active || sending.current) return;
         setItems(res.data.items);
         onRecordingsChange(res.data.items);
-        if (!local && res.data.items.length > 0 && !selectedId) {
-          onSelect(res.data.items[0]!);
+        if (!local && res.data.items.length > 0 && !selectedIdRef.current) {
+          selectCurrent.current(res.data.items[0]!);
         }
       })
       .catch(() => {
@@ -360,7 +362,7 @@ export function Library({
     return () => {
       active = false;
     };
-  }, [client, onRecordingsChange, onSelect, selectedId, local,boxRevision,uploading]);
+  }, [client, onRecordingsChange, local, boxRevision, uploading]);
 
   return (
     <section className="cs-panel cs-panel--wide" aria-labelledby="library-heading">

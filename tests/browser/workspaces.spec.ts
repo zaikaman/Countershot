@@ -1151,12 +1151,18 @@ test('Home distinguishes an unavailable library from first use and keeps search 
   try {
     await page.goto(service.origin + '/signup');
     await signup(page, 'Mira');
+    let calls = 0;
+    page.on('request', req => { if (req.url().endsWith('/api/recordings')) calls++; });
     await page.route('**/api/recordings', route => route.abort());
     await button(page, 'Go to dashboard').click();
     await expect(button(page, 'Reload Home')).toBeVisible();
     const add = page.getByRole('link', { name: 'Add my videos' });
     await expect(add).toHaveCount(0);
     await page.unroute('**/api/recordings');
+    // An inbox refresh must not clear the failed Home state by refetching recordings before Reload Home.
+    await page.waitForResponse(res => res.url().endsWith('/api/inbox') && res.ok());
+    await expect(button(page, 'Reload Home')).toBeVisible();
+    expect(calls).toBe(1);
     await button(page, 'Reload Home').click();
     await expect(add).toBeVisible();
     await add.click();
