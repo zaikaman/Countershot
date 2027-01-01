@@ -106,6 +106,7 @@ export function bindPilot(db: DatabaseSync, p: Pilot, now = Date.now()) {
       CREATE TABLE IF NOT EXISTS owner_work(id TEXT PRIMARY KEY, wish TEXT REFERENCES owner_delegation(wish) ON DELETE CASCADE,
         role TEXT, scope TEXT, request TEXT, claim TEXT, effect TEXT UNIQUE, result TEXT, receipt TEXT,
         UNIQUE(wish,scope,role), UNIQUE(role,request));
+      CREATE TABLE IF NOT EXISTS owner_proposal(wish TEXT PRIMARY KEY REFERENCES owner_delegation(wish) ON DELETE CASCADE);
       CREATE TRIGGER IF NOT EXISTS owner_skip_scan AFTER INSERT ON event_scans
         WHEN NEW.event IN (SELECT event FROM owner_scope)
         BEGIN DELETE FROM event_scans WHERE event=NEW.event; END;

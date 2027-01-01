@@ -99,14 +99,17 @@ export function dispatch(
         a.recordings.includes(source.sha256) &&
         d.planner === model.provider,
     );
-    const pool = domain
+    // One private proposal per trial. Preserve this fence across withdrawal,
+    // deletion and re-upload without revealing Jo's decision to the requester.
+    const proposed = db.prepare('SELECT 1 FROM owner_proposal WHERE wish=?').get(j.wish);
+    const pool = proposed ? [] : domain
       .videos(b.owner)
       .filter((v) => b.recordings.includes(v.sha256) && v.sha256 !== source.sha256);
     requireCurrent(
       pool.every((v) => v.isCurrent && !v.supersededAt),
       503,
     );
-    const corpus = hash(JSON.stringify([source, pool]));
+    const corpus = proposed ? j.corpus : hash(JSON.stringify([source, pool]));
     const changed = corpus !== j.corpus;
     const stage = changed || j.stage === 'waiting' ? 'request' : j.stage;
     const role: Role = stage === 'request' ? 'requester' : 'contributor';
@@ -228,8 +231,9 @@ export function dispatch(
       db.prepare('UPDATE owner_delegation SET plan=? WHERE wish=?').run(JSON.stringify(plan), j.wish);
     return {
       strategy: plan.strategy,
-      lengthMs: plan.window.endMs - plan.window.startMs,
-      instantRelMs: instantMs - plan.window.startMs,
+      lengthMs: endMs - startMs,
+      instantRelMs: instantMs - startMs,
+      focusInstantMs: instantMs - plan.window.startMs,
     };
   }
   async function complete(c: ReturnType<typeof parseRequest<'complete'>>) {
@@ -239,13 +243,14 @@ export function dispatch(
       requireCurrent(row.effect === c.effect && row.result === result);
       return { receipt: row.receipt, effect: c.effect };
     }
-    const { j, source, pool, stage, corpus } = current(c);
+    const { j, d, source, pool, stage, corpus } = current(c);
     requireCurrent(j.plan && !db.prepare('SELECT 1 FROM owner_work WHERE effect=?').get(c.effect));
     const plan = JSON.parse(j.plan) as Plan;
     let next = 'waiting';
     let match: SoloMatch | null = null;
     if (c.role === 'requester') {
-      requireCurrent(c.selection === plan.strategy);
+      requireCurrent(c.selection === plan.strategy && d.startMs + c.startRelMs === plan.window.startMs &&
+        d.startMs + c.endRelMs === plan.window.endMs);
       if (pool.length && (j.stage !== 'waiting' || j.corpus !== corpus)) next = 'compare';
     } else {
       // Verify even negative pages. An omitted rival can turn ambiguity into a false match.
@@ -267,6 +272,7 @@ export function dispatch(
       current(c);
       const receipt = randomUUID();
       if (next === 'waiting') domain.publish(j.wish, plan.strategy, corpus, match, j.attempts > 1);
+      if (match) db.prepare('INSERT INTO owner_proposal(wish) VALUES(?)').run(j.wish);
       db.prepare('UPDATE owner_delegation SET stage=?,corpus=?,next=?,attempts=0,step=step+1 WHERE wish=?').run(
         next,
         corpus,

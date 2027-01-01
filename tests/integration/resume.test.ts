@@ -310,7 +310,10 @@ test('owner worker reconciles lost acknowledgement without storing peer evidence
     throw Error('lost receipt');
   }));
   const raw=fs.readFileSync(file,'utf8');
-  assert.doesNotMatch(raw,/12345|landmarks|candidate|batches|token|hash|lease/i);
+  assert.doesNotMatch(raw,/landmarks|candidate|batches|token|hash|lease/i);
+  assert.deepEqual(Object.keys(JSON.parse(raw)).sort(),
+    ['delivering','effect','expires','generation','next','phase','request','work']);
+  assert.equal(JSON.parse(raw).expires,identity.expires, 'receipt lookup survives the short lease');
   assert.equal(JSON.parse(raw).delivering,true);
   assert.equal(JSON.parse(raw).effect,effect);
   let count=0;

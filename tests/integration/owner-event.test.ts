@@ -76,12 +76,13 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
     async function api(body?: unknown, status = 200) {
       const r = await call(body);
       const s = await r.text();
-      assert.equal(r.status, status, s);
+      assert.equal(r.status, status);
       return JSON.parse(s) as EventHome;
     }
     async function read() {
       return (await api()).events[0]!;
     }
+    const versions = new Map<string, string>();
     async function upload(alias: string) {
       const r = await fetch(origin + '/api/recordings', {
         method: 'POST',
@@ -94,10 +95,18 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
         body: fs.readFileSync('fixtures/cleared/' + alias + '.mp4'),
       });
       assert.equal(r.status, 201);
-      return ((await r.json()) as { recordingId: string }).recordingId;
+      const { recordingId, versionId } = (await r.json()) as { recordingId: string; versionId: string };
+      versions.set(recordingId, versionId);
+      return recordingId;
+    }
+    async function remove(id: string) {
+      const r = await fetch(origin + '/api/recordings/' + id, {
+        method: 'DELETE', headers: { ...auth, 'If-Match': versions.get(id)! },
+      });
+      assert.equal(r.status, 204);
     }
     const join = (invite: string, status?: number) => api({ action: 'join', invite, consent: true }, status);
-    return { api, call, read, upload, join };
+    return { api, call, read, upload, join, remove };
   }
 
   const a = await account('ev-alex'),
@@ -159,7 +168,7 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
     modelConsent: plannerConsentId(testPlanner.provider),
   };
   await a.api({ ...request, recordingId: other }, 409);
-  await b.upload('seat-02');
+  const wrong = await b.upload('seat-02');
   await a.api(request);
   await a.api(request);
   assert.equal((await a.read()).wishes.length, 1);
@@ -186,6 +195,7 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
   );
   assert.equal(count('event_scans'), 0);
   assert.equal(count('event_wishes', 'due IS NOT NULL'), 0);
+  const wrongBatch = JSON.parse(last).batches[0];
   await b.upload('seat-01');
   await close();
   service = open();
@@ -194,6 +204,21 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
   assert.equal((await b.read()).reviews.length, 0);
   await close();
   reopen();
+  await agents.alex();
+  const ask = () => submit(JSON.stringify({ version: 1, generation: 1, request: randomUUID() }), 'claim');
+  const claim = JSON.parse((await ask()).data);
+  const send = (parts: unknown[]) =>
+    submit(JSON.stringify({ ...claim, effect: randomUUID(), batches: parts }));
+  const stale = [0, 1].map(batchIndex => ({ ...wrongBatch, batchIndex, batchTotal: 2 }));
+  assert.equal((await send([{ ...wrongBatch, batchTotal: 1 }])).status, 409);
+  assert.equal((await send(stale)).status, 409, 'old job aliases cannot be reused');
+  const page = () => submit(JSON.stringify({ ...claim, index: 0 }), 'page');
+  assert.equal((await page()).status, 200);
+  await b.remove(wrong);
+  assert.equal((await page()).status, 409);
+  assert.equal((await send(stale)).status, 409);
+  assert.equal(count('event_clips'), 0);
+  await b.upload('seat-02');
   await agents.alex();
   await agents.jo();
   await agents.jo();
@@ -268,15 +293,16 @@ test('two packaged agents: wrong arrival, restart, real match, private review, g
   const w = (await a.read()).wishes[0]!;
   await a.api({ action: 'retry', wishId: w.id, revision: w.revision });
   await agents.alex();
-  const claim = JSON.parse(
-    (await submit(JSON.stringify({ version: 1, generation: 1, request: randomUUID() }), 'claim')).data,
-  );
   const batches = JSON.parse(original).batches;
   assert.equal(batches.length, 2);
-  const send = (parts: unknown[]) =>
-    submit(JSON.stringify({ ...claim, effect: randomUUID(), batches: parts }));
-  assert.equal((await send([{ ...batches[0], batchTotal: 1 }])).status, 409);
-  assert.equal((await send(batches)).status, 409, 'old job aliases cannot be reused');
+  assert.equal((await ask()).status, 204, 'withdrawal ends peer transfers even on requester retry');
+  assert.deepEqual(await submit(original), replay);
+  assert.equal(count('owner_proposal'), 1);
+  await b.remove(review.recordingId);
+  await b.upload('seat-01');
+  await agents.alex();
+  assert.equal((await ask()).status, 204);
+  assert.equal(count('event_clips'), 0);
   await c.join(invite);
   assert.equal((await send(batches)).status, 403);
   await assert.rejects(agents.jo());

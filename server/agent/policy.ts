@@ -65,16 +65,25 @@ export function rankAuthorizedWindows(
   authEndMs: number,
   instantMs: number,
 ): AuthorizedWindow[] {
+  const candidates = authorizedIntervals(authStartMs, authEndMs, instantMs).map(window => ({
+    ...window,
+    distinctiveness: windowDistinctiveness(samples, sampleRateHz, window.startMs, window.endMs),
+  }));
+  candidates.sort((a, b) => b.distinctiveness - a.distinctiveness);
+  return candidates.slice(0, 3);
+}
+
+// Also used on the requester with relative times only. Audio stays on the coordinator.
+export function authorizedIntervals(authStartMs: number, authEndMs: number, instantMs: number) {
   const length = authEndMs - authStartMs;
   if (length <= 0 || instantMs < authStartMs || instantMs >= authEndMs) {
     return [];
   }
 
-  const candidates: AuthorizedWindow[] = [
+  const candidates: Omit<AuthorizedWindow, 'distinctiveness'>[] = [
     {
       startMs: authStartMs,
       endMs: authEndMs,
-      distinctiveness: windowDistinctiveness(samples, sampleRateHz, authStartMs, authEndMs),
       reason: 'Full authorized interval.',
     },
   ];
@@ -88,7 +97,6 @@ export function rankAuthorizedWindows(
       candidates.push({
         startMs: leftStart,
         endMs: leftEnd,
-        distinctiveness: windowDistinctiveness(samples, sampleRateHz, leftStart, leftEnd),
         reason: 'Tighter window centered from the chosen moment forward.',
       });
     }
@@ -104,14 +112,12 @@ export function rankAuthorizedWindows(
       candidates.push({
         startMs: rightStart,
         endMs: rightEnd,
-        distinctiveness: windowDistinctiveness(samples, sampleRateHz, rightStart, rightEnd),
         reason: 'Tighter window capturing sound leading into the chosen moment.',
       });
     }
   }
 
-  candidates.sort((a, b) => b.distinctiveness - a.distinctiveness);
-  return candidates.slice(0, 3);
+  return candidates;
 }
 
 export function decideNextAction(input: {

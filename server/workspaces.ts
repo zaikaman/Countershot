@@ -16,7 +16,7 @@ import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
 import { soloService } from './solo.js';
 import { eventService } from './events.js';
-import { readPilot } from './personal-agent/bindings.js';
+import type { Pilot } from './personal-agent/bindings.js';
 import { guestAccess, type GuestMailer } from './guest-access.js';
 import { ownerBox } from './owner-box.js';
 import { eventFilms, retireDisabledFilms } from './event-films.js';
@@ -61,7 +61,7 @@ export function createWorkspaces(
   demoRelease?: string,
   wakeToken?: string,
   partners: Partners = {},
-  ownerPilot = readPilot(process.env.COUNTERSHOT_OWNER_PILOT),
+  ownerPilot?: Pilot,
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');

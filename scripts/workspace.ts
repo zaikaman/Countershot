@@ -2,6 +2,7 @@ import { startStorage, stopStorage } from '../server/store/cloud.js';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../server/workspaces.js';
+import { readPilot } from '../server/personal-agent/bindings.js';
 import { closeDefaultAnalysisWorkerPool } from '../server/media/analysis-worker.js';
 import { guestMail } from '../server/guest-mail.js';
 import { ownerBoxConfig } from '../server/integrations/owner-box-auth.js';
@@ -23,6 +24,12 @@ if (hosted && (process.env.COUNTERSHOT_MEMORY_MODELS || process.env.COUNTERSHOT_
     throw Error('Hosted word search requires the isolated account worker.');
 }
 const partners = partnerConfig(process.env, origin);
+const ownerPilot = readPilot(process.env.COUNTERSHOT_OWNER_PILOT);
+delete process.env.COUNTERSHOT_OWNER_PILOT;
+if (ownerPilot && (origin !== 'https://countershot.fly.dev' ||
+    process.env.COUNTERSHOT_STORAGE !== 'managed' || process.env.CS_IMPORT_ONCE ||
+    process.env.COUNTERSHOT_WAKE_INTERVAL !== '900'))
+  throw Error('Owner pilot requires the existing managed coordinator and schedule.');
 delete process.env.DEEPGRAM_API_KEY;
 delete process.env.DEEPGRAM_SPRITE_TOKEN;
 delete process.env.DEEPGRAM_SIGNING_KEY;
@@ -56,6 +63,7 @@ const service = createWorkspaces(
   hosted && process.env.COUNTERSHOT_DEMO_URL ? process.env.COUNTERSHOT_DEMO_SHA256 : undefined,
   wakeToken,
   partners,
+  ownerPilot,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),

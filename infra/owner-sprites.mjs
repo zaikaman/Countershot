@@ -21,6 +21,7 @@ export async function artifact() {
       'scripts/owner-agent.ts',
       'server/personal-agent/worker.ts',
       'server/personal-agent/protocol.ts',
+      'server/agent/policy.ts',
       'server/media/compare.ts',
       'server/media/features.ts',
       'node_modules/fft.js/lib/fft.js',
@@ -254,14 +255,24 @@ export async function operate(input, asset, role, action, state, save, call = ap
       state.pin === pin,
   );
   const record = (stage) => save({ pin, id: remote.id, stage });
-  if (action === 'inspect')
+  if (action === 'inspect') {
+    const check = (await call('GET', schedule))?.data;
     return {
       stage: state.stage,
       status: remote.status,
-      enabled: (await call('GET', schedule))?.data?.enabled,
-      limited: remote.spend_limit?.amount_cents === limit.spend_limit.amount_cents,
-      private: remote.url_settings?.auth === 'sprite',
+      enabled: check?.enabled,
+      scheduleMatches: isDeepStrictEqual(check?.when, automation.when) &&
+        isDeepStrictEqual(check?.action, automation.action),
+      finished: check?.last_finished_at ?? null,
+      exitCode: check?.last_exit_code ?? null,
+      error: !!check?.last_error,
+      skipped: check?.last_skipped_at ?? null,
+      limited: remote.spend_limit?.amount_cents === limit.spend_limit.amount_cents && remote.spend_limit.reached === false,
+      private: remote.url_settings?.auth === 'sprite' && remote.url_settings.private_access === 'admins' &&
+        !Object.keys(remote.services ?? {}).length,
+      egressMatches: isDeepStrictEqual(await call('GET', base + '/policy/network'), policy),
     };
+  }
   const exec = async (command) =>
     requireSafe(
       (await call('POST', base + '/exec', {
@@ -364,6 +375,7 @@ export async function operate(input, asset, role, action, state, save, call = ap
       isDeepStrictEqual(observed.action, automation.action),
   );
   if (action === 'resume') {
+    requireSafe(input.pilot.installations.every(installation => installation.state === 'active'));
     await exec(verify + ' && test -s identity.json');
     await call('PATCH', schedule, { enabled: true });
     requireSafe((await call('GET', schedule))?.data?.enabled === true);

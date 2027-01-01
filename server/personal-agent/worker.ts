@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import http from 'node:http';
 import path from 'node:path';
+import { authorizedIntervals } from '../agent/policy.js';
 import { compareLandmarksBatch, loadThresholds, type BatchComparisonResult } from '../media/compare.js';
 import {
   check,
@@ -200,10 +201,15 @@ export async function wake(dir: string, i: Identity, pull: Pull = transport(i)) 
       if (task.role === 'requester') {
         const choice = (await pull('advance', { ...task, action: 'plan' })) as Choice;
         validateChoice(choice);
-        // Focus must contain the instant and have enough time for a calibrated vote.
-        if (choice.strategy !== 'whole') check(choice.lengthMs >= thresholds.minSpreadMs);
+        // Reconstruct the permitted windows independently. Two focused intervals
+        // can have the same strategy, so match the planned instant as well.
+        const window = authorizedIntervals(0, choice.lengthMs, choice.instantRelMs).find(({startMs, endMs}) => {
+          const strategy = endMs - startMs === choice.lengthMs ? 'whole' : startMs === 0 ? 'lead' : 'follow';
+          return strategy === choice.strategy && choice.instantRelMs - startMs === choice.focusInstantMs;
+        });
+        check(window && (choice.strategy === 'whole' || window.endMs - window.startMs >= thresholds.minSpreadMs));
         entry.selection = choice.strategy;
-        result = { selection: choice.strategy };
+        result = { selection: choice.strategy, startRelMs: window.startMs, endRelMs: window.endMs };
       } else {
         const batches: BatchComparisonResult[] = [];
         let total = 1;
@@ -220,6 +226,9 @@ export async function wake(dir: string, i: Identity, pull: Pull = transport(i)) 
       }
       live();
       entry.delivering = true;
+      // Acknowledgements can be lost. Preserve only the request/effect identity
+      // until the next scheduled wake, even when this two-minute lease ends.
+      entry.expires = i.expires;
       save(entry);
       accept((await pull('complete', { ...task, effect, ...result })) as Receipt);
     } catch (e) {

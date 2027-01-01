@@ -21,14 +21,15 @@ export type Claim = {
   expires: number;
   scope: string;
 };
-export type Choice = { strategy: Strategy; lengthMs: number; instantRelMs: number };
+export type Choice = { strategy: Strategy; lengthMs: number; instantRelMs: number; focusInstantMs: number };
 export type Page = Omit<Parameters<typeof compareLandmarksBatch>[0], 'thresholds'>;
 type Requests = {
   claim: { version: 1; generation: number; request: string };
   advance: Claim & { action: 'plan' };
   page: Claim & { index: number };
   complete: Claim & { effect: string } & (
-      { role: 'requester'; selection: Strategy } | { role: 'contributor'; batches: BatchComparisonResult[] }
+      { role: 'requester'; selection: Strategy; startRelMs: number; endRelMs: number } |
+      { role: 'contributor'; batches: BatchComparisonResult[] }
     );
 };
 export type Endpoint = keyof Requests;
@@ -67,8 +68,9 @@ export const sameClaim = (a: Claim, b: Claim) =>
   fields.split(' ').every((k) => a[k as keyof Claim] === b[k as keyof Claim]);
 const strategy = (s: unknown) => s === 'lead' || s === 'follow' || s === 'whole';
 export function validateChoice(c: Choice) {
-  exact(c, 'strategy lengthMs instantRelMs');
-  check(strategy(c.strategy) && integer(c.lengthMs, 40, 10000) && integer(c.instantRelMs, 0, c.lengthMs - 1));
+  exact(c, 'strategy lengthMs instantRelMs focusInstantMs');
+  check(strategy(c.strategy) && integer(c.lengthMs, 40, 10000) && integer(c.instantRelMs, 0, c.lengthMs - 1)
+    && integer(c.focusInstantMs, 0, c.instantRelMs));
 }
 export function validatePage(p: Page) {
   exact(p, 'batchIndex batchTotal lengthMs instantRelMs queryLandmarks candidates');
@@ -78,7 +80,7 @@ export function validatePage(p: Page) {
       Array.isArray(p.candidates) &&
       p.candidates.length === 1,
   );
-  validateChoice({ strategy: 'whole', lengthMs: p.lengthMs, instantRelMs: p.instantRelMs });
+  check(integer(p.lengthMs, 40, 10000) && integer(p.instantRelMs, 0, p.lengthMs - 1));
   const c = p.candidates[0]!;
   exact(c, 'candidateAlias landmarks');
   check(sha(c.candidateAlias));
@@ -108,9 +110,10 @@ export function parseRequest<K extends Endpoint>(route: K, body: unknown): Reque
     check(c.role === 'contributor' && integer(c.index, 0, limits.pages - 1));
   } else {
     const c = body as Requests['complete'];
-    validateClaim(c, c.role === 'requester' ? ' effect selection' : ' effect batches');
+    validateClaim(c, c.role === 'requester' ? ' effect selection startRelMs endRelMs' : ' effect batches');
     check(uuid(c.effect));
-    if (c.role === 'requester') check(strategy(c.selection));
+    if (c.role === 'requester') check(strategy(c.selection) && integer(c.startRelMs, 0, 9960) &&
+      integer(c.endRelMs, c.startRelMs + 40, 10000));
     else {
       check(Array.isArray(c.batches) && integer(c.batches.length, 1, limits.pages));
       for (const [i, b] of c.batches.entries()) {
