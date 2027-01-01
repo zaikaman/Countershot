@@ -3,10 +3,24 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { devPlanner } from '../../scripts/dev-planner.js';
+import { devWorkOS } from '../../scripts/dev-workos.js';
 import { plannerConsentId } from '../../server/agent/planner.js';
 import { hostedProvider } from '../../server/agent/hosted.js';
 
 const local = 'COUNTERSHOT_DEV_PLANNER=local';
+
+test('loopback WorkOS is explicitly enabled with staging credentials only', () => {
+  const origin = 'http://127.0.0.1:4100';
+  const settings = local + '\nCOUNTERSHOT_DEV_WORKOS=true\nWORKOS_API_KEY=sk_test_unit\nWORKOS_CLIENT_ID=client_unit';
+  assert.deepEqual(devWorkOS({ WORKOS_API_KEY: 'sk_live' }, local, origin), {});
+  assert.deepEqual(devWorkOS({}, settings, origin), {
+    auth: { key: 'sk_test_unit', client: 'client_unit', callback: origin + '/auth/workos/callback' },
+  });
+  assert.throws(() => devWorkOS({}, settings.replace('sk_test_', 'sk_'), origin));
+  assert.throws(() => devWorkOS({}, settings, 'https://countershot.fly.dev'));
+  assert.throws(() => devWorkOS({ COUNTERSHOT_DEV_PLANNER: 'hosted' }, settings, origin));
+  assert.throws(() => devWorkOS({ NODE_ENV: 'production' }, settings, origin));
+});
 
 test('offline development isolates accounts and selects only authorized search windows', async () => {
   const planner = devPlanner({}, local);

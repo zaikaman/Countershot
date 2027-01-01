@@ -12,7 +12,7 @@ I filmed the balloon popping. Who caught my family jumping? Countershot finds th
 
 ## Which Sprites connectors did you use?
 
-Box, a custom Pinecone index connector and CheapKeyAI. A Fly Sprite checks new recordings in Box while the browser is closed. CheapKeyAI helps plan the search from timing intent and sound variation. Pinecone retrieves candidate sound windows. Countershot compares the recordings and rejects ambiguous timing before asking anyone to share.
+Box, a custom Pinecone index connector and a custom AI planning connector. A Fly Sprite checks new recordings in Box while the browser is closed. The planning service helps plan the search from timing intent and sound variation. Pinecone retrieves candidate sound windows. Countershot compares the recordings and rejects ambiguous timing before asking anyone to share.
 
 ## Public links
 

@@ -373,7 +373,9 @@ export function Account({
         {notice('notices')}
         {profile.guest.mail || profile.guest.notices ? <button className="cs-button cs-button--secondary" disabled={busy}>{profile.guest.notices?'Turn off event emails':'Turn on event emails'}</button> : <p>Email delivery is unavailable.</p>}
         <p>To return on another device, choose guest sign-in and request a new link.</p>
-      </form> : <><form id="recovery" onSubmit={(e) => void submit(e)}>
+      </form> : profile.passwordless ? (
+        <p className="cs-hint">This account uses WorkOS only. Keep access to your verified email to sign in.</p>
+      ) : <><form id="recovery" onSubmit={(e) => void submit(e)}>
         <h2>Recovery code</h2>
         <p className="cs-hint">
           {profile.hasRecovery || key

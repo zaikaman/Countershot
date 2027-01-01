@@ -7,20 +7,23 @@ export function MagicSignIn({
   client,
   invite,
   name = '',
+  signup = false,
 }: {
   client: ApiClient;
   invite: string;
   name?: string;
+  signup?: boolean;
 }) {
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
+  const guest = location.pathname === '/guest';
   async function start() {
     wait(true);
     fail('');
     try {
       const { data } = await client.request<{ url: string }>('/api/authkit', {
         method: 'POST',
-        body: { invite, name },
+        body: { invite, name, ...(signup && { signup: true }), ...(guest && { guest: true }) },
       });
       location.assign(data.url);
     } catch (e) {
@@ -37,27 +40,20 @@ export function MagicSignIn({
       <button
         type="button"
         className="cs-button cs-button--secondary"
-        aria-label={busy ? undefined : 'Sign in with WorkOS'}
-        aria-describedby="workos-hint"
+        aria-describedby={invite || guest ? 'workos-hint' : undefined}
         disabled={busy}
         onClick={() => void start()}
       >
         <Icon name="key" />
-        {busy ? 'Opening WorkOS…' : <span><span className="workos-prefix">Sign in with </span>WorkOS</span>}
+        {busy ? 'Opening WorkOS…' : invite || guest ? 'Sign in with WorkOS' : 'Continue with WorkOS'}
       </button>
-      <p className="cs-hint" id="workos-hint">
+      {(invite || guest) && <p className="cs-hint" id="workos-hint">
         {invite ? (
           'Choose “Email sign-in code” in WorkOS. You’ll decide whether to join when you return.'
-        ) : location.pathname === '/guest' ? (
-          'Connect WorkOS in Account first. Then choose “Email sign-in code” in WorkOS.'
         ) : (
-          <>
-            Already connected? Choose “Email sign-in code”.
-            <br />
-            First time? <a href="/login?workos=setup">Set up WorkOS</a>
-          </>
+          'Use the email you connected to your guest account.'
         )}
-      </p>
+      </p>}
       {error && <p className="cs-alert" role="alert">{error}</p>}
     </div>
   );
@@ -72,7 +68,9 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(location.search === '?workos=unlinked'
+    ? 'This WorkOS sign-in isn’t connected. ' + (mail ? 'Request a guest link below.' : 'Open your event invitation.')
+    : '');
   const heading = useRef<HTMLHeadingElement>(null);
   const problem = useRef<HTMLParagraphElement>(null);
   const moved = useRef(false);
@@ -185,7 +183,7 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
                 </label>
               )}
               {!verify && authKit && <MagicSignIn client={client} invite={invite} name={name}/>}
-              {mail && <>
+              {mail && (
               <label className="cs-field">
                 Email address
                 <input
@@ -201,12 +199,13 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
                   placeholder="you@example.com"
                 />
               </label>
+              )}
               {error && (
                 <p ref={problem} tabIndex={-1} role="alert" className="cs-alert">
                   {error}
                 </p>
               )}
-              <button className="cs-button cs-button--primary" disabled={busy}>
+              {mail && <button className="cs-button cs-button--primary" disabled={busy}>
                 {busy
                   ? verify
                     ? 'Signing in…'
@@ -214,8 +213,7 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
                   : verify
                     ? 'Sign in'
                     : 'Email me a link'}
-              </button>
-              </>}
+              </button>}
               {verify ? (
                 <button
                   type="button"

@@ -46,7 +46,8 @@ export function accountDirectory(root: string) {
         INSERT OR IGNORE INTO members SELECT workspace,role,username,invite,expires FROM accounts;`);
       // Existing personal installations kept credentials in the user's first role database.
       for (const row of db
-        .prepare('SELECT * FROM accounts WHERE username NOT IN (SELECT username FROM credentials UNION SELECT username FROM guests)')
+        .prepare(`SELECT * FROM accounts WHERE username NOT IN
+          (SELECT username FROM credentials UNION SELECT username FROM guests UNION SELECT username FROM workos_identities)`)
         .all()) {
         const previous = new DatabaseSync(
           path.join(root, String(row.workspace), String(row.role), 'store.sqlite'),

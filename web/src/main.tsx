@@ -453,6 +453,7 @@ function App() {
   );
   const [loading, setLoading] = useState(true),
     [authKit,setAuthKit] = useState(false),
+    [verified, setVerified] = useState<{ id: string; email: string } | null>(null),
     [guestAccess,setGuestAccess] = useState(false),
     [boxDiscovery,setBoxDiscovery] = useState(false),
     [boxFilms,setBoxFilms] = useState(false),
@@ -474,6 +475,7 @@ function App() {
   }, [session, loading]);
   const leave = useCallback((message: string | null) => {
     client.clearPrivateState();
+    setVerified(null);
     setSession(null);
     setProfile(null);
     setError(message);
@@ -523,6 +525,17 @@ function App() {
           setProfile(info);
           setSession(current);
         } else if (location.pathname === '/app') leave(null);
+        else if (data.authKit && !invitation && !eventHash &&
+          ['/signup', '/login'].includes(location.pathname) && location.search === '?workos=finish') {
+          try {
+            const proof = await client.request<{ id: string; email: string }>('/api/authkit/verified', {
+              method: 'POST', body: {},
+            });
+            if (active) setVerified(proof.data);
+          } catch {
+            if (active) leave('WorkOS verification expired. Start again to continue.');
+          }
+        }
       } catch {
         if (active) setError('Couldn’t reach Countershot. Check your connection and reload.');
       } finally {
@@ -611,8 +624,6 @@ function App() {
     }
   }
   const mode = location.pathname.slice(1);
-  const setupWorkOS = authKit && !eventHash && !invitation &&
-    ['login', 'signup', 'recover'].includes(mode) && new URLSearchParams(location.search).get('workos') === 'setup';
   async function refresh() {
     try {
       const { data } = await client.request<Profile>('/api/account');
@@ -648,21 +659,24 @@ function App() {
     setBusy(true);
     try {
       let user: SessionInfo;
-      if (signup && (mode === 'signup' || mode === 'recover')) {
+      if (signup && (mode === 'signup' || mode === 'recover' || verified)) {
         const result = await client.request<SessionInfo>(
-          mode === 'signup' ? '/api/register' : '/api/recover',
+          mode === 'signup' ? '/api/register' : mode === 'recover' ? '/api/recover' : '/api/session',
           {
             method: 'POST',
-            body: mode === 'signup' ? { ...body, invite: invitation } : body,
+            body: verified ? { ...body, workos: verified.id } :
+              mode === 'signup' ? { ...body, invite: invitation } : body,
           },
         );
         user = result.data;
+        client.clearPrivateState();
         client.setCsrfToken(user.csrfToken);
       } else user = await client.login(String(body.username).trim(), String(body.password));
       const info = signup ? (await client.request<Profile>('/api/account')).data : null;
       notifyOtherTabs();
       if (!invitation || mode === 'signup')
-        history.replaceState(null, '', '/app' + (setupWorkOS ? '#account' : eventHash));
+        history.replaceState(null, '', '/app' + eventHash);
+      setVerified(null);
       window.scrollTo(0, 0);
       setProfile(info);
       setSession(user);
@@ -684,8 +698,8 @@ function App() {
       return <Landing signup={signup} restricted={restricted} setupOpen={setupOpen} demoOrigin={demoOrigin} />;
     return (
       <Access
-        setupWorkOS={setupWorkOS}
-        magic={authKit && <MagicSignIn client={client} invite={eventHash.slice(7)}/>}
+        verifiedEmail={verified?.email ?? ''}
+        magic={authKit && !verified && <MagicSignIn client={client} invite={eventHash.slice(7)} signup={mode === 'signup'}/>}
         guestAccess={guestAccess}
         mode={restricted && !setupOpen && !invitation && mode === 'signup' ? 'login' : mode}
         restricted={restricted}

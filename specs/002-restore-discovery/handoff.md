@@ -1,5 +1,9 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**WorkOS staging on 1 January.** [Real email entry checks](evidence.md#live-staging-email-entry) passed on an isolated loopback account server. Confirmed AuthKit enabled on port 4100 and [fixed stale session rejection](evidence.md#workos-after-idle-expiry). The next `npm run dev` restart loads the permanent fix. Production first-use checks remain separate.
+
+**WorkOS signup on main.** [Local first-use checks](evidence.md#first-use-workos-signup-and-linking) replace the earlier setup redirect. At the next authorized release, confirm Magic Auth signup is enabled and test a new owner, inline password linking and return on the account host. Preserve the [passwordless migration guard on rollback](../../docs/operations.md#production-and-rollback). Local staging remains opt-in.
+
 **Local picker update on main.** [Recording and option checks](evidence.md#local-recording-and-option-pickers) cover speech, events, pairing, Box and the legacy sample. At the next authorized release, check recording previews and keyboard selection on the account host and the moment picker in the separate sample.
 
 **Local interaction update on main.** [Speech search and activity checks](evidence.md#local-speech-search-and-activity-dialogs) cover the replacement of expanding arrow controls. At the next authorized release, check the account search and event dialogs and the visitor clip editor separately.

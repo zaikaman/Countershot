@@ -591,10 +591,16 @@
 .login-options > span, .login-options p {
   grid-column: 1 / -1;
 }
-.login-options p { order: 1; }
-@container (min-width: 17.5rem) {
+.login-options:has(.email-code) { margin: 0 0 .8rem; }
+.login-options .email-code p { order: 1; }
+.login-options:has(.email-code) > span { order: 2; }
+.login-options .email-code .cs-button { color: var(--ink); }
+.verified-email { margin: 1rem 0 1.5rem; overflow-wrap: anywhere; }
+.verified-email p + p { margin-top: .65rem; }
+.verified-email a { color: #1d43c1; text-decoration: underline; text-underline-offset: 3px; }
+@container (min-width: 24rem) {
   .login-options:has(.email-code + a) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1.65fr 1fr;
   }
 }
 .login-options .cs-hint {
@@ -603,7 +609,6 @@
   text-align: center;
   text-wrap: balance;
 }
-.login-options .workos-prefix { display: none; }
 @media (max-width: 54rem) {
   .access-pair { display: block; align-content: normal; }
   .access-pair .cs-header {
@@ -674,6 +679,22 @@
 }
 @media (max-width: 54rem) and (max-height: 41rem) {
   .signup main { padding-block: .9rem; }
+}
+@media (max-height: 49rem) {
+  .signup:has(.login-options) form > p:first-of-type { margin: .2rem 0 .65rem; }
+  .signup .login-options { gap: .45rem; margin-bottom: .4rem; }
+  .signup .login-options > span { margin-bottom: 0; }
+  .signup:has(.login-options) .cs-field { gap: .25rem; margin-bottom: .6rem; }
+  .signup:has(.login-options) .alternate { margin-top: .6rem; }
+}
+@media (max-height: 44rem) {
+  .signup:has(.login-options) form > p:first-of-type { font-size: .9rem; }
+  .signup:has(.login-options) h1 { font-size: 2.35rem; }
+  .signup:has(.login-options) .cs-input, .signup:has(.login-options) .cs-button { min-height: 44px; padding-block: .5rem; }
+  .signup:has(.login-options) .signup-storage { font-size: .84rem; margin-bottom: .35rem; }
+}
+@media (width > 54rem) and (max-height: 49rem) {
+  .signup:has(.login-options) form { padding-block: 4rem 1rem; }
 }
 .account-settings #authkit { display: grid; justify-items: start; gap: .75rem; }
 .account-settings #authkit h2 { font-size: 1.22rem; }

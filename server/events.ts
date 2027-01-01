@@ -323,7 +323,9 @@ export function eventService(
         )
           view.sampleCheck = rawDetails.status;
         if (mine) {
-          const details = rawDetails as EventWish;
+          // Keep the stored provider binding server-side so viewer responses never expose vendor names.
+          const details = { ...(rawDetails as EventWish) };
+          delete details.planner;
           const shared = available.some((c) => c.member !== me.id);
           view.wishes.push({
             ...details,

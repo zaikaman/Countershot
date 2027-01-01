@@ -8,6 +8,7 @@ export type Friend = {
 };
 export type Profile = {
   authKit?: 'linked'|'available';
+  passwordless?: boolean;
   guest?: { email: string; notices: boolean; mail: boolean };
   partner: string | null;
   welcomed: boolean;

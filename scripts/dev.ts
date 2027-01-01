@@ -9,8 +9,12 @@ import { startLocalCluster } from '../server/local-cluster.js';
 import { createWorkspaces } from '../server/workspaces.js';
 import { devPlanner } from './dev-planner.js';
 import { startDevDemo } from './dev-demo.js';
+import { devWorkOS } from './dev-workos.js';
 
-const planner = devPlanner(process.env, fs.existsSync('.env.local') ? fs.readFileSync('.env.local', 'utf8') : '');
+const localFile = fs.existsSync('.env.local') ? fs.readFileSync('.env.local', 'utf8') : '';
+const planner = devPlanner(process.env, localFile);
+const workspaceOrigin = 'http://127.0.0.1:4100';
+const partners = devWorkOS(process.env, localFile, workspaceOrigin);
 delete process.env.COUNTERSHOT_PLANNER_TOKEN;
 delete process.env.AI_API_KEY;
 if (planner.verify) await planner.verify();
@@ -28,12 +32,12 @@ void startLocalCluster({
   bPort: 4102,
 })
   .then(async (cluster) => {
-    const workspaceOrigin = 'http://127.0.0.1:4100';
     const demo = await startDevDemo(baseRoot, workspaceOrigin);
     const workspace = createWorkspaces(
       planner.workspaceRoot,
       workspaceOrigin,
       undefined, undefined, undefined, planner.setup, demo.origin,
+      undefined, undefined, partners,
     );
     const workspaceServer = workspace.app.listen(4100, '127.0.0.1');
     workspaceServer.on('error', () =>

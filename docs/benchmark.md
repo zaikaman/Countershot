@@ -17,7 +17,7 @@ Use a UTF-8 JSON file without a BOM. Preserve its SHA-256 independently before t
 | Field | Value |
 | --- | --- |
 | `buildId`, `origin`, `org` | The exact verified release ID, private requester Sprite HTTPS origin without a trailing slash and authorized Fly organization |
-| `provider` | The planning provider shown at consent, currently `CheapKeyAI` |
+| `provider` | The configured planning provider identifier for the benchmarked release |
 | `collection` | Ten distinct lowercase SHA-256 digests for B's current recordings |
 | `warmup` | A single trial with a known answer, excluded from scoring |
 | `trials` | 100 trials in fixed order, starting with a match and alternating with a true miss |

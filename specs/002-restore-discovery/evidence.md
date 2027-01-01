@@ -1,5 +1,25 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## WorkOS after idle expiry
+
+1 January 2027. The restarted local account server reported AuthKit enabled. Reproduced HTTP 403 at WorkOS start when a 30-minute idle session expired before its eight-hour directory entry. Removed the single confirmed idle entry on the development host. A clean Chrome profile with a stale cookie reached the real WorkOS staging email field from port 4100 with HTTP 200 at sign-in start. No code requested in this check.
+
+The rebuilt server checks the home session before blocking WorkOS or guest access. Affected analysis selected all suites, so ran five relevant server files (19 passed) and 14 focused Chrome cases on desktop and emulated phone. Reviewed both login layouts. A simulated provider returned an idle browser to the same linked account. Live sessions still blocked sign-in without renewal, and expired or revoked sessions stayed unauthorized. Server build and changed-file lint passed. No deployment.
+
+## Live staging email entry
+
+1 January 2027 UTC. Enabled the local staging opt-in privately. WorkOS accepted both AuthKit screens with the registered 127.0.0.1:4100 callback. The existing developer process still reported no AuthKit before restart. Exercised the same local account service on an isolated 127.0.0.1:4105 listener with a temporary staging redirect and disposable database.
+
+- Chrome desktop, real staging AuthKit and a controlled inbox checked read-only. A password account created before linking kept its workspace through inline linking, a new email code in a fresh emulated-phone profile and a separate password login. A new owner signed up with an email code, chose a name and username without a password, and returned via a fresh code in another emulated-phone profile. All four successful callbacks returned 303. Verified the two usernames, distinct workspace IDs, password modes and sign-outs.
+- The initial signup attempt timed out targeting a decorative code cell. The reserved test address could no longer start signup. Retried with a fresh test alias and the one-time-code input. Corrected the signup hint to match the actual AuthKit button. The longer hint initially overflowed the phone layout. Shortened it and verified the controls at 320 × 640, 390 × 844 and desktop. Affected analysis selected all 13 browser files. Six focused Chrome cases passed after the narrow rerun, as did the web build, type check and changed-file lint.
+- Removed the temporary callback and confirmed the permanent development callback and unchanged staging default. Stopped the isolated listener and removed the local test data and harness files. Staging identities and test inbox messages remain. No production changes or physical handset test.
+
+## First-use WorkOS signup and linking
+
+Local main supersedes [the setup redirect](#local-workos-setup). Sign in and Sign up offer WorkOS on configured account hosts. Verified owners can create a passwordless library or confirm an existing password inline. Checked linked return, password access, guest isolation, explicit invitations, recovery, restart, expiry, stale proofs, duplicate binding and cross-browser denial. The visitor and legacy sample keep separate entry points.
+
+Affected analysis expanded to all suites, including 13 browser files. Ran seven focused server files (24 passed) and 20 Chrome cases on desktop and an emulated phone. Inspected the sign-in, signup, link, guest and passwordless Account views, including signup at 320 × 640. Server and web builds, type checks and changed-file lint passed. AuthKit and email were local doubles. No physical phone, real code delivery, dashboard change or deployment.
+
 ## Local recording and option pickers
 
 Replaced five dropdowns and the Box scope radios. Speech and event pickers show visible recordings with muted previews. Keyboard selection, event mark reset, speech opt-in, pairing consent reset and the sample review lock were checked through the controls.

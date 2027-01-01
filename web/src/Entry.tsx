@@ -303,7 +303,7 @@ export function Landing({
 
 export function Access({
   magic,
-  setupWorkOS,
+  verifiedEmail,
   guestAccess,
   mode,
   signup,
@@ -318,7 +318,7 @@ export function Access({
   mode: string;
   guestAccess?: boolean;
   magic?: React.ReactNode;
-  setupWorkOS: boolean;
+  verifiedEmail: string;
   signup: boolean;
   restricted: boolean;
   setupOpen: boolean;
@@ -333,7 +333,9 @@ export function Access({
   const eventLink = location.hash.startsWith('#event=');
   const login = !create && !recover;
   const publicSignup = create && !restricted && !joining && !eventLink;
-  const suffix = joining || eventLink ? location.hash : setupWorkOS ? '?workos=setup' : '';
+  const suffix = joining || eventLink ? location.hash : '';
+  const offerWorkOS = !!magic && !joining && (login || publicSignup);
+  const emailSignup = !!verifiedEmail && create;
   const [show, setShow] = useState(false);
   return (
     <div className={recover ? 'access' : create ? 'access access-pair signup' : 'access access-pair'}>
@@ -369,8 +371,19 @@ export function Access({
                 ? 'Reset password'
                 : 'Sign in'}
           </h1>
-          <p>
-            {create
+          {verifiedEmail ? (
+            <div className="verified-email">
+              <p>WorkOS verified <strong>{verifiedEmail}</strong>. <a href="/login">Start over</a></p>
+              {create ? (
+                <p>Already have a library? <a href="/login?workos=finish">Link existing account</a></p>
+              ) : (
+                <p>Enter your Countershot password to connect this email. You can still use your password.</p>
+              )}
+            </div>
+          ) : <p>
+            {offerWorkOS && !eventLink
+              ? create ? 'Choose “Continue with email code”.' : 'Choose “Email sign-in code” in WorkOS.'
+              : create
               ? eventLink ? 'Create an account or sign in below. You’ll see the event and decide whether to join before any searches begin.' : joining
                 ? 'You can both ask for clips. Each of you chooses what to share. The server operator can access stored files.'
                 : restricted
@@ -378,12 +391,21 @@ export function Access({
                   : 'Start your private video library.'
               : recover
                 ? 'Use the single-use code you saved in Account. Resetting signs out every other session.'
-                : setupWorkOS
-                  ? 'WorkOS needs a connected account. Sign in with your Countershot password, then choose “Connect WorkOS” in Account.'
-                  : signup
+                : signup
                     ? 'Welcome back to your private library.'
                     : 'Use your private owner credentials.'}
-          </p>
+          </p>}
+          {offerWorkOS && (
+            <div className="login-options">
+              {magic}
+              {login && guestAccess && (
+                <a className="cs-button cs-button--secondary" href={'/guest' + suffix}>
+                  <Icon name="mail" /> Guest email
+                </a>
+              )}
+              <span>or use a password</span>
+            </div>
+          )}
           {error && (
             <p className="cs-alert" role="alert">
               {error}
@@ -434,7 +456,7 @@ export function Access({
               <input className="cs-input" name="key" autoComplete="off" required />
             </label>
           )}
-          <div className="cs-field password-field">
+          {!emailSignup && <div className="cs-field password-field">
             <label htmlFor="access-password">{recover ? 'New password' : 'Password'}</label>
             {create && <span id="password-length">At least 15 characters</span>}
             <div className="secret-field">
@@ -455,7 +477,7 @@ export function Access({
               </button>
             </div>
             {signup && login && <a className="forgot" href={'/recover' + suffix}>Forgot password?</a>}
-          </div>
+          </div>}
           {publicSignup && (
             <p className="signup-storage">
               <Icon name="info" />
@@ -463,25 +485,20 @@ export function Access({
             </p>
           )}
           <button type="submit" className="cs-button cs-button--primary" disabled={busy}>
-            {busy ? 'Please wait…' : create ? 'Create account' : recover ? 'Reset and sign in' : 'Sign in'}
+            {busy ? 'Please wait…' : create ? 'Create account' : recover ? 'Reset and sign in' :
+              verifiedEmail ? 'Link and sign in' : 'Sign in'}
           </button>
-          {login && setupWorkOS && (
-            <p className="alternate">
-              <a href="/login">Other sign-in options</a>
-            </p>
-          )}
-          {login && !setupWorkOS && !joining && (magic || guestAccess) && (
+          {login && !verifiedEmail && !joining && !magic && guestAccess && (
             <div className="login-options">
               <span>or continue with</span>
-              {magic}
-              {guestAccess && (
-                <a className="cs-button cs-button--secondary" href={'/guest' + suffix}>
-                  <Icon name="mail" /> Guest email
-                </a>
-              )}
+              <a className="cs-button cs-button--secondary" href={'/guest' + suffix}>
+                <Icon name="mail" /> Guest email
+              </a>
             </div>
           )}
-          {restricted && !setupOpen && login ? (
+          {verifiedEmail ? (
+            login && !restricted && <p className="alternate">New here? <a href="/signup?workos=finish">Create account</a></p>
+          ) : restricted && !setupOpen && login ? (
             <p className="alternate">Joining a friend? Open the private link they sent you on this device.</p>
           ) : signup ? (
             <p className="alternate">

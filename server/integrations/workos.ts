@@ -9,9 +9,9 @@ const denied = () =>
   new ApiError(
     'forbidden',
     'Passwordless sign-in could not finish.',
-    'Sign in as usual and connect WorkOS from Account.',
+    'Start again with WorkOS or use your usual sign-in.',
   );
-type Intent = { invite: string; name: string; link?: string };
+type Intent = { invite: string; name: string; link?: string; signup?: boolean; guest?: boolean };
 type Pending = Intent & { expires: number; binding: string; session: string; verifier: string };
 
 export function authKit(
@@ -20,13 +20,35 @@ export function authKit(
   cookie: string,
 ) {
   const pending = new Map<string, Pending>();
+  // Keep the verified identity off the URL. The form ID pins the displayed email
+  // to this exchange even if another tab starts a different sign-in.
+  const verified = new Map<string, {
+    id: string; subject: string; email: string; session: string; expires: number;
+  }>();
+  const bindingFor = (req: Request) => req.headers.cookie?.split(';')
+    .map(c => c.trim()).find(c => c.startsWith(cookie + '='))?.slice(cookie.length + 1) ?? '';
+  function proof(req: Request) {
+    const value = verified.get(bindingFor(req));
+    if (!value || value.expires <= Date.now() || value.session !== token(req)) throw denied();
+    return value;
+  }
+  function forget(req: Request) {
+    verified.delete(bindingFor(req));
+  }
+  function stage({ intent, subject, email }: Awaited<ReturnType<typeof finish>>) {
+    verified.set(intent.binding, {
+      id: nonce(), subject, email, session: intent.session, expires: intent.expires,
+    });
+  }
   const secure = config.callback.startsWith('https:');
   const clear = () => {
     for (const [key, value] of pending) if (value.expires <= Date.now()) pending.delete(key);
+    for (const [key, value] of verified) if (value.expires <= Date.now()) verified.delete(key);
   };
   function start(req: Request, res: Response, intent: Intent) {
     clear();
-    if (pending.size >= 500) throw denied();
+    forget(req);
+    if (pending.size + verified.size >= 500) throw denied();
     const state = nonce(),
       binding = nonce(),
       verifier = nonce();
@@ -34,6 +56,7 @@ export function authKit(
     res.cookie(cookie, binding, { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 600000 });
     const params = new URLSearchParams({
       provider: 'authkit',
+      ...(intent.signup && { screen_hint: 'sign-up' }),
       response_type: 'code',
       client_id: config.client,
       redirect_uri: config.callback,
@@ -52,7 +75,7 @@ export function authKit(
       !intent ||
       intent.expires <= Date.now() ||
       intent.session !== token(req) ||
-      !req.headers.cookie?.split(';').some((c) => c.trim() === cookie + '=' + intent.binding)
+      bindingFor(req) !== intent.binding
     )
       throw denied();
     try {
@@ -93,7 +116,7 @@ export function authKit(
       throw denied();
     }
   }
-  return { start, finish, clear, denied };
+  return { start, finish, stage, proof, forget, clear, denied };
 }
 
 export async function deliverAudit(config: NonNullable<Partners['audit']>, id: string, body: string) {

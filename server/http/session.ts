@@ -121,7 +121,7 @@ export function createSessionHandlers(options: SessionServiceOptions) {
     }
   }
 
-  function lookupSession(req: Request): AuthenticatedSession | null {
+  function lookupSession(req: Request, renew = true): AuthenticatedSession | null {
     const cookies = parseCookies(req.headers.cookie);
     const rawToken = cookies[cookieName];
     if (!rawToken) return null;
@@ -173,10 +173,10 @@ export function createSessionHandlers(options: SessionServiceOptions) {
       (req.method === 'POST' &&
         ['/wishes/:id/playback', '/saves/:id/authorize'].includes(req.route?.path) &&
         req.body?.action === 'renew');
-    const nextIdleIso = background
+    const nextIdleIso = background || !renew
       ? row.idle_expires_at
       : new Date(Math.min(nowMs + IDLE_TIMEOUT_MS, Date.parse(row.absolute_expires_at))).toISOString();
-    if (!background)
+    if (!background && renew)
       options.db
         .prepare('UPDATE sessions SET last_seen_at = ?, idle_expires_at = ? WHERE token_hash = ?')
         .run(new Date(nowMs).toISOString(), nextIdleIso, tokenHash);

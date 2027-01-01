@@ -36,9 +36,10 @@ import { workspacePool } from './workspace-pool.js';
 import type { LocalCluster } from './local-cluster.js';
 import type { ModelSetup } from './agent/model.js';
 
-function checkPassword(password: unknown): asserts password is string {
+function checkPassword(password: unknown): string {
   if (typeof password !== 'string' || password.trim().length < 15 || password.length > 256)
     throw new ApiError('bad_request', 'Use 15 to 256 characters.', 'Try a few words together.');
+  return password;
 }
 function checkName(name: unknown): string {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 40 || /[\p{C}]/u.test(name))
@@ -321,6 +322,7 @@ export function createWorkspaces(
       tokenPrefix: a.workspace + '.' + a.role + '.',
     });
   function enter(req: Request, res: Response, cluster: LocalCluster, a: Seat, expires?: number, redirect?:string) {
+    kit?.forget(req);
     const store = cluster.stores[a.role].db;
     const owner = store
       .prepare(
@@ -347,6 +349,37 @@ export function createWorkspaces(
     if (redirect) return res.redirect(303,redirect);
     res.json(info);
   }
+  const existingSession = (req: Request) =>
+    db.prepare('SELECT username FROM access_tokens WHERE token=? AND expiry>?').get(token(req), Date.now())
+      ?.username;
+  // The directory tracks absolute expiry. Only the home session knows about
+  // inactivity and revocation. A rejected sign-in must not extend its lifetime.
+  async function hasLiveSession(req: Request, res: Response) {
+    const current = token(req);
+    const entry = db.prepare('SELECT username, workspace FROM access_tokens WHERE token=? AND expiry>?')
+      .get(current, Date.now());
+    if (!entry) return false;
+    const owner = seat(String(entry.username), String(entry.workspace));
+    if (!owner) throw unauth();
+    const home = await pool.open(owner.workspace, res);
+    if (existingSession(req) !== owner.username) return false;
+    if (sessionFor(home, owner).lookupSession(req, false)) return true;
+    db.prepare('DELETE FROM access_tokens WHERE token=?').run(current);
+    return false;
+  }
+  function verifiedSubject(req: Request, id: unknown) {
+    if (!kit || existingSession(req)) throw unauth();
+    const proof = kit.proof(req);
+    if (proof.id !== id) throw kit.denied();
+    return proof.subject;
+  }
+  function bindVerified(req: Request, id: unknown, user: string) {
+    const subject = verifiedSubject(req, id);
+    const result = db.prepare('INSERT OR IGNORE INTO workos_identities VALUES(?,?)').run(subject, user);
+    if (!result.changes)
+      throw new ApiError('conflict', 'WorkOS is already connected.', 'Use the original sign-in for that account.');
+    kit?.forget(req);
+  }
   app.post(
     ['/api/session', '/api/register', '/api/recover'],
     strictJsonBody({ maxBytes: 4096 }),
@@ -358,16 +391,23 @@ export function createWorkspaces(
       const body = assertExactKeys(req.body, [
         'username',
         'password',
+        ...(kit && !recover ? ['workos'] : []),
         ...(register ? ['name', 'invite', 'setup'] : recover ? ['key'] : []),
       ]);
       const user = typeof body.username === 'string' ? body.username.toLowerCase().trim() : '';
       const password = body.password;
       const invite = typeof body.invite === 'string' ? body.invite : '';
+      const workos = body.workos !== undefined;
+      if (workos) {
+        verifiedSubject(req, body.workos);
+        if (register && (setupHash || invite || password !== undefined))
+          throw new ApiError('forbidden', 'WorkOS sign-in could not finish.', 'Start again from sign in.');
+      }
       if (register) {
         limit('register:' + ip, 8);
         room();
         const name = checkName(body.name);
-        checkPassword(password);
+        const secret = workos ? undefined : checkPassword(password);
         if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(user))
           throw new ApiError(
             'bad_request',
@@ -390,7 +430,7 @@ export function createWorkspaces(
             throw new ApiError('conflict', 'That username is taken.', 'Try a different one or sign in.');
         }
         validate();
-        const value = await passwords.hash(password);
+        const value = secret === undefined ? undefined : await passwords.hash(secret);
         const id = invite ? sender(invite, user).workspace : randomUUID();
         const cluster = await pool.open(id, res);
         atomic(db, () => {
@@ -404,7 +444,8 @@ export function createWorkspaces(
           if (invite) {
             if (join(user, invite) !== id) throw invalidInvite();
           } else db.prepare("INSERT INTO members(workspace,role,username) VALUES(?,'a',?)").run(id, user);
-          save(user, value);
+          if (value) save(user, value);
+          else bindVerified(req, body.workos, user);
         });
         return enter(req, res, cluster, seat(user, id)!);
       }
@@ -412,13 +453,13 @@ export function createWorkspaces(
       const a = last ? seat(user, String(last.workspace)) : account(user);
       const value = credential(user);
       if (recover) {
-        checkPassword(password);
+        const secret = checkPassword(password);
         const valid = () =>
           typeof body.key === 'string' && account(user)?.recovery === digest(body.key.trim());
         const invalid = () =>
           new ApiError('bad_request', 'Check your username and recovery code.', 'Each code works once.');
         if (!a || !valid()) throw invalid();
-        const updated = await passwords.hash(password);
+        const updated = await passwords.hash(secret);
         const cluster = await pool.open(a.workspace, res);
         if (!valid()) throw invalid();
         atomic(db, () => save(user, updated));
@@ -433,13 +474,14 @@ export function createWorkspaces(
         );
       const cluster = await pool.open(a.workspace, res);
       if (credential(user)?.hash !== value?.hash) throw unauth();
+      if (workos) bindVerified(req, body.workos, user);
       return enter(req, res, cluster, a);
     },
   );
   app.post(['/api/guest/link', '/api/guest/verify'], strictJsonBody({ maxBytes: 2048 }), async (req, res) => {
     const ip = clientIp(req);
     limit('guest:' + ip, 15);
-    if (db.prepare('SELECT 1 FROM access_tokens WHERE token=? AND expiry>?').get(token(req), Date.now()))
+    if (await hasLiveSession(req, res))
       throw new ApiError('conflict', 'You’re already signed in.', 'Sign out first to use another account.');
     room();
     if (req.path === '/api/guest/link') {
@@ -452,27 +494,38 @@ export function createWorkspaces(
     return enter(req, res, home, guest);
   });
   if (kit) {
-    const existingSession = (req: Request) =>
-      db.prepare('SELECT username FROM access_tokens WHERE token=? AND expiry>?').get(token(req), Date.now())
-        ?.username;
-    app.post('/api/authkit', strictJsonBody({ maxBytes: 1024 }), (req, res) => {
-      limit('authkit:' + clientIp(req), 15);
+    app.post('/api/authkit/verified', strictJsonBody({ maxBytes: 128 }), (req, res) => {
       if (existingSession(req)) throw kit.denied();
-      const body = assertExactKeys(req.body, ['invite', 'name']);
+      const { id, email } = kit.proof(req);
+      res.json({ id, email });
+    });
+    app.post('/api/authkit', strictJsonBody({ maxBytes: 1024 }), async (req, res) => {
+      limit('authkit:' + clientIp(req), 15);
+      if (await hasLiveSession(req, res))
+        throw new ApiError('forbidden', 'You’re already signed in.', 'Refresh the page or sign out to switch accounts.');
+      const body = assertExactKeys(req.body, ['invite', 'name', 'signup', 'guest']);
       const invite = guests.validInvite(body.invite);
-      kit.start(req, res, { invite, name: body.name ? checkName(body.name) : '' });
+      kit.start(req, res, {
+        invite, name: body.name ? checkName(body.name) : '',
+        guest: body.guest === true,
+        signup: !setupHash && !invite && body.signup === true,
+      });
     });
     app.get('/auth/workos/callback', async (req, res) => {
       limit('callback:' + clientIp(req), 30);
       try {
-        const { intent, subject, email } = await kit.finish(req);
+        const result = await kit.finish(req);
+        const { intent, subject, email } = result;
         const { invite, name, link } = intent;
         if (existingSession(req) !== link) throw kit.denied();
         guests.validInvite(invite);
         const bound = db.prepare('SELECT username FROM workos_identities WHERE subject=?').get(subject);
         if (link && bound) throw kit.denied();
-        // This is navigation only. Linking still needs a signed-in session and a fresh WorkOS proof.
-        if (!link && !bound && !invite) return res.redirect(303, '/login?workos=setup');
+        if (!link && !bound && !invite) {
+          if (intent.guest) return res.redirect(303, '/guest?workos=unlinked');
+          kit.stage(result);
+          return res.redirect(303, (setupHash ? '/login' : '/signup') + '?workos=finish');
+        }
         const user = link ?? bound?.username;
         // A returning owner may have switched workspaces since registration.
         const active = link && db.prepare('SELECT workspace FROM access_tokens WHERE token=?').get(token(req));
@@ -521,7 +574,7 @@ export function createWorkspaces(
           .status(403)
           .type('html')
           .send(
-            '<title>Sign in again</title><p>Passwordless sign-in could not finish. Use your usual sign-in and connect WorkOS in Account.</p><a href="/login">Back to sign in</a>',
+            '<title>Sign in again</title><p>WorkOS sign-in could not finish. Try again or use your usual sign-in.</p><a href="/login">Back to sign in</a>',
           );
       }
     });
@@ -728,6 +781,7 @@ export function createWorkspaces(
         partner: list.find((m) => m.id === id)?.partner ?? null,
         welcomed: !!me.welcomed,
         hasRecovery: !!me.recovery,
+        ...(!guest && !credential(user) && { passwordless: true }),
         ...(kit && {authKit:db.prepare('SELECT 1 FROM workos_identities WHERE username=?').get(user) ? 'linked' : 'available'}),
         ...(guest && { guest: { email: guest.email, notices: !!guests.profile(user)?.notices, mail: !!mail } }),
         current: id,
@@ -847,8 +901,7 @@ export function createWorkspaces(
           db.prepare('UPDATE accounts SET recovery=? WHERE username=?').run(digest(key), user);
           return res.json({ key });
         }
-        checkPassword(body.password);
-        const updated = await passwords.hash(body.password);
+        const updated = await passwords.hash(checkPassword(body.password));
         if (!lookup()) throw unauth();
         atomic(db, () => save(user, updated));
       } else throw new ApiError('bad_request', 'This action is unavailable.', 'Refresh your account.');

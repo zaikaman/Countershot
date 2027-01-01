@@ -56,11 +56,13 @@ An unavailable service or invalid timing leaves no partial result. Retry explici
 
 ## Return with a WorkOS code
 
-For first-time setup, choose **Set up WorkOS** on the sign-in page and sign in with your Countershot password. If you already tried an email code before connecting, you’ll return to this setup step. New users can choose **Create account**. Guests can use their existing guest link.
+Choose **Continue with WorkOS** on Sign in or Sign up. In WorkOS, choose **Continue with email code** when signing up or **Email sign-in code** when signing in. Enter the code in the same browser. Complete the flow within ten minutes. If your account is connected, you’ll return to your library.
 
-In **Account**, choose **Connect WorkOS**. Choose **Email sign-in code** at WorkOS and enter the fresh code in the same browser within ten minutes. Guests must use their existing guest address. Verify only an address you control. You can still use your password, recovery key or guest link.
+On first use, check the verified address. To keep your existing library, choose **Link existing account** and confirm your Countershot username and password once. Your password and recovery code still work. You can also connect from **Account** while signed in.
 
-Next time choose **Sign in with WorkOS**. A new guest starts with a valid invitation and supplies a name. Check the invitation and decide separately whether to join. If the return expires, reopen the invitation and start again. Signing out ends the Countershot session.
+To start a separate library, enter your name and a new username and choose **Create account**. This account uses WorkOS only. Keep access to that inbox. There is no local password or password recovery code.
+
+A new guest starts with a valid invitation and supplies a name. Check the invitation and decide separately whether to join. Returning guests can use their existing guest link or connected WorkOS address. If the return expires, reopen the invitation and start again. Signing out ends the Countershot session.
 
 After reviewing and sharing an event cut, open **Events → Your sharing history** to check the last 100 decisions across your events. A pending or unconfirmed audit delivery cannot delay withdrawal. Decisions saved locally while delivery was disabled stay local. See [operator setup](operations.md#002-t084--account-partners-only) for separate switches, verification and rollback. Both sample experiences stay independent of these services.
 

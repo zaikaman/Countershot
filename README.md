@@ -12,7 +12,7 @@ Alex and Jo are fictional roles inside one private visit. Five visits can run at
 
 ## What the personal agent does
 
-A Fly Sprite keeps the question and checks new recordings even after the tab closes. The CheapKeyAI connector sends a small set of timing and sound categories for planning. A planning outage stops a new search. Countershot compares sound patterns and competing offsets before proposing a cut. Only the owner can share it.
+A Fly Sprite keeps the question and checks new recordings even after the tab closes. A custom AI planning connector sends a small set of timing and sound categories for planning. A planning outage stops a new search. Countershot compares sound patterns and competing offsets before proposing a cut. Only the owner can share it.
 
 | Service | Where it helps | Boundary |
 | --- | --- | --- |

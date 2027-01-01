@@ -33,7 +33,7 @@ Withdrawal stops new authorized reads. During shared playback, the app rechecks 
 
 ## Optional sign-in and sharing history
 
-Connecting WorkOS takes you to its sign-in page to verify an email address. WorkOS processes that address and sign-in activity. Countershot stores a stable WorkOS reference for the account you connected. A new invited guest also supplies a name, and the account service saves the verified guest address. The invitation stays with Countershot. Signing in leaves the choice to join or share with you.
+WorkOS verifies your email and processes sign-in activity. On first use Countershot holds the verified address in memory for up to ten minutes while you create a new library or confirm your existing account. Countershot saves a stable WorkOS reference for the account you choose. An email match alone never connects accounts. A new invited guest also supplies a name, and the account service saves the verified guest address. The invitation stays with Countershot. Signing in leaves the choice to join or share with you.
 
 **Your sharing history** in Events shows your recent approvals and withdrawals. If audit delivery is enabled, WorkOS receives the decision, time, revision, opaque owner and cut references, owner role and service context under the operator’s audit organization. These references can link repeated decisions. The operator can access the logs. WorkOS receives no recording, transcript, title, question, link, email, name or viewer list in these events. Withdrawing access adds a decision and leaves the earlier entry in history. Delivery can be delayed or unconfirmed. Playback permission always changes here.
 

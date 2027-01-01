@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -136,6 +137,7 @@ async function boot(enabled = true, mail?: GuestMailer) {
   return {
     origin,
     calls,
+    root,
     async stop() {
       server.closeAllConnections();
       server.close();
@@ -184,7 +186,7 @@ test('signup fits short screens and keeps the draft after a rejected password', 
   }
 });
 
-test('password entry stays first with WorkOS and guest email enabled', async ({ page }, info) => {
+test('WorkOS, guest email and password entry preserve the event invitation', async ({ page }, info) => {
   const service = await boot(true, async () => { throw Error('Unexpected email'); });
   try {
     const suffix = '#event=' + 'a'.repeat(32);
@@ -235,63 +237,133 @@ async function mockWorkOS(page: Page, origin: string) {
   });
 }
 
-test('first WorkOS sign-in leads to explicit setup, then returns without a password', async ({ page }, info) => {
+test('WorkOS opens after idle expiry and returns to the linked library in the same browser', async ({ page }, info) => {
   const service = await boot();
+  try {
+    await mockWorkOS(page, service.origin);
+    await signup(page, service.origin, 'Jo', 'idle-jo');
+    await visit(page, 'Account');
+    await button(page, 'Connect WorkOS').click();
+    const confirm = page.getByRole('link', { name: 'Confirm test email code' });
+    await confirm.click();
+    await expect(page.getByText(/WorkOS connected/)).toBeVisible();
+    const directory = new DatabaseSync(path.join(service.root, 'accounts.sqlite'), { readOnly: true });
+    const workspace = directory.prepare("SELECT workspace FROM accounts WHERE username='idle-jo'").get()!.workspace;
+    directory.close();
+    const home = new DatabaseSync(path.join(service.root, String(workspace), 'a', 'store.sqlite'));
+    try {
+      home.prepare('UPDATE sessions SET idle_expires_at=?').run(new Date(Date.now() - 1000).toISOString());
+    } finally {
+      home.close();
+    }
+    await page.goto(service.origin + '/login');
+    const workos = button(page, 'Continue with WorkOS');
+    await expect(workos).toBeInViewport();
+    await snap(page, info, 'idle-login');
+    await workos.click();
+    await confirm.click();
+    await visit(page, 'Account');
+    await expect(page.getByText('Signed in as @idle-jo')).toBeVisible();
+    expect(service.calls.auth).toBe(2);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('first WorkOS sign-in links an existing owner inline and preserves password access', async ({ page }, info) => {
+  const service = await boot(true, async () => { throw Error('Unexpected guest mail'); });
   try {
     await mockWorkOS(page, service.origin);
     await signup(page, service.origin, 'Jo', 'first-jo');
     const signOut = button(page, 'Sign out').first();
     await signOut.click();
     await expect(button(page, 'Sign in')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Guest email' })).toBeVisible();
     await snap(page, info, 'workos-login');
-    const setup = page.getByRole('link', { name: 'Set up WorkOS' });
-    await setup.press('Enter');
-    await expect(page.getByText(/WorkOS needs a connected account/)).toBeVisible();
-    expect(service.calls.auth).toBe(0);
-    await page.getByRole('link', { name: 'Other sign-in options' }).click();
-    const workos = button(page, 'Sign in with WorkOS');
+    const workos = button(page, 'Continue with WorkOS');
+    await expect(workos).toBeInViewport();
+    await expect(page.getByText('Choose “Email sign-in code” in WorkOS.')).toBeVisible();
     const confirm = page.getByRole('link', { name: 'Confirm test email code' });
-    await workos.click();
+    await workos.press('Enter');
     await confirm.click();
-    await expect(page).toHaveURL(service.origin + '/login?workos=setup');
-    await expect(page.getByText(/WorkOS needs a connected account/)).toBeVisible();
-    await expect(workos).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/recover?workos=setup');
-    await snap(page, info, 'workos-setup');
+    await page.getByRole('link', { name: 'Link existing account' }).click();
+    await expect(page.getByText(/WorkOS verified/)).toContainText('jo@example.test');
+    await snap(page, info, 'workos-link');
     await page.getByLabel('Username').fill('first-jo');
+    await page.getByLabel('Password', { exact: true }).fill('wrong');
+    await button(page, 'Link and sign in').click();
+    await expect(page.getByRole('alert')).toContainText('Invalid username or password');
     await page.getByLabel('Password', { exact: true }).fill(password);
-    await button(page, 'Sign in').press('Enter');
-    await expect(page).toHaveURL(service.origin + '/app#account');
+    await button(page, 'Link and sign in').press('Enter');
+    await visit(page, 'Account');
     await expect(page.getByText('Signed in as @first-jo')).toBeVisible();
     expect(service.calls.auth).toBe(1);
-    await button(page, 'Connect WorkOS').click();
-    await confirm.click();
     await expect(page.getByText(/WorkOS connected/)).toBeVisible();
+    await expect(button(page, 'Generate recovery code')).toBeVisible();
+    await signOut.click();
+    await page.getByLabel('Username').fill('first-jo');
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await button(page, 'Sign in').click();
+    await visit(page, 'Account');
+    await expect(page.getByText('Signed in as @first-jo')).toBeVisible();
     await signOut.click();
     await workos.click();
     await confirm.click();
     await expect(page).toHaveURL(service.origin + '/app');
     await visit(page, 'Account');
     await expect(page.getByText('Signed in as @first-jo')).toBeVisible();
-    expect(service.calls.auth).toBe(3);
+    expect(service.calls.auth).toBe(2);
   } finally {
     await service.stop();
   }
 });
 
-test('WorkOS setup keeps new account creation separate from connecting', async ({ page }) => {
+test('unlinked guest stays on guest sign-in without creating an owner', async ({ page }) => {
+  const service = await boot(true, async () => { throw Error('Unexpected guest mail'); });
+  try {
+    await mockWorkOS(page, service.origin);
+    await page.goto(service.origin + '/guest');
+    await button(page, 'Sign in with WorkOS').click();
+    await page.getByRole('link', { name: 'Confirm test email code' }).click();
+    await expect(page.getByRole('alert')).toContainText('Request a guest link');
+    await expect(button(page, 'Email me a link')).toBeVisible();
+    await expect(button(page, 'Create account')).toHaveCount(0);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('WorkOS signup creates a passwordless library and returns to it', async ({ page }, info) => {
   const service = await boot();
   try {
-    await page.goto(service.origin + '/login');
-    await page.getByRole('link', { name: 'Set up WorkOS' }).click();
-    await page.getByRole('link', { name: 'Create account' }).click();
+    await mockWorkOS(page, service.origin);
+    await page.goto(service.origin + '/signup');
+    const workos = button(page, 'Continue with WorkOS');
+    await expect(workos).toBeInViewport();
+    await expect(page.getByText('Choose “Continue with email code”.')).toBeVisible();
+    await snap(page, info, 'workos-signup');
+    await workos.click();
+    await expect(page).toHaveURL(/screen_hint=sign-up/);
+    const confirm = page.getByRole('link', { name: 'Confirm test email code' });
+    await confirm.click();
+    await expect(page.getByText(/WorkOS verified/)).toContainText('jo@example.test');
+    await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
+    await snap(page, info, 'workos-create');
     await page.getByLabel('Your name').fill('Jo');
     await page.getByLabel('Username').fill('new-jo');
-    await page.getByLabel('Password', { exact: true }).fill(password);
     await button(page, 'Create account').click();
-    await button(page, 'Continue to Account').click();
-    await expect(button(page, 'Connect WorkOS')).toBeVisible();
-    expect(service.calls.auth).toBe(0);
+    await button(page, 'Go to dashboard').click();
+    await visit(page, 'Account');
+    await expect(page.getByText('Signed in as @new-jo')).toBeVisible();
+    await expect(button(page, 'Generate recovery code')).toHaveCount(0);
+    await expect(page.getByText(/uses WorkOS only/)).toBeVisible();
+    await snap(page, info, 'workos-account');
+    await button(page, 'Sign out').first().click();
+    await workos.click();
+    await confirm.click();
+    await visit(page, 'Account');
+    await expect(page.getByText('Signed in as @new-jo')).toBeVisible();
+    expect(service.calls.auth).toBe(2);
   } finally {
     await service.stop();
   }
@@ -344,7 +416,7 @@ test('V8 account without providers keeps password entry and manual search', asyn
     await snap(page, info, 'event-picker');
     await button(page, 'Sign out').first().click();
     await expect(button(page, 'Sign in')).toBeVisible();
-    await expect(button(page, 'Sign in with WorkOS')).toHaveCount(0);
+    await expect(button(page, /WorkOS/)).toHaveCount(0);
     await page.getByLabel('Username').fill('basic-jo');
     await page.getByLabel('Password', { exact: true }).fill(password);
     await button(page, 'Sign in').click();

@@ -124,6 +124,7 @@ test('event waits across restart, checks actual clips, snapshots the audience an
   await b.api(request, 400);
   await a.api(request);
   const miss = (await a.waitFor((g) => g.wishes[0]?.status === 'miss')).wishes[0]!;
+  assert.ok(!JSON.stringify(miss).includes('event-provider'));
   await a.api({ action: 'keep', wishId: miss.id, revision: miss.revision });
   await a.waitFor((g) => g.wishes[0]?.status === 'waiting');
   server.off('request', service.app);
