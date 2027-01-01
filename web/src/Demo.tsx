@@ -70,6 +70,7 @@ const here = () =>
 class DemoClient extends CountershotClient {
   protected override bindReads = true;
   private pending = 0;
+  private rotating = false;
   private changed: ((action: 'rotate' | 'refresh') => void) | null = null;
 
   setChangeHandler(handler: DemoClient['changed']) {
@@ -83,10 +84,25 @@ class DemoClient extends CountershotClient {
   // Switching roles rotates the visit's CSRF token. Keep it stable until
   // the current owner's edits have settled, even across page navigation.
   override async request<T>(path: string, options: RequestOptions = {}) {
+    if (this.rotating) throw new DOMException('Visit changing', 'AbortError');
     const rotate = path === '/api/demo/role' || path === '/api/demo/reset';
-    if (rotate || path === '/api/demo/add') {
+    if (rotate) {
+      // A read from the previous role can return 401 before the rotation
+      // reply arrives. Cancel it before sending the current token once.
+      this.rotating = true;
+      this.lifetime.abort();
+      this.lifetime = new AbortController();
+      try {
+        const response = await super.request<T>(path, options);
+        this.changed?.('rotate');
+        return response;
+      } finally {
+        this.rotating = false;
+      }
+    }
+    if (path === '/api/demo/add') {
       const response = await super.request<T>(path, options);
-      this.changed?.(rotate ? 'rotate' : 'refresh');
+      this.changed?.('refresh');
       return response;
     }
     if (!options.method || options.method === 'GET' || path.endsWith('/playback') || path.startsWith('/api/demo/'))
@@ -94,7 +110,8 @@ class DemoClient extends CountershotClient {
     if (++this.pending === 1) this.writing(true);
     try {
       const response = await super.request<T>(path, options);
-      if (/^\/api\/(grants|wishes)\b|^\/api\/reviews\/[^/]+\/decision$/.test(path)) this.changed?.('refresh');
+      if (path === '/api/solo/search' || /^\/api\/(grants|wishes)\b|^\/api\/reviews\/[^/]+\/decision$/.test(path))
+        this.changed?.('refresh');
       return response;
     } finally {
       if (--this.pending === 0) this.writing(false);
@@ -331,6 +348,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [closed, setClosed] = useState('');
+  const [switching, setSwitching] = useState(false);
   const drawing = page === 'events/drawing';
   const eventRoute = page.startsWith('events/') && !drawing;
   const harderRecording = data.role === 'a'
@@ -482,6 +500,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     : (workshopPending ?? 0) + privatePending;
   async function act(action: 'role' | 'reset' | 'add', choice?: string, destination?: string) {
     if (busy || (action === 'role' && writing)) return;
+    if (action === 'role') setSwitching(true);
     setBusy(true);
     setIssue('');
     try {
@@ -496,11 +515,14 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         location.reload();
       }
     } catch (e) {
+      setSwitching(false);
       setIssue(explain(e));
     } finally {
       setBusy(false);
     }
   }
+  if (switching && !closed)
+    return <main className="demo-wait"><Wordmark /><h1 role="status">Switching to {other}…</h1></main>;
   if (closed)
     return (
       <main className="demo-wait">

@@ -607,6 +607,57 @@ test('the optional harder recording needs its own consent and keeps the original
   }
 });
 
+test('a stale read cannot cancel the response switching Jo back to Alex', async ({ page }) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-stale-read-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const held = Promise.withResolvers<void>();
+  const switched = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  try {
+    await page.goto(demo.origin + '/#wishes');
+    await page.getByRole('button', { name: 'Add recordings as Jo' }).click();
+    const alex = page.getByRole('button', { name: 'Switch to Alex' });
+    await expect(alex).toBeVisible();
+    await page.route('**/api/demo/role', route => route.fulfill({
+      status: 403, json: { code: 'forbidden', message: 'Switch refused.', action: 'Check this visit.' },
+    }), { times: 1 });
+    await alex.click();
+    await expect(page.getByText(/Switch refused/)).toBeVisible();
+    await expect(alex).toBeEnabled();
+    // Deliver the previous role's denial before the successful rotation reply.
+    await page.route('**/api/demo/status', async route => {
+      held.resolve();
+      await switched.promise;
+      try {
+        await route.fulfill({ status: 401, json: {} });
+      } finally {
+        delivered.resolve();
+      }
+    }, { times: 1 });
+    await page.route('**/api/demo/role', async route => {
+      const response = await route.fetch();
+      switched.resolve();
+      await delivered.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await held.promise;
+    await alex.click();
+    await expect(page.getByText('Local test Alex')).toBeVisible();
+    await expect(page.getByText(/Prepared sample wish/)).toBeVisible();
+    await expect(page.locator('.demo-arrivals')).toHaveCount(0);
+    await page.route('**/api/demo/status', route => route.fulfill({ status: 401, json: {} }), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByRole('button', { name: 'Open sample' })).toBeVisible();
+    await expect(page.getByText(/Prepared sample wish/)).toHaveCount(0);
+  } finally {
+    switched.resolve();
+    delivered.resolve();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
 test('a late visitor poll cannot restore a previous role or an expired visit', async ({ page }, info) => {
   test.setTimeout(45000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-rotation-'));

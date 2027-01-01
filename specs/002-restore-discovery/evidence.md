@@ -25,6 +25,8 @@ The affected run passed 16 integration and 109 of 112 browser checks. Closing ca
 
 The first clean run stopped when T199 mistook an ISO timestamp ending in .555Z for the private Box fixture ID. Verified the timestamp against the database separately and retained the disclosure assertion across all remaining fields. All seven scoped search cases passed on retest. A second local walk also confirmed that another profile got 404 while the original approval was still valid.
 
+Corrective check after the first rollout. A stale read returning 401 before Jo’s role-change reply reproduced a false session end. The visit itself survived with both receipts and the revoked cut still inaccessible. Cancel outstanding reads before rotation, hide the outgoing controls and refresh the search allowance after a successful search. Eight focused phone and desktop cases passed including the original race, refused rotation, genuine lost session, late poll, reset and challenge. Recheck the replacement package and hosted role transition against the new revision.
+
 ## Guided sample and workspace
 
 Tour scrollbar follow-up on 1 January 2027. In Chrome at 1536 × 864 with a 1.25 device scale factor, the arrow on “Use the red mark” added 10 px of horizontal overflow. Removing it from layout reduced overflow to zero at all seven tested sizes, including 390 × 844 and 320 × 220. With native scrollbars enabled the shortest viewport retained vertical scrolling. Both web builds, focused lint and four desktop and emulated phone tour cases passed locally. Affected analysis selected all browser specs, so this check used the two affected journeys.
