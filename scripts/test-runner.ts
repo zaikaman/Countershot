@@ -72,28 +72,34 @@ function runToolAsync(
 }
 
 const DURATION_WEIGHTS: Record<string, number> = {
-  'release.test.js': 15.6,
-  'solo.test.js': 12.1,
-  'demo-service.test.js': 12.0,
-  'keepsake.test.js': 11.2,
-  'discovery.test.js': 10.8,
-  'cleanup.test.js': 10.2,
-  'event-films.test.js': 7.0,
-  'events.test.js': 6.0,
-  'cut.test.js': 5.8,
+  'demo-service.test.js': 70.0,
+  'demo-slots.test.js': 56.2,
+  'events.test.js': 45.1,
+  'solo.test.js': 25.0,
+  'event-films.test.js': 22.0,
+  'arrivals.test.js': 20.0,
+  'release.test.js': 16.0,
+  'keepsake.test.js': 12.0,
+  'discovery.test.js': 11.0,
+  'cleanup.test.js': 10.5,
+  'cut.test.js': 6.0,
   'closure.test.js': 5.6,
   'resume.test.js': 5.5,
   'sample-deploy.test.js': 5.3,
-  'arrivals.test.js': 5.0,
   'sample-isolation.test.js': 4.0,
   'evaluation.test.js': 3.1,
   'probe.test.js': 2.8,
+  'owner-box.test.js': 2.5,
+  'search.test.js': 2.5,
+  'guest-access.test.js': 2.4,
+  'operator.test.js': 2.2,
+  'workspace-upgrade.test.js': 11.8,
   'saves.test.js': 10.8,
   'reviews.test.js': 8.4,
+  'workspaces.test.js': 8.0,
   'model.test.js': 7.2,
   'box.test.js': 7.2,
   'placement.test.js': 5.9,
-  'workspaces.test.js': 4.3,
   'pinecone.test.js': 3.7,
   'grants.test.js': 3.4,
   'sample.test.js': 3.1,
@@ -222,7 +228,7 @@ function computeTargetInputs(target: 'server' | 'web' | 'web:sample' | 'sample' 
     };
   }
   const inputs = ['package-lock.json', 'tsconfig.json', 'tsconfig.web.json', 'web/vite.config.ts', 'web/index.html', 'web/opening.html'];
-  collectMatchingFiles('web/src', /\.(ts|tsx|js|mjs|css|html|svg|woff2)$/, inputs);
+  collectMatchingFiles('web/src', /\.(ts|tsx|js|mjs|css|html|svg|woff2|webp)$/, inputs);
   collectMatchingFiles('shared', /\.ts$/, inputs);
   const out =
     target === 'web'
@@ -400,23 +406,20 @@ async function runBrowserSpecs(
     const outB = path.join(distDir, 'browser-group-b.json');
     fs.rmSync(outA, { force: true });
     fs.rmSync(outB, { force: true });
-    const workspacesSpec = specs.filter((s) => s.endsWith('workspaces.spec.ts'));
-    const otherSpecs = specs.filter((s) => !s.endsWith('workspaces.spec.ts'));
+    const shardsScript = path.join(repoRoot, 'scripts', 'ci-shards.mjs');
     const workersA = Math.max(1, Math.floor(totalWorkers / 2));
     const workersB = Math.max(1, totalWorkers - workersA);
-    console.log(`Running browser (2 balanced groups: workspaces=${workersA}, other=${workersB}, total=${totalWorkers})...`);
+    console.log(`Running browser (2 LPT-balanced shards: a=${workersA}, b=${workersB}, total=${totalWorkers})...`);
     const [resA, resB] = await Promise.all([
-      runToolAsync(
-        playwrightBin,
-        npxBin,
-        ['playwright', 'test', `--workers=${workersA}`, '--reporter=json', ...workspacesSpec].filter((a, i) => !(i === 0 && fs.existsSync(playwrightBin) && a === 'playwright')),
-        { ...baseEnv, PLAYWRIGHT_JSON_OUTPUT_NAME: outA },
+      runCommandAsync(
+        process.execPath,
+        [shardsScript, 'browser', '--shard=1/2', `--workers=${workersA}`, '--reporter=json', `--out=${outA}`],
+        baseEnv,
       ),
-      runToolAsync(
-        playwrightBin,
-        npxBin,
-        ['playwright', 'test', `--workers=${workersB}`, '--reporter=json', ...otherSpecs].filter((a, i) => !(i === 0 && fs.existsSync(playwrightBin) && a === 'playwright')),
-        { ...baseEnv, PLAYWRIGHT_JSON_OUTPUT_NAME: outB },
+      runCommandAsync(
+        process.execPath,
+        [shardsScript, 'browser', '--shard=2/2', `--workers=${workersB}`, '--reporter=json', `--out=${outB}`],
+        baseEnv,
       ),
     ]);
     const stats = mergePlaywrightReports([outA, outB], browserProfilePath);

@@ -1,0 +1,313 @@
+import { spawnSync } from 'node:child_process';
+import console from 'node:console';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(scriptDir, '..');
+const playwrightCli = path.join(repoRoot, 'node_modules', '@playwright', 'test', 'cli.js');
+
+// Measured durations (seconds) keyed by normalized "<specFile>::<title>" so line shifts never break balancing.
+// Unknown/new tests fall back to DEFAULT_BROWSER_WEIGHT and are still assigned deterministically.
+export const BROWSER_WEIGHTS = {
+  'workspaces.spec.ts::public members invite multiple friends, keep one library and choose access per video': 72.0,
+  'workspaces.spec.ts::Box selections survive stale tabs and independently selected copies survive removal': 46.6,
+  'keepsake.spec.ts::T213 keyboard and touch review, refusal, playback, both formats and uncertain write': 46.0,
+  'workspaces.spec.ts::signup, private invite, independent consent, uploads, decision and synchronized playback': 42.8,
+  'review.spec.ts::T088 two owners trim, confirm, recover a lost reply, watch, revoke, decline and dismiss': 37.6,
+  'follow-up.spec.ts::T125 opt in, finish a miss, save another, late scheduled match, release and withdraw': 35.1,
+  'demo-entry.spec.ts::Try Countershot opens a separate populated visit and resumes without passing owner state': 34.2,
+  'workspaces.spec.ts::private event survives restart and only the confirmed audience can watch until withdrawal': 33.2,
+  'workspaces.spec.ts::a newer scan can reopen a private event draft but a membership revision cannot': 29.3,
+  'follow-up.spec.ts::US2 an independent account wake cold starts after the event pages close': 23.6,
+  'event-discovery.spec.ts::proactive event discovery enforces owner-only previews, declines, late-joiner denial and <2s revocation': 23.0,
+  'partners.spec.ts::V8 verified return, private Spanish draft, review, playback and withdrawal': 23.0,
+  'owners.spec.ts::T109 two owners, an approved portrait cut, synchronized controls and buffered denial': 22.7,
+  'owners.spec.ts::T109 stalled media expires separately from a late successful renewal': 21.1,
+  'sample.spec.ts::T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong view': 20.8,
+  'demo-entry.spec.ts::reset waits for a verified empty space and resumes after status interruptions': 17.8,
+  'guest-return.spec.ts::mobile guest enters via link/QR, rejects unsupported files in mixed batch, discovers match and returns via email to review and withdraw': 12.7,
+  'follow-up.spec.ts::US2 visitor arrivals finish with all tabs closed and keep one original private review': 12.1,
+  'owners.spec.ts::US3 no invite, automatic Box discovery, private questions, narrowing and disconnection': 11.7,
+  'follow-up.spec.ts::US2 visitor scheduled verification is separate from the Add to Box queue': 10.9,
+  'follow-up.spec.ts::T125 save, sign out, recover in a new zone, check and cancel': 8.1,
+  'workspaces.spec.ts::existing friends can upgrade a one-way connection without another link': 7.8,
+  'workspaces.spec.ts::a saved personal search explains its own decision and an automatic discovery claims none': 7.7,
+  'workspaces.spec.ts::account settings, recovery, session invalidation and restart': 7.4,
+  'request.spec.ts::two-profile opt-in, upload, moment search, waiting status and private Jo review (T057)': 6.0,
+  'owners.spec.ts::T109 reopen an approved pair outside the cut, switch during playback and return to Alex': 5.9,
+  'owners.spec.ts::T109 delayed mobile decoder catches up without restarting the shared cut': 5.6,
+  'workspaces.spec.ts::library search, private media isolation, delete confirmation, tab sign-out and responsive layout': 5.5,
+  'workspaces.spec.ts::guest can retry a rejected email, join explicitly and return through a fresh private link': 5.5,
+  'owners.spec.ts::T109 opening an older request restores its own recording and respects idle logout': 4.2,
+  'benchmark.spec.ts::T177 measures rendered requests and restores independent state with fixture providers': 4.2,
+  'follow-up.spec.ts::US2 cancellation or visit expiry during delivery stops a late private review': 4.1,
+  'review.spec.ts::T088 fractional-rate preview keeps both endpoints after a label edit and clears on sign-out': 3.9,
+  'workspaces.spec.ts::landing photos open into two views, reverse and support reduced motion': 3.5,
+  'partners.spec.ts::V8 account without providers keeps password entry and manual search': 3.3,
+  'workspaces.spec.ts::silent video survives reload with private playback and no sharing or sound search': 2.8,
+  'workspaces.spec.ts::owner batch recovers a lost receipt and keeps three distinct private videos': 2.6,
+  'session.spec.ts::owner sign-in, keyboard navigation, logout, cross-origin isolation and operation polling (T044)': 2.1,
+  'workspaces.spec.ts::a moment without a partner opens private search at the same instant': 1.8,
+  'demo-entry.spec.ts::slow sample admission has a deadline and waits for an explicit retry': 1.1,
+  'workspaces.spec.ts::opening prints appear before session lookup and release the page when ready': 0.6,
+};
+
+export const INTEGRATION_WEIGHTS = {
+  'demo-service.test.js': 70.0,
+  'demo-slots.test.js': 56.2,
+  'events.test.js': 45.1,
+  'solo.test.js': 25.0,
+  'event-films.test.js': 22.0,
+  'arrivals.test.js': 20.0,
+  'release.test.js': 16.0,
+  'keepsake.test.js': 12.0,
+  'discovery.test.js': 11.0,
+  'cleanup.test.js': 10.5,
+  'cut.test.js': 6.0,
+  'closure.test.js': 5.6,
+  'resume.test.js': 5.5,
+  'sample-deploy.test.js': 5.3,
+  'sample-isolation.test.js': 4.0,
+  'evaluation.test.js': 3.1,
+  'probe.test.js': 2.8,
+  'owner-box.test.js': 2.5,
+  'search.test.js': 2.5,
+  'guest-access.test.js': 2.4,
+  'operator.test.js': 2.2,
+};
+
+const DEFAULT_BROWSER_WEIGHT = 12.0;
+const DEFAULT_INTEGRATION_WEIGHT = 3.0;
+
+/**
+ * Longest-Processing-Time-first greedy bin packing.
+ * Every input item appears in exactly one shard, preserving deterministic order.
+ */
+export function partitionLpt(items, shardCount) {
+  if (!Number.isInteger(shardCount) || shardCount < 1) {
+    throw new Error(`Invalid shard count: ${shardCount}`);
+  }
+  const shards = Array.from({ length: shardCount }, () => ({ total: 0, items: [] }));
+  const ordered = [...items].sort((a, b) => b.weight - a.weight || a.key.localeCompare(b.key));
+  for (const item of ordered) {
+    let best = 0;
+    for (let i = 1; i < shards.length; i += 1) {
+      if (shards[i].total < shards[best].total) best = i;
+    }
+    shards[best].items.push(item);
+    shards[best].total += item.weight;
+  }
+  return shards;
+}
+
+/**
+ * Group Playwright specs by atomic "<file>:<line>" target so loop-generated tests
+ * sharing one line are never duplicated across shards.
+ */
+export function collectBrowserUnits(report, weights = BROWSER_WEIGHTS) {
+  const byTarget = new Map();
+  const walk = (suite, fallbackFile = '') => {
+    const file = (suite.file || fallbackFile).replaceAll('\\', '/');
+    for (const child of suite.suites ?? []) walk(child, file);
+    for (const spec of suite.specs ?? []) {
+      const specFile = (spec.file || file).replaceAll('\\', '/').replace(/^tests\/browser\//, '');
+      const relTarget = `tests/browser/${specFile}:${spec.line}`;
+      const matchKey = `${specFile}::${spec.title}`;
+      const perProject = weights[matchKey] ?? DEFAULT_BROWSER_WEIGHT;
+      const testCount = Math.max(1, (spec.tests ?? []).length);
+      const unitWeight = perProject * testCount;
+      const existing = byTarget.get(relTarget);
+      if (existing) {
+        existing.weight += unitWeight;
+        existing.count += testCount;
+        existing.titles.push(spec.title);
+      } else {
+        byTarget.set(relTarget, {
+          key: relTarget,
+          weight: unitWeight,
+          count: testCount,
+          titles: [spec.title],
+        });
+      }
+    }
+  };
+  for (const suite of report.suites ?? []) walk(suite);
+  return [...byTarget.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function parseShardArg(value) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value ?? '');
+  if (!match) throw new Error(`Invalid --shard value "${value}". Expected "<index>/<total>", e.g. 1/4.`);
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (index > total) throw new Error(`Shard index ${index} exceeds total ${total}.`);
+  return { index, total };
+}
+
+function getArg(args, name) {
+  const prefix = `${name}=`;
+  const inline = args.find((a) => a.startsWith(prefix));
+  if (inline) return inline.slice(prefix.length);
+  const idx = args.indexOf(name);
+  return idx >= 0 ? args[idx + 1] : undefined;
+}
+
+function assertComplete(units, shards) {
+  const seen = new Set();
+  for (const shard of shards) {
+    for (const item of shard.items) {
+      if (seen.has(item.key)) throw new Error(`Duplicate shard assignment for ${item.key}`);
+      seen.add(item.key);
+    }
+  }
+  if (seen.size !== units.length) {
+    throw new Error(`Shard partition mismatch: assigned ${seen.size} of ${units.length} units.`);
+  }
+}
+
+function runBrowser(args) {
+  const shard = parseShardArg(getArg(args, '--shard'));
+  const project = getArg(args, '--project');
+  const workers = getArg(args, '--workers') ?? '2';
+  const reporter = getArg(args, '--reporter') ?? 'list';
+  const outJson = getArg(args, '--out');
+  const outputDir = getArg(args, '--output');
+  const dryRun = args.includes('--dry-run');
+  if (!fs.existsSync(playwrightCli)) throw new Error(`Missing Playwright CLI at ${playwrightCli}`);
+
+  const listEnv = { ...process.env };
+  delete listEnv.PLAYWRIGHT_JSON_OUTPUT_NAME;
+  const listArgs = [playwrightCli, 'test', '--list', '--reporter=json'];
+  if (project) listArgs.push(`--project=${project}`);
+  const listed = spawnSync(process.execPath, listArgs, {
+    cwd: repoRoot,
+    env: listEnv,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (listed.status !== 0) {
+    process.stderr.write(listed.stderr || listed.stdout || 'Failed to list Playwright tests.\n');
+    process.exit(listed.status ?? 1);
+  }
+  const report = JSON.parse(listed.stdout);
+  const units = collectBrowserUnits(report);
+  if (units.length === 0) throw new Error('Playwright discovered zero browser tests.');
+  const shards = partitionLpt(units, shard.total);
+  assertComplete(units, shards);
+
+  const selected = shards[shard.index - 1];
+  const targets = selected.items.map((item) => item.key);
+  const testCount = selected.items.reduce((sum, item) => sum + item.count, 0);
+  const totalTests = units.reduce((sum, item) => sum + item.count, 0);
+  console.log(
+    `Browser shard ${shard.index}/${shard.total}${project ? ` (${project})` : ' (all projects)'}: ` +
+      `${testCount}/${totalTests} test(s) across ${targets.length} target(s), est=${selected.total.toFixed(1)}s`,
+  );
+  if (dryRun) {
+    for (const s of shards) {
+      const c = s.items.reduce((sum, item) => sum + item.count, 0);
+      console.log(`  [plan] shard ${shards.indexOf(s) + 1}/${shard.total}: ${c} test(s), est=${s.total.toFixed(1)}s`);
+    }
+    return;
+  }
+  if (targets.length === 0) {
+    console.log('No tests assigned to this shard; exiting cleanly.');
+    return;
+  }
+
+  const runArgs = [playwrightCli, 'test', `--workers=${workers}`, `--reporter=${reporter}`];
+  if (project) runArgs.push(`--project=${project}`);
+  if (outputDir) runArgs.push('--output', outputDir);
+  runArgs.push(...targets);
+
+  const env = { ...process.env };
+  if (!env.COUNTERSHOT_FFMPEG_THREADS) env.COUNTERSHOT_FFMPEG_THREADS = '1';
+  if (outJson) env.PLAYWRIGHT_JSON_OUTPUT_NAME = outJson;
+
+  const res = spawnSync(process.execPath, runArgs, {
+    cwd: repoRoot,
+    env,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (res.error) throw res.error;
+  process.exit(res.status ?? 1);
+}
+
+function collectIntegrationFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...collectIntegrationFiles(full));
+    else if (entry.isFile() && entry.name.endsWith('.test.js')) results.push(full);
+  }
+  return results.sort((a, b) => a.localeCompare(b));
+}
+
+function runIntegration(args) {
+  const shard = parseShardArg(getArg(args, '--shard'));
+  const concurrency = Number(getArg(args, '--concurrency') ?? '4');
+  const dryRun = args.includes('--dry-run');
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new Error(`Invalid --concurrency value: ${concurrency}`);
+  }
+  const files = collectIntegrationFiles(path.join(repoRoot, 'dist', 'tests', 'integration'));
+  if (files.length === 0) {
+    throw new Error('Discovered zero compiled integration test files under dist/tests/integration.');
+  }
+  const units = files.map((file) => ({
+    key: path.relative(repoRoot, file).replaceAll('\\', '/'),
+    file,
+    weight: INTEGRATION_WEIGHTS[path.basename(file)] ?? DEFAULT_INTEGRATION_WEIGHT,
+  }));
+  const shards = partitionLpt(units, shard.total);
+  assertComplete(units, shards);
+
+  const selected = shards[shard.index - 1];
+  const selectedFiles = selected.items.map((item) => item.file);
+  console.log(
+    `Integration shard ${shard.index}/${shard.total}: ${selectedFiles.length}/${files.length} file(s), ` +
+      `est=${selected.total.toFixed(1)}s (concurrency=${Math.min(concurrency, selectedFiles.length || 1)})`,
+  );
+  if (dryRun) {
+    for (const s of shards) {
+      console.log(
+        `  [plan] shard ${shards.indexOf(s) + 1}/${shard.total}: ${s.items.length} file(s), est=${s.total.toFixed(1)}s ` +
+          `[${s.items.slice(0, 3).map((x) => path.basename(x.key)).join(', ')}${s.items.length > 3 ? ', ...' : ''}]`,
+      );
+    }
+    return;
+  }
+  if (selectedFiles.length === 0) return;
+
+  const env = { ...process.env };
+  if (!env.COUNTERSHOT_FFMPEG_THREADS && concurrency > 1) env.COUNTERSHOT_FFMPEG_THREADS = '1';
+  const res = spawnSync(
+    process.execPath,
+    ['--test', `--test-concurrency=${Math.min(concurrency, selectedFiles.length)}`, ...selectedFiles],
+    {
+      cwd: repoRoot,
+      env,
+      stdio: 'inherit',
+      windowsHide: true,
+    },
+  );
+  if (res.error) throw res.error;
+  process.exit(res.status ?? 1);
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command === 'browser') runBrowser(rest);
+  else if (command === 'integration') runIntegration(rest);
+  else {
+    console.error('Usage: node scripts/ci-shards.mjs <browser|integration> --shard=<i>/<n> [options]');
+    process.exit(1);
+  }
+}

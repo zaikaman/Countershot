@@ -26,7 +26,7 @@ function Get-FastSha256([string]$FilePath) {
 }
 $hashes = foreach ($name in ($manifest | Sort-Object -Unique)) {
   if ($name -match '(^/|:|\\|(^|/)\.\.(/|$)|(^|/)\.env)' -or
-      $name -notmatch '\.(ts|tsx|js|mjs|ps1|py|css|html|sql|json|woff2|txt|jpg|svg|md|toml|dockerignore|Dockerfile|mp4)$' -or
+      $name -notmatch '\.(ts|tsx|js|mjs|ps1|py|css|html|sql|json|woff2|txt|jpg|webp|svg|md|toml|dockerignore|Dockerfile|mp4)$' -or
       ($name -match '^fixtures/party/' -and $name -cnotmatch '^fixtures/party/(manifest\.json|(room-0[123]|seat-0[12])\.(mp4|json))$') -or
       ($name -match '^fixtures/reveal/' -and $name -cnotmatch '^fixtures/reveal/(manifest\.json|(clue|guess|balloon)\.(mp4|json))$') -or
       ($name -match '^fixtures/visitor/' -and $name -cnotmatch '^fixtures/visitor/(manifest\.json|(clue|guess|balloon)\.(mp4|json))$') -or
@@ -226,16 +226,15 @@ try {
   )
   Invoke-LocalStage 'contract' @('run','test:contract') 'node'
   Invoke-LocalStage 'integration' @('run','test:integration') 'node'
-  Write-Host 'Running browser (2 balanced groups: workspaces=3, other=3)'
+  Write-Host 'Running browser (2 LPT-balanced shards: a=3, b=3)'
   $browserSw = [Diagnostics.Stopwatch]::StartNew()
-  $otherSpecs = @(Get-ChildItem (Join-Path $candidate 'tests/browser') -Filter '*.spec.ts' | Where-Object { $_.Name -ne 'workspaces.spec.ts' } | Sort-Object Name | ForEach-Object { 'tests/browser/' + $_.Name })
   $jsonA = Join-Path $root 'browser-a.json'
   $jsonB = Join-Path $root 'browser-b.json'
   $artA = Join-Path $root 'browser-artifacts-a'
   $artB = Join-Path $root 'browser-artifacts-b'
   Invoke-ParallelStages @(
-    @{ Stage='browser-workspaces'; Exe=$npx; Args=@('playwright','test','--workers=3','--reporter=json','--output',$artA,'tests/browser/workspaces.spec.ts'); Env=@{ PLAYWRIGHT_JSON_OUTPUT_NAME=$jsonA } },
-    @{ Stage='browser-other'; Exe=$npx; Args=(@('playwright','test','--workers=3','--reporter=json','--output',$artB) + $otherSpecs); Env=@{ PLAYWRIGHT_JSON_OUTPUT_NAME=$jsonB } }
+    @{ Stage='browser-a'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--shard=1/2','--workers=3','--reporter=json',("--out="+$jsonA),("--output="+$artA)) },
+    @{ Stage='browser-b'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--shard=2/2','--workers=3','--reporter=json',("--out="+$jsonB),("--output="+$artB)) }
   )
   $browserSw.Stop()
   $repA = Get-Content -LiteralPath $jsonA -Raw -Encoding UTF8 | ConvertFrom-Json
