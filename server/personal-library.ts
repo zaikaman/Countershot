@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writableStore, keepMedia, eraseMedia, stageMedia } from './store/cloud.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import express, { type Request } from 'express';
@@ -167,7 +168,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
         const key = m.role === role ? id : path.join(id, 'reverse');
         const file = path.join(root, key, role, 'store.sqlite');
         if (!fs.existsSync(file)) continue;
-        const store = new DatabaseSync(file);
+        const store = writableStore(file);
         try {
           atomic(store, () => {
             const current = getRecordingVersion(store, rec.versionId);
@@ -214,6 +215,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     friends: string[],
   ) {
     checkSize(user, uploaded.byteSize);
+    keepMedia(db, uploaded.finalPath);
     const p = uploaded.probe;
     const rec: RecordingVersionRecord & { captureMs?: number } = {
       ...(p.captureMs !== undefined ? { captureMs: p.captureMs } : {}),
@@ -287,6 +289,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     }
     let saved = false;
     try {
+      await stageMedia(uploaded.finalPath);
       owner(req);
       const fingerprint = digest(JSON.stringify([uploaded.sha256, perspectiveLabel, friends]));
       const prior = db
@@ -308,7 +311,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
       res.setHeader('ETag', '"' + rec.versionId + '"');
       return res.status(201).json(serialize({ ...rec, friends: rec.visualOnly ? [] : friends, revision: 1 }));
     } finally {
-      if (!saved) fs.rmSync(uploaded.finalPath, { force: true });
+      if (!saved) eraseMedia(db, uploaded.finalPath);
     }
   });
   router.use(strictJsonBody({ maxBytes: 131072 }));
@@ -345,7 +348,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
     const affected = atomic(db, () => {
       const keys = retire(user, rec, [], true);
       db.prepare('DELETE FROM personal_videos WHERE version_id=?').run(rec.versionId);
-      fs.rmSync(rec.privatePath, { force: true });
+      eraseMedia(db, rec.privatePath);
       return keys;
     });
     for (const key of affected) await reconcile(key);
@@ -373,7 +376,7 @@ export function personalLibrary(root: string, db: DatabaseSync, reconcile: (id: 
       const keys = retire(user, rec, [], true);
       retireDuplicates();
       db.prepare('DELETE FROM personal_videos WHERE username=? AND version_id=?').run(user, rec.versionId);
-      fs.rmSync(rec.privatePath, { force: true });
+      eraseMedia(db, rec.privatePath);
       return keys;
     });
     for (const key of affected) await reconcile(key);

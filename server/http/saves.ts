@@ -1,5 +1,6 @@
 import type { Express, RequestHandler, Router, Request } from 'express';
 import { randomUUID } from 'node:crypto';
+import { stageMedia, keepMedia } from '../store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ScopePeer } from '../agent/close.js';
@@ -187,10 +188,12 @@ async function prepareFilm(ctx: Context, s: Save) {
     check();
     fs.writeFileSync(input, bytes, { flag: 'wx', mode: 0o600 });
     const result = await renderFilm(source.privatePath, input, file, view.startA, t.durationMs, signal);
+    await stageMedia(file);
     await activeSource(ctx, t);
     await checkB(ctx, s);
     atomic(db, () => {
       check();
+      keepMedia(db, file);
       db.prepare("UPDATE saves SET digest=?,bytes=?,state='alex_review' WHERE id=?").run(
         result.digest,
         result.byteCount,
@@ -398,11 +401,13 @@ export function mountSaveExchange(app: Express, auth: RequestHandler, ctx: Conte
       fs.writeFileSync(file, film, { flag: 'wx', mode: 0o600 });
       const inspected = await inspectFilm(file, s.terms.durationMs, signal);
       if (inspected.digest !== digest || inspected.byteCount !== bytes) stale();
+      await stageMedia(file);
       const fresh = await currentB(ctx, s);
       await checkA(ctx, s, expected);
       atomic(db, () => {
         fresh.recheck();
         requireStage(db, clock(), s.id, 'offered');
+        keepMedia(db, file);
         db.prepare(
           "UPDATE saves SET digest=?,bytes=?,transfer_id=?,transfer_at=?,state='jo_review',retries=0,retry_at=NULL WHERE id=?",
         ).run(digest, bytes, decision, approvedAt, s.id);

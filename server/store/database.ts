@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { writableStore } from './cloud.js';
+import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 export const SCHEMA_VERSION = 7;
@@ -47,7 +48,7 @@ export function openRoleDatabase(options: OpenDatabaseOptions): RoleDatabaseHand
   const resolved = path.resolve(options.dbPath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
 
-  const db = new DatabaseSync(resolved);
+  const db = writableStore(resolved);
   const busyTimeout = Math.max(100, options.busyTimeoutMs ?? 5_000);
   db.exec(`PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = ${busyTimeout};`);
 

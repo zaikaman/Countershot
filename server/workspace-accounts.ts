@@ -1,5 +1,6 @@
 import { atomic } from './store/database.js';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { writableStore } from './store/cloud.js';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { ApiError } from './http/errors.js';
@@ -17,7 +18,7 @@ export const invalidInvite = () =>
   );
 
 export function accountDirectory(root: string) {
-  const db = new DatabaseSync(path.join(root, 'accounts.sqlite'));
+  const db = writableStore(path.join(root, 'accounts.sqlite'));
   try {
     db.exec('PRAGMA foreign_keys=ON');
     atomic(db, () => {

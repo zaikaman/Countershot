@@ -1,6 +1,6 @@
 import { nextWake, type Lease } from './reconciliation.js';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
+import { stageMedia, eraseMedia } from './store/cloud.js';
 import { Readable } from 'node:stream';
 import type { DatabaseSync } from 'node:sqlite';
 import express, { type Request } from 'express';
@@ -215,6 +215,7 @@ export function ownerBox(
         }
         throw e;
       }
+      await stageMedia(uploaded.finalPath);
       await s.verify(v);
       guard();
       const file = uploaded;
@@ -242,7 +243,7 @@ export function ownerBox(
       if (local) changed(!lease,user);
     } finally {
       stream.destroy();
-      if (uploaded && !keep) fs.rmSync(uploaded.finalPath, { force: true });
+      if (uploaded && !keep) eraseMedia(db, uploaded.finalPath);
     }
   }
   async function run(user: string, lease?: Lease) {

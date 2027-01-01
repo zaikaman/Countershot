@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { stageMedia, keepMedia, eraseMedia } from '../store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -201,6 +202,7 @@ export function mountRecordingUploadRoute(
           .digest('hex');
         let result;
         try {
+          await stageMedia(imported.finalPath);
           result = atomic(db, () => {
             // The session may have ended while uploading or probing the file.
             if (!liveSession(db, sess.tokenHash, clock())) {
@@ -255,6 +257,7 @@ export function mountRecordingUploadRoute(
               db.prepare(
                 "UPDATE search_generations SET state='preparing',verified_at=NULL,corpus=-1 WHERE collection=? AND retired_at IS NULL",
               ).run(collectionAlias);
+            keepMedia(db, imported.finalPath);
             const rec = registerRecordingVersion(options.db, options.clock(), {
               recordingId,
               collectionAlias,
@@ -285,10 +288,10 @@ export function mountRecordingUploadRoute(
             return { replay: false, serialized, versionId: rec.versionId };
           });
         } catch (error) {
-          fs.rmSync(imported.finalPath, { force: true });
+          eraseMedia(db, imported.finalPath);
           throw error;
         }
-        if (result.replay) fs.rmSync(imported.finalPath, { force: true });
+        if (result.replay) eraseMedia(db, imported.finalPath);
         if (replaceRecordingId) await reconcileScope(db, clock, options.peer);
         res.setHeader('ETag', `"${result.versionId}"`);
         res.status(201).setHeader('Content-Type', 'application/json; charset=utf-8').end(result.serialized);

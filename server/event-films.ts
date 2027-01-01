@@ -1,3 +1,4 @@
+import { stageMedia, keepMedia, eraseMedia } from './store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -75,7 +76,7 @@ export function retireDisabledFilms(root: string, db: DatabaseSync) {
   if (!fs.existsSync(dir)) return;
   check(fs.lstatSync(dir).isDirectory());
   for (const entry of fs.readdirSync(dir)) {
-    if (/^[a-f0-9-]{36}\.mp4$/.test(entry)) fs.rmSync(path.join(dir, entry), { force: true });
+    if (/^[a-f0-9-]{36}\.mp4$/.test(entry)) eraseMedia(db, path.join(dir, entry));
   }
 }
 
@@ -157,7 +158,7 @@ export function eventFilms(
   }
   function erase(id: string) {
     try {
-      fs.rmSync(file(id), { force: true });
+      eraseMedia(db, file(id));
     } catch {
       console.error('Private film cleanup will retry.');
     }
@@ -304,11 +305,13 @@ export function eventFilms(
       const bytes = await fs.promises.readFile(file(id));
       const hash = digest(bytes);
       check(s.partner || hash === own.hash);
+      await stageMedia(file(id));
       await sources(s);
       await provider.verify(t);
       guard();
       const expiry = Math.min(s.expiry, clock() + 3600000);
       const v = atomic(db, () => {
+        keepMedia(db, file(id));
         check(
           db
             .prepare(

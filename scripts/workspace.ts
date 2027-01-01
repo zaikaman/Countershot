@@ -1,3 +1,4 @@
+import { startStorage, stopStorage } from '../server/store/cloud.js';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../server/workspaces.js';
@@ -39,6 +40,7 @@ delete process.env.COUNTERSHOT_SMTP_PASSWORD;
 delete process.env.COUNTERSHOT_BOX_CLIENT_SECRET;
 delete process.env.COUNTERSHOT_BOX_EXPORT_CLIENT_SECRET;
 delete process.env.COUNTERSHOT_BOX_ENCRYPTION_KEY;
+await startStorage(root, process.env);
 // An outage must not strand previously planned wishes or block playback.
 await planner.verify().catch(() => console.error('Planner readiness unavailable. New plans require a verified response.'));
 const service = createWorkspaces(
@@ -61,7 +63,7 @@ const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
 server.headersTimeout = 15000;
 server.requestTimeout = 180000;
 function close() {
-  server.close(() => void service.stop().finally(closeDefaultAnalysisWorkerPool));
+  server.close(() => void service.stop().finally(closeDefaultAnalysisWorkerPool).finally(stopStorage));
 }
 process.once('SIGINT', close);
 process.once('SIGTERM', close);

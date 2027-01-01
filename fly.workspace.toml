@@ -7,6 +7,7 @@ kill_timeout = "30s"
   dockerfile = "infra/workspace.Dockerfile"
 
 [env]
+  COUNTERSHOT_STORAGE = "managed"
   COUNTERSHOT_ORIGIN = "https://countershot.fly.dev"
   COUNTERSHOT_REGISTRATION = "public"
   # Credentials, client and private audit routing are staged separately in Fly secrets.
@@ -22,7 +23,7 @@ kill_timeout = "30s"
 
 [[mounts]]
   source = "countershot_data"
-  destination = "/data"
+  destination = "/legacy"
   initial_size = "3gb"
   snapshot_retention = 7
 
@@ -39,7 +40,7 @@ kill_timeout = "30s"
   [[http_service.checks]]
     interval = "15s"
     timeout = "5s"
-    grace_period = "15s"
+    grace_period = "120s"
     method = "GET"
     path = "/health"
     [http_service.checks.headers]

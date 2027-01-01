@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { stageMedia, keepMedia } from '../store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -133,10 +134,12 @@ export async function preparePreview(
       source.privatePath,
       actual.startMs,
     );
+    await stageMedia(file);
     const check = await authorize(ctx, { ...input, revision });
     atomic(db, () => {
       check.recheck();
       currentReview(db, id, revision);
+      keepMedia(db, file);
       const finalTerms = { ...terms, ...actual, startRelMs: verified.startRelMs, durationMs: verified.durationMs };
       if (
         !db

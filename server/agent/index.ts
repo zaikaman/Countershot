@@ -3,6 +3,7 @@ import { extractPcmWindow } from '../media/audio.js';
 import { getDefaultAnalysisWorkerPool } from '../media/analysis-worker.js';
 import { EXTRACTOR_VERSION } from '../media/features.js';
 import { MediaError } from '../media/limits.js';
+import { keepMedia, stageMedia } from '../store/cloud.js';
 import { downloadVersion } from '../integrations/box-download.js';
 import { verifyVersion, type BoxSource } from '../integrations/box.js';
 import { getLocalIndexOnB, upsertLocalIndexOnB } from '../store/features.js';
@@ -98,8 +99,10 @@ export async function indexObserved(
     let rec = o.local_version ? getRecordingVersion(db, o.local_version) : null;
     if (!rec) {
       const copy = await downloadVersion(db, clock, source, o, live);
+      await stageMedia(copy.privatePath);
       rec = atomic(db, () => {
         live();
+        keepMedia(db, copy.privatePath);
         const row = registerRecordingVersion(db, clock(), {
           ...copy,
           recordingId: 'import-' + o.id,

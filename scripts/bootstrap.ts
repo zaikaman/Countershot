@@ -1,3 +1,4 @@
+import { keepBootstrap } from '../server/store/cloud.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,6 +177,7 @@ export function bootstrapLocalStores(options: {
   fs.mkdirSync(path.dirname(bootstrapFile), { recursive: true });
   fs.writeFileSync(bootstrapFile, `${JSON.stringify(material, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 
+  keepBootstrap(bootstrapFile);
   return { created: true, preserved: false, dataRoot, bootstrapFile };
 }
 
@@ -206,6 +208,7 @@ export function renewInvitations(rawRoot: string): void {
       fs.writeFileSync(temp, `${JSON.stringify(material, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
       for (const store of stores) store.db.exec('COMMIT');
       fs.renameSync(temp, privateFile);
+      keepBootstrap(privateFile);
     } finally {
       fs.rmSync(temp, { force: true });
     }
@@ -264,6 +267,7 @@ export function rotateCredentials(options: {
   };
   existing.rotatedAt = nowIso;
   fs.writeFileSync(bootstrapFile, `${JSON.stringify(existing, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  keepBootstrap(bootstrapFile);
 
   return { rotatedRoles: roles, rotatedAt: nowIso };
 }

@@ -1,6 +1,7 @@
 import { nextWake, type Lease, type Outcome } from './reconciliation.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { stageMedia, keepMedia, eraseMedia } from './store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request } from 'express';
@@ -250,7 +251,7 @@ export function eventService(
       AND NOT EXISTS (SELECT 1 FROM event_clips WHERE wish=event_wishes.id AND state='approved')`).run();
     for (const { file } of many<{ file: string }>('SELECT file FROM event_erasure')) {
       try {
-        fs.rmSync(filePath(file), { force: true });
+        eraseMedia(db, filePath(file));
         db.prepare('DELETE FROM event_erasure WHERE file=?').run(file);
       } catch {
         console.error('Event removal will retry.');
@@ -1093,20 +1094,20 @@ export function eventService(
         v.privatePath,
         startMs,
       );
+      await stageMedia(dest);
       current(await recordingIsIntact(v));
       self(req);
       owned(clip(c.id), user, c.revision);
-      current(
-        db
-          .prepare(
-            'UPDATE event_clips SET start=?,end=?,file=?,hash=?,revision=revision+1 WHERE id=? AND revision=?',
-          )
-          .run(startMs, endMs, filename, result.digest, c.id, c.revision).changes,
-      );
+      atomic(db, () => {
+        keepMedia(db, dest);
+        current(db.prepare(
+          'UPDATE event_clips SET start=?,end=?,file=?,hash=?,revision=revision+1 WHERE id=? AND revision=?',
+        ).run(startMs, endMs, filename, result.digest, c.id, c.revision).changes);
+      });
       retained = true;
     } finally {
       working.delete(c.id);
-      if (!retained) fs.rmSync(dest, { force: true });
+      if (!retained) eraseMedia(db, dest);
     }
   }
   const router = express.Router();

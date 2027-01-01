@@ -1,4 +1,5 @@
 import { atomic } from './store/database.js';
+import { stageMedia, keepMedia, eraseMedia } from './store/cloud.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -84,7 +85,7 @@ export function groupSharing(
     save(g);
     for (const row of files(g.id)) {
       try {
-        fs.rmSync(path.join(dir, String(row.file)), { force: true });
+        eraseMedia(db, path.join(dir, String(row.file)));
         db.prepare('DELETE FROM moment_previews WHERE id=? AND camera=?').run(g.id, row.camera!);
       } catch {
         /* maintenance retries after any open file closes */
@@ -266,7 +267,7 @@ export function groupSharing(
   );
   for (const file of fs.readdirSync(dir))
     if (/^[a-f0-9-]{36}\.mp4$/.test(file) && !referenced.has(file))
-      fs.rmSync(path.join(dir, file), { force: true });
+      eraseMedia(db, path.join(dir, file));
 
   async function create(user: string, body: unknown, auth: () => void) {
     const { version, instant, grants } = assertExactKeys(body, ['version', 'instant', 'grants']);
@@ -404,11 +405,15 @@ export function groupSharing(
             input.file,
             c.start,
           );
+          await stageMedia(dest);
           auth();
           if (load(g.id, user).status === 'ended') return deny();
-          db.prepare('INSERT INTO moment_previews VALUES(?,?,?,?)').run(g.id, i, file, result.digest);
+          atomic(db, () => {
+            keepMedia(db, dest);
+            db.prepare('INSERT INTO moment_previews VALUES(?,?,?,?)').run(g.id, i, file, result.digest);
+          });
         } catch (err) {
-          fs.rmSync(dest, { force: true });
+          eraseMedia(db, dest);
           if (err instanceof ApiError) throw err;
           console.error('Group preview failed', err instanceof Error ? err.name : 'error');
           throw new ApiError(

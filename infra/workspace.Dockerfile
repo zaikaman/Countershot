@@ -40,12 +40,12 @@ RUN --network=none --mount=type=bind,source=dist/models,target=/assets \
 COPY scripts/memory-models.py scripts/owner-worker.py scripts/
 # An unmounted rehearsal needs the same parent traversal as a fresh volume.
 # Create it before the runtime process sets its private umask.
-RUN mkdir -p /data && chmod 0711 /data
+RUN mkdir -p /data && chown node:node /data && chmod 0711 /data
 COPY --from=deps /app/node_modules node_modules
 ENV PORT=8080 NODE_ENV=production COUNTERSHOT_WORKSPACES=/data/workspaces
 ENV COUNTERSHOT_OWNER_SEARCH=isolated COUNTERSHOT_MEMORY_PYTHON=/usr/local/bin/python3.12 COUNTERSHOT_MEMORY_MODELS=/opt/countershot/models
 EXPOSE 8080
-# The volume mounts as root. Only the private workspace directory belongs to Node.
+# The original volume stays at /legacy. The account cache lives on the ephemeral root.
 CMD ["sh","-ec","umask 077; mkdir -p \"$COUNTERSHOT_WORKSPACES\"; chown node:node \"$COUNTERSHOT_WORKSPACES\"; exec gosu node node --max-old-space-size=384 dist/scripts/workspace.js"]
 
 FROM base AS runtime

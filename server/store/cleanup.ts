@@ -5,6 +5,7 @@ import type { Observation } from './scans.js';
 import path from 'node:path';
 import { purgeFeaturesForScope } from './features.js';
 import crypto from 'node:crypto';
+import { eraseMedia } from './cloud.js';
 import fs from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -154,7 +155,7 @@ export async function runCleanupSweep(
         const filePath = item.targetRef.slice('file:'.length);
         if (renderJobs.has(filePath)) throw Error('Waiting for renderer to stop');
         if (fs.existsSync(filePath)) {
-          fs.rmSync(filePath, { force: true });
+          eraseMedia(db, filePath);
         }
       }
 
