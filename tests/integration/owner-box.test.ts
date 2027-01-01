@@ -4,6 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { ownerBoxCatalog } from '../../server/integrations/owner-box-catalog.js';
 import { createWorkspaces } from '../../server/workspaces.js';
+import type { Partners } from '../../server/integrations/partners.js';
+import { adapterOrigin } from '../../server/integrations/speech-transport.js';
+import type { SpeechStatus } from '../../shared/memory.js';
 import { plannerConsentId } from '../../server/agent/planner.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import type { SoloResult, SoloState } from '../../shared/solo.js';
@@ -199,7 +202,7 @@ test('nested roots collapse, cursor resumes after restart, partial pages never r
   for (let i = 0; i < 5; i++) if (await catalog.step('a')) break;
   assert.equal(catalog.snapshot('a').videos.length, 0);
 });
-async function connectedWorkspace(t: TestContext) {
+async function connectedWorkspace(t: TestContext, partners: Partners = {}) {
   const { p, controls, video } = tree();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-owner-box-'));
   const { createServer } = await import('node:http');
@@ -215,7 +218,7 @@ async function connectedWorkspace(t: TestContext) {
       plans++;
       return testPlanner.relay!(signals, signal);
     },
-  });
+  }, undefined, undefined, undefined, partners);
   let workspace = open();
   server.on('request', workspace.app);
   async function restart(edit?: (db: DatabaseSync) => void) {
@@ -437,6 +440,64 @@ test('upgrading Box receipts keeps one private copy and checks its alternative a
   assert.equal((await call('box/disconnect', {revision: next.revision})).status, 200);
   assert.equal((await library()).length, 0);
 });
+test('Box scope loss blocks a private speech hit and reimport cannot restore draft consent', async t => {
+  let sends = 0;
+  const { first, call, controls, plans, restart } = await connectedWorkspace(t, { speech: {
+    transport: 'sprite', origin: adapterOrigin, signingKey: 'a'.repeat(64), token: 'proxy', seconds: 40,
+    send: async url => {
+      sends++;
+      assert.equal(url, adapterOrigin + '/speech');
+      return Response.json({ results: { channels: [{ alternatives: [{
+        transcript: 'privado', words: [{ word: 'privado', start: 1, end: 1.5 }],
+      }] }] } });
+    },
+  } });
+  const sync = async (expected: string) => {
+    const status = async () => (await call('box')).json() as Promise<ImportStatus>;
+    for (let i = 0; i < 150 && (await status()).phase === 'checking'; i++) await delay(40);
+    const current = await status();
+    assert.equal(current.phase, expected);
+    return current;
+  };
+  const scope = (revision: string, exclude: string[]) => call('box/scope', { revision, roots: ['10'], exclude });
+  const memory = async () => (await (await call('solo')).json() as SoloState).memory!;
+  const version = async () =>
+    (await (await call('recordings')).json() as { items: { versionId: string }[] }).items[0]!.versionId;
+  assert.equal((await scope(first.revision, [])).status, 200);
+  const current = await sync('current');
+  assert.equal(current.imported, 1);
+  assert.equal(sends, 0);
+  const route = 'solo/memory/speech';
+  const input = { action: 'deepgram', versionId: await version(), revision: '', phrase: '', language: 'es' };
+  const draft = await (await call(route, input)).json() as SpeechStatus;
+  const find = { ...input, action: 'find', revision: draft.items[0]!.revision, phrase: 'privado' };
+  assert.deepEqual((await (await call(route, find)).json() as { hits: number[] }).hits, [1000]);
+  assert.doesNotMatch(JSON.stringify(await memory()), /privado/);
+  controls.offline = true;
+  assert.equal((await call('box/check', { revision: current.revision })).status, 200);
+  await sync('retry');
+  assert.equal((await memory()).paused, true);
+  assert.equal((await call(route, find)).status, 409);
+  controls.offline = false;
+  assert.equal((await scope(current.revision, ['folder:11'])).status, 200);
+  const narrowed = await sync('current');
+  assert.equal(narrowed.imported, 0);
+  assert.deepEqual((await memory()).speech!.items, []);
+  await restart(db => {
+    assert.equal(db.prepare('SELECT count(*) n FROM private_speech').get()!.n, 0);
+    assert.equal(db.prepare('SELECT seconds FROM speech_usage').get()!.seconds, 20);
+  });
+  assert.equal((await scope(narrowed.revision, [])).status, 200);
+  assert.equal((await sync('current')).imported, 1);
+  const replacement = await version();
+  assert.notEqual(replacement, input.versionId);
+  assert.deepEqual((await memory()).speech!.items, []);
+  assert.equal((await call(route, find)).status, 409);
+  assert.equal((await call(route, { ...find, versionId: replacement })).status, 409);
+  assert.equal(sends, 1);
+  assert.equal(plans(), 0);
+});
+
 test('authenticated workspace imports a pinned MP4 privately and withdraws only its copy on disconnect', async (t) => {
   const { first, call, p, controls, plans } = await connectedWorkspace(t);
   assert.equal((await call('box/scope', { revision: null, roots: ['10'], exclude: [] })).status, 409);
