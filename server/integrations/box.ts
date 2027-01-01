@@ -76,7 +76,9 @@ export function nextMarker(page: Record<string, unknown>, limit: number) {
   if (page.next_marker === undefined && page.limit === limit && !('offset' in page)) return null;
   return page.next_marker;
 }
-export async function verifyBox(source: BoxSource) {
+export const boxPrivacyFields =
+  'owned_by,item_status,shared_link,has_collaborations,is_externally_owned,is_accessible_via_shared_link';
+export async function verifyBox(source: BoxSource, privateInput = false) {
   const found = await source.discover().catch(() => {
     throw new BoxFailure('setup');
   });
@@ -93,10 +95,13 @@ export async function verifyBox(source: BoxSource) {
     throw new BoxFailure('account');
   const [account, folder] = await Promise.all([
     json(source, 'users/me?fields=id'),
-    json(source, 'folders/' + source.folder + '?fields=id,type'),
+    json(source, 'folders/' + source.folder + '?fields=id,type' + (privateInput
+      ? ',parent,permissions,' + boxPrivacyFields
+      : '')),
   ]);
   if (account?.id !== source.account) throw new BoxFailure('account');
   if (folder?.id !== source.folder || folder.type !== 'folder') throw new BoxFailure('restricted');
+  return folder;
 }
 export function binding(db: DatabaseSync, pair: string, source?: BoxSource) {
   const b = db.prepare('SELECT * FROM box_bindings WHERE pair=?').get(pair);

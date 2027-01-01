@@ -7,7 +7,7 @@ import path from 'node:path';
 import { demoApplication } from '../../server/demo/service.js';
 import { DEFAULT_MEDIA_LIMITS } from '../../server/media/limits.js';
 import { readFixtures } from '../../server/store/fixtures.js';
-import { clearedMedia } from '../../server/demo/inputs.js';
+import { clearedMedia, requireEmptyInput } from '../../server/demo/inputs.js';
 import { findAngle, indexVideo } from '../../server/personal-match.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { testFolder } from '../support/demo-box.js';
@@ -107,6 +107,27 @@ test('cleared discovery, waiting and review windows have independent camera evid
   }
 });
 
+test('visitor admission checks fresh ownership and sharing in one folder read before listing', async () => {
+  const { box, flags } = testFolder();
+  const request = box.request;
+  let reads = 0, listings = 0;
+  box.request = async (url, init) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith('/folders/' + box.folder)) {
+      reads++;
+      assert.match(target.searchParams.get('fields')!, /has_collaborations/);
+    }
+    if (target.pathname.endsWith('/items')) listings++;
+    return request(url, init);
+  };
+  await requireEmptyInput(box);
+  assert.equal(reads, 1);
+  flags.shared = true;
+  await assert.rejects(requireEmptyInput(box));
+  assert.equal(reads, 2);
+  assert.equal(listings, 1);
+});
+
 type Session = DemoProgress & {
   csrf: string;
   choices: { preview: string }[];
@@ -156,7 +177,23 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
     assert.equal(JSON.stringify(data).includes('sprite.internal'), false);
     return { ...data, cookie: response.headers.get('set-cookie')?.split(';')[0] ?? cookie };
   };
-  const [one, two] = await Promise.all([start(), start()]);
+  const opening = await call('demo/start', '', '', { opening: true });
+  assert.equal(opening.status, 200);
+  assert.equal(opening.headers.get('content-encoding'), null);
+  const provisional = await opening.json() as Omit<Session, 'current'> & { current: string; prepared?: unknown };
+  assert.equal(provisional.current, 'preparing');
+  assert.equal(provisional.role, 'a');
+  assert.equal(provisional.prepared, undefined);
+  assert.deepEqual(provisional.event, []);
+  assert.deepEqual(provisional.checks, []);
+  const cookie = opening.headers.get('set-cookie')!.split(';')[0]!;
+  assert.equal((await call('demo/session', cookie)).status, 401);
+  const [ready, two] = await Promise.all([call('demo/session', cookie, provisional.csrf), start()]);
+  assert.equal(ready.status, 200);
+  const one = { ...await ready.json() as Session, cookie };
+  assert.equal(one.csrf, provisional.csrf);
+  assert.deepEqual(one.catalog.recordings, provisional.catalog.recordings);
+  assert.equal((await call('demo/session', two.cookie, provisional.csrf)).status, 401);
   const events = async (v: typeof one) => {
     const response = await call('events', v.cookie, v.csrf);
     assert.equal(response.status, 200);
@@ -195,9 +232,17 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
     assert.equal(original.status, 200);
     await original.body!.cancel();
   }
-  assert.equal((await call('demo/role', one.cookie, one.csrf, { role: 'b' })).status, 200);
+  const changed = await call('demo/role', one.cookie, one.csrf, { role: 'b', open: true });
+  assert.equal(changed.status, 200);
+  const jo = await changed.json() as Session & { initial?: unknown; openingState?: unknown };
+  assert.equal(jo.role, 'b');
+  assert.equal(jo.initial, undefined);
+  assert.equal(jo.openingState, undefined);
+  assert.notEqual(jo.csrf, one.csrf);
+  assert.equal((await call('demo/session', one.cookie, one.csrf)).status, 401);
   assert.equal((await call('demo/reset', one.cookie, one.csrf, {})).status, 403);
   const switched = await start(one.cookie);
+  assert.equal(switched.csrf, jo.csrf);
   assert.equal(switched.catalog.recordings.length, 2);
   assert.equal(switched.catalog.challenge, undefined);
   assert.equal((await call('demo/add', switched.cookie, switched.csrf, { choice: 'guess' })).status, 403);

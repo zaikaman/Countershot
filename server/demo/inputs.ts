@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { BoxFailure, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } from '../integrations/box.js';
+import { BoxFailure, boxPrivacyFields, json, nextMarker, pinnedBytes, verifyBox, type BoxSource } from '../integrations/box.js';
 import { sendMultipart } from '../integrations/box-upload.js';
 import { safeGateway } from '../integrations/discovery.js';
 import { demoGateways, inventory, type DemoBindings } from './gateway.js';
@@ -100,8 +100,6 @@ export async function liveProviders(settings: DemoSettings, cleanup?: DemoBox['c
   return { boxes, index };
 }
 
-const privacy =
-  'owned_by,item_status,shared_link,has_collaborations,is_externally_owned,is_accessible_via_shared_link';
 function privateTo(box: BoxSource, row: Record<string, unknown>) {
   return (
     (row.owned_by as { id?: string })?.id === box.account &&
@@ -114,8 +112,8 @@ function privateTo(box: BoxSource, row: Record<string, unknown>) {
 }
 async function checkFolder(box: BoxSource) {
   requireSafe(!box.simulated && !box.output);
-  await verifyBox(box);
-  const f = await json(box, 'folders/' + box.folder + '?fields=id,type,parent,permissions,' + privacy);
+  // Read the identity and sharing fields from the same fresh folder response.
+  const f = await verifyBox(box, true);
   requireSafe(
     f &&
       f.id === box.folder &&
@@ -146,7 +144,7 @@ interface Intent {
 const filename = (i: Intent) => 'arrival-' + i.id + '.mp4';
 type Media = Awaited<ReturnType<typeof clearedMedia>>;
 type Check = () => void;
-const columns = 'id,type,parent,name,file_version,size,etag,permissions,' + privacy;
+const columns = 'id,type,parent,name,file_version,size,etag,permissions,' + boxPrivacyFields;
 
 // The database and Box folder are dedicated to one visitor generation. A write is
 // never retried blindly. A lost acknowledgement is reconciled against its unique name.

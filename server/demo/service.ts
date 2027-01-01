@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { assertSafeBootstrapRoot } from '../../scripts/bootstrap.js';
@@ -101,7 +102,9 @@ export async function demoApplication(
   let closing = false;
   const expiry = setInterval(() => counters.clear(), 60000);
   expiry.unref();
-  async function boot(v: Visit) {
+  type Library = Awaited<ReturnType<typeof preparedLibrary>>;
+  const openings = new Map<string, Library>();
+  async function boot(v: Visit, show?: (library: Library) => void) {
     const live = () => slots.assert(v, false);
     live();
     const model = meter ? meter.visit(v.generation) : testModel;
@@ -111,23 +114,41 @@ export async function demoApplication(
     if (!fs.existsSync(folder)) await requireEmptyInput(boxes[v.slot]!);
     live();
     const owner = await openOwners(folder, boxes[v.slot]!, index, media, live, clock, model);
+    let library: Library | undefined;
     try {
+      // Only an admitted new Alex can start the original countdown while
+      // the pair and wish are prepared. Keep both metered plans in order.
+      if (show) {
+        library = await preparedLibrary(folder, media, v.expiry, clock, model);
+        slots.assert(v);
+        openings.set(v.generation, library);
+        show(library);
+      }
       const pairAlias = await owner.prepare();
       const initial = await owner.prepareWish(pairAlias, v.expiry);
       live();
-      const library = await preparedLibrary(folder, media, v.expiry, clock, model);
-      return { owner, library, pairAlias, initial };
+      library ??= await preparedLibrary(folder, media, v.expiry, clock, model);
+      live();
+      const prepared = library.prepareEvent();
+      return { owner, library, pairAlias, initial, prepared };
     } catch (error) {
-      await owner.cluster.stop();
+      openings.delete(v.generation);
+      try {
+        await library?.stop();
+      } finally {
+        await owner.cluster.stop();
+      }
       throw error;
+    } finally {
+      openings.delete(v.generation);
     }
   }
   const running = new Map<string, ReturnType<typeof boot>>();
-  function handle(v: Visit) {
+  function handle(v: Visit, show?: (library: Library) => void) {
     slots.assert(v, false);
     const existing = running.get(v.generation);
     if (existing) return existing;
-    const promise = boot(v).catch((err) => {
+    const promise = boot(v, show).catch((err) => {
       running.delete(v.generation);
       throw err;
     });
@@ -289,7 +310,7 @@ export async function demoApplication(
     let secret = raw;
     const read = ['GET', 'HEAD'].includes(req.method);
     if (req.path === '/demo/start' && req.method === 'POST') {
-      assertExactKeys(req.body, []);
+      assertExactKeys(req.body, req.body?.opening === true ? ['opening'] : []);
       let prior: Visit | undefined;
       try {
         prior = slots.get(secret);
@@ -322,20 +343,24 @@ export async function demoApplication(
         });
       }
     }
-    const v = slots.get(secret);
-    const csrf = digest([secret, v.generation, v.revision].join('/'));
+    let v = slots.get(secret);
+    const token = (visit: Visit) => digest([secret, visit.generation, visit.revision].join('/'));
+    let csrf = token(v);
     const preview = (id: string) => digest([csrf, 'preview', id].join('/'));
     if (read && req.get('x-csrf-token') && req.get('x-csrf-token') !== csrf) throw denied();
+    if (req.path === '/demo/session' && req.get('x-csrf-token') !== csrf) throw denied();
     if (!read && req.path !== '/demo/start' && req.get('x-csrf-token') !== csrf) throw forbidden();
     limit(
       v.generation + (read ? '/read' : req.path.endsWith('/playback') ? '/play' : '/write'),
       read ? 480 : req.path.endsWith('/playback') ? 240 : 45,
     );
-    if (req.path === '/demo/role' && req.method === 'POST') {
-      const { role } = assertExactKeys(req.body, ['role']);
+    const switchRole = req.path === '/demo/role' && req.method === 'POST';
+    if (switchRole) {
+      const { role, open } = assertExactKeys(req.body, req.body?.open === true ? ['role', 'open'] : ['role']);
       if (role !== 'a' && role !== 'b') throw forbidden();
-      slots.change(v, role);
-      return res.json({ changed: true });
+      v = slots.change(v, role);
+      if (!open) return res.json({ changed: true });
+      csrf = token(v);
     }
     if (req.path === '/demo/reset' && req.method === 'POST') {
       assertExactKeys(req.body, []);
@@ -363,19 +388,37 @@ export async function demoApplication(
       release();
     });
     try {
-      const { owner, library, pairAlias, initial } = await handle(v).catch((error) => {
+      const opening = openings.get(v.generation);
+      if (opening && read && v.role === 'a' && v.revision === 1) {
+        const original = /^\/recordings\/([\w-]+)\/media$/.exec(req.path);
+        if (original && opening.serve(req, res, 'a', original[1]!, true)) return;
+      }
+      const start = req.path === '/demo/start' && req.method === 'POST';
+      const show = start && secret !== raw && req.body.opening === true
+        ? (library: Library) => {
+            res.json({
+              current: 'preparing', role: v.role, revision: v.revision, expiry: v.expiry, csrf,
+              live: mode === live, accountOrigin: localAccountOrigin, catalog: library.catalog('a'),
+              checks: [], choices: [], event: [], openingState: library.state('a'),
+            });
+          }
+        : undefined;
+      const instance = await handle(v, show).catch((error) => {
         // A failed first boot must not consume a slot for the entire visit.
         if (req.path === '/demo/start' && secret !== raw) {
-          slots.retire(v);
+          try { slots.retire(v); } catch { /* Already reset or expired. */ }
           setImmediate(tick);
         }
+        if (res.headersSent) return;
         throw error;
       });
+      if (!instance || res.headersSent) return;
+      const { owner, library, pairAlias, initial, prepared } = instance;
       slots.assert(v);
       const role = v.role;
       const progress = () => visibleChecks(owner, v, clock(), meter?.remaining(v.generation));
       const records = listOwnerRecordings(owner.cluster.stores[role].db, role);
-      if (req.path === '/demo/start' && req.method === 'POST') {
+      if (start || switchRole || (req.path === '/demo/session' && read)) {
         return res.json({
           ...progress(),
           live: mode === live,
@@ -385,7 +428,9 @@ export async function demoApplication(
           attribution: media.attribution,
           staging: media.staging,
           catalog: library.catalog(role),
-          prepared: library.prepared,
+          openingState: req.path === '/demo/session' && role === 'a' && v.revision === 1
+            ? library.state(role) : undefined,
+          prepared,
           initial: role === 'a' ? initial : undefined,
           pairAlias: role === 'a' ? pairAlias : undefined,
           event:
@@ -560,7 +605,26 @@ export async function demoApplication(
       return res.sendStatus(404);
     next();
   });
-  app.use(express.static(path.resolve('dist/web-demo'), { dotfiles: 'deny', cacheControl: false }));
+  // Compress only the two public build assets. Keep private JSON and all
+  // media outside compression, including range responses and auth errors.
+  const web = path.resolve('dist/web-demo');
+  const compressed = new Map<string, Buffer>();
+  app.use((req, res, next) => {
+    if (!/^\/assets\/[\w-]+\.(?:js|css)$/.test(req.path) || !['GET', 'HEAD'].includes(req.method))
+      return next();
+    res.vary('Accept-Encoding');
+    if (req.get('range') || !req.get('accept-encoding') || req.acceptsEncodings('br', 'identity') !== 'br')
+      return next();
+    let bytes = compressed.get(req.path);
+    if (!bytes) {
+      const file = path.join(web, req.path);
+      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return next();
+      bytes = brotliCompressSync(fs.readFileSync(file), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
+      compressed.set(req.path, bytes);
+    }
+    res.type(path.extname(req.path)).set('Content-Encoding', 'br').send(bytes);
+  });
+  app.use(express.static(web, { dotfiles: 'deny', cacheControl: false }));
   app.use(errorHandler);
   return {
     app,

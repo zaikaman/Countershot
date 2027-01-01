@@ -31,7 +31,7 @@ class Video {
   }
 }
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-function rig(retryInitialAlignment = false, followAudioClock = false) {
+function rig(retryInitialAlignment = false, followAudioClock = false, sample = false) {
   const a = new Video(),
     b = new Video();
   a.duration = 20;
@@ -46,6 +46,7 @@ function rig(retryInitialAlignment = false, followAudioClock = false) {
     b,
     url: '/cut',
     retryInitialAlignment,
+    ...(sample ? { ownOriginalMs: 6000, retryUnansweredStart: true } : {}),
     followAudioClock,
     now: () => time,
     view: { startA: 6200, endA: 12000, excerptOriginA: 6000, grantAlias: 'cut', grantRevision: 2 },
@@ -84,6 +85,38 @@ function rig(retryInitialAlignment = false, followAudioClock = false) {
     },
   };
 }
+
+test('a hidden sample can replace one unanswered start, never a refused or closed play', async () => {
+  for (const outcome of ['timeout', 'refused', 'closed', 'offline', 'recovered', 'cut']) {
+    const f = rig(true, false, outcome !== 'cut');
+    f.delay();
+    f.player.open(8200, false);
+    f.advance(1999);
+    assert.equal(f.commands.length, 1);
+    if (outcome === 'refused') f.replies[0]!(false);
+    if (outcome === 'closed') f.player.dispose();
+    if (outcome === 'offline') f.player.deny();
+    await settle();
+    f.advance(1);
+    f.replies[0]!(true);
+    await settle();
+    assert.equal(f.b.src, '');
+    assert.ok(f.a.paused && f.b.paused);
+    if (outcome === 'timeout' || outcome === 'recovered') {
+      assert.deepEqual(f.commands.map(c => c.action), ['start', 'start']);
+      assert.notEqual(f.commands[0]!.playId, f.commands[1]!.playId);
+      if (outcome === 'timeout') f.advance(2000);
+      f.replies[1]!(true);
+      await settle();
+      assert.equal(f.commands.length, 2);
+      assert.equal(f.state().phase, outcome === 'timeout' ? 'denied' : 'paused');
+      assert.equal(f.b.src, outcome === 'timeout' ? '' : '/cut');
+    } else {
+      assert.equal(f.commands.length, 1);
+      if (outcome !== 'closed') assert.equal(f.state().phase, 'denied');
+    }
+  }
+});
 
 test('cold first renewal discards the cut and retries once with a fresh permission', async () => {
   for (const outcome of ['late', 'recovered', 'denied', 'closed', 'ready']) {

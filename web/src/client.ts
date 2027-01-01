@@ -113,6 +113,7 @@ export class ApiClient {
     try {
       const response = await fetch(this.url(path), {
         method,
+        ...(path.endsWith('/playback') ? { priority: 'high' as const } : {}),
         headers,
         credentials: 'same-origin',
         cache: 'no-store',

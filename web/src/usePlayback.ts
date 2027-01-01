@@ -15,6 +15,7 @@ export interface Angle {
 }
 
 export interface Session extends Angle {
+  retrySampleStart?: boolean;
   personal?: { match: SoloMatch; target: string; durationMs: number; plan?: RecordedPlan | undefined };
   others?: (Angle & { name: string })[];
   current: number;
@@ -113,7 +114,10 @@ export function usePlayback(session: Session, volume: number) {
       ...tracks[0]!,
       others: tracks.slice(1),
       retryInitialAlignment:
-        !session.protectedSource && !session.leadGrant && !session.personal && !session.cut && !session.others?.length,
+        !session.protectedSource && !session.leadGrant && (!session.personal || !!session.retrySampleStart) &&
+        !session.cut && !session.others?.length,
+      retryUnansweredStart: !!session.retrySampleStart && !!session.personal && !session.protectedSource &&
+        !session.leadGrant && !session.cut && !session.others?.length,
       now: () => performance.now(),
       update: (next, stop) => {
         if (next.phase !== 'checking') elapsed = next.elapsed;

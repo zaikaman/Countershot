@@ -122,20 +122,22 @@ export async function preparedLibrary(
         .prepare('SELECT metadata FROM personal_videos WHERE username=? ORDER BY rowid')
         .all(user)
         .map((r) => JSON.parse(String(r.metadata)) as RecordingVersionRecord);
-    atomic(db, () => {
-      if (db.prepare('SELECT 1 FROM prepared_event').get()) return;
-      const records = list('a');
-      const video = records.find((v) => v.sha256 === board.sha256)!;
-      const id = events.prepareExample('a', 'b', {
-        recordingId: video.recordingId,
-        instantMs: 14400,
-        question: 'Who started counting too early?',
+    function prepareEvent() {
+      atomic(db, () => {
+        if (db.prepare('SELECT 1 FROM prepared_event').get()) return;
+        const video = list('a').find((v) => v.sha256 === board.sha256)!;
+        const id = events.prepareExample('a', 'b', {
+          recordingId: video.recordingId,
+          instantMs: 14400,
+          question: 'Who started counting too early?',
+        });
+        db.prepare('INSERT INTO prepared_event VALUES(?,?)').run(id, clock());
       });
-      db.prepare('INSERT INTO prepared_event VALUES(?,?)').run(id, clock());
-    });
-    const prepared = db.prepare('SELECT id,created FROM prepared_event').get()!;
+      return db.prepare('SELECT id,created FROM prepared_event').get()!;
+    }
     return {
-      prepared,
+      prepareEvent,
+      state: service.state,
       events,
       router: service.router,
       bindVisit:service.bindVisit,
@@ -169,9 +171,9 @@ export async function preparedLibrary(
           ),
         };
       },
-      serve(req: Request, res: Response, user: string, id: string) {
+      serve(req: Request, res: Response, user: string, id: string, countdownOnly = false) {
         const record = list(user).find((f) => f.recordingId === id && f.versionId === req.query.version);
-        if (!record) return false;
+        if (!record || (countdownOnly && record.sha256 !== clue.sha256)) return false;
         sendOriginal(req, res, record, dir);
         return true;
       },

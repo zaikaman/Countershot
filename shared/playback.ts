@@ -49,6 +49,8 @@ export interface Options extends Track {
   now: () => number;
   /** A cold connection may lose its first renewal while both views are still hidden. */
   retryInitialAlignment?: boolean;
+  /** Only the sample owner's two original recordings can restart a silent first request. */
+  retryUnansweredStart?: boolean;
   /** Browser audio outputs can take longer to start than muted video. */
   followAudioClock?: boolean;
 }
@@ -181,12 +183,14 @@ export class Playback {
 
   private valid() {
     if (this.live && this.options.now() >= this.expires) {
-      if (
-        this.canRestart && this.phase === 'aligning' && !this.starting &&
-        this.renewing && this.sequence === 2 && this.tracks.some(({ b }) => b.readyState < 3)
-      ) {
-        // End the expired play and discard every shared source first. Only an
-        // unanswered renewal during initial buffering can take this path.
+      const waitingForStart = this.options.retryUnansweredStart && this.phase === 'checking' &&
+        this.sequence === 1 && this.lastAction === 'start' && this.tracks.length === 1 &&
+        this.tracks[0]!.ownOriginalMs !== undefined;
+      const waitingForMedia = this.phase === 'aligning' && !this.starting &&
+        this.renewing && this.sequence === 2 && this.tracks.some(({ b }) => b.readyState < 3);
+      if (this.canRestart && (waitingForStart || waitingForMedia)) {
+        // Discard the expired play first. A refusal, offline event or
+        // invalid reply always stops immediately, even during startup.
         const { target, intent } = this;
         this.dispose();
         this.open(target, intent);

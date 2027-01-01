@@ -1,5 +1,23 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Faster visitor opening and role changes
+
+1 January 2027 UTC, main based on `c7d25b8`. Rebuilt the previous revision and candidate on Windows. Same local Chrome controls, production bundles, real sample media, simulated planning, Box and Pinecone. One cold context with first tour dismissal and one new visit retaining the browser cache per build. Timings in milliseconds include Playwright waits. Reload measured the current wish.
+
+| From action to visible result | Prior cold | Current cold | Prior warm | Current warm |
+| --- | ---: | ---: | ---: | ---: |
+| Landing heading | 155 | 153 | 139 | 140 |
+| Try to countdown controls | 1597 | 785 | 1712 | 667 |
+| Try to decoded frame | 1615 | 870 | 1724 | 695 |
+| Search action including waiting for indexing | 2652 | 3153 | 3669 | 3675 |
+| Show to synchronized playback | 174 | 183 | 94 | 123 |
+| Wedding wish | 139 | 143 | 107 | 109 |
+| Resume | 93 | 96 | 133 | 141 |
+
+Cold completed response bytes through first frame fell from 767,554 to 339,189. In-flight media is excluded. An early search can still wait for indexing. No general speed claim for search or playback. Checked controls and layout at 320, 390, 768, 1024 and 1440 CSS pixels with phone emulation. No physical handset. Redacted captures and the production receipt live outside Git.
+
+The separate local walkthrough took 34.253 s through Alex playback with both searches, both arrivals, 4.5 s away, private review with sound and explicit sharing. Zero page errors. A role switch detached the stale player in 68 ms. After revocation the old URL returned 403 to Jo and 404 to Alex. The first Box check stayed inconclusive. The second finished while closed. Both used simulated storage. Focused tests covered held and refused preparation, no extra role admission, recovery after one unanswered sample playback start, stale responses, unchanged two-second deadlines and fresh Box privacy checks. Only public JS and CSS negotiate Brotli.
+
 ## Hack-mas judge journey follow-up
 
 1 January 2027 UTC, main based on `91580b5`. The X post would not load. Used the README stills and the current rendered journey, including the tour, countdown, family reveal and private wedding review. No changes to recordings, thresholds, providers, leases or admission limits. Chrome on Windows with desktop and emulated phone layouts, no physical handset. Redacted captures and timing records are outside the repository.

@@ -84,8 +84,7 @@ export async function openOwners(
   try {
     const queue = arrivalQueue(cluster, inputs, live, clock);
     const db = cluster.stores.b.db;
-    const a = await ownerSession(cluster, 'a'),
-      b = await ownerSession(cluster, 'b');
+    const [a, b] = await Promise.all([ownerSession(cluster, 'a'), ownerSession(cluster, 'b')]);
     async function prepare() {
       live();
       for (const role of ['a', 'b'] as const) {

@@ -53,6 +53,30 @@ test('slow sample admission has a deadline and waits for an explicit retry', asy
   }
 });
 
+test('refused sample preparation closes the countdown without another admission', async ({ page }) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-opening-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const release = Promise.withResolvers<void>();
+  let admissions = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/demo/start')) admissions++; });
+  try {
+    await page.route('**/api/demo/session', async route => {
+      await release.promise;
+      await route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Expired', action: 'Retry' } });
+    });
+    await page.goto(demo.origin);
+    await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
+    release.resolve();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.locator('video')).toHaveCount(0);
+    expect(admissions).toBe(1);
+  } finally {
+    release.resolve();
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
 test('reset waits for a verified empty space and resumes after status interruptions', async ({ page }, info) => {
   test.setTimeout(55000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-reset-'));
@@ -82,6 +106,14 @@ test('reset waits for a verified empty space and resumes after status interrupti
       if (reply.url().endsWith('/api/demo/start')) admissions.push(reply.status());
     });
     await page.goto(origin);
+    const script = await page.locator('script[src]').first().evaluate((el: HTMLScriptElement) => el.src);
+    const asset = (encoding: string) => fetch(script, { headers: { 'accept-encoding': encoding } });
+    const [compressed, plain] = await Promise.all([asset('br'), asset('identity')]);
+    expect(compressed.headers.get('content-encoding')).toBe('br');
+    expect(compressed.headers.get('vary')).toContain('Accept-Encoding');
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(Number(compressed.headers.get('content-length'))).toBeLessThan(Number(plain.headers.get('content-length')));
+    expect(await compressed.text()).toBe(await plain.text());
     const title = page.getByRole('heading', { name: 'The big reveal' });
     await expect(title).toBeVisible({ timeout: 12000 });
     await skipFirstTour(page);
@@ -444,9 +476,14 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(wishes.getByText('Did he kiss her hand?')).toBeVisible();
     await expect(wishes.getByText('How did he react when he turned around?')).toBeVisible();
     await expect(wishes.getByRole('button', { name: /Saved wishes/ })).toHaveCount(0);
+    const reopens: string[] = [];
+    fresh.on('request', r => {
+      if (r.isNavigationRequest() || r.url().endsWith('/api/demo/start')) reopens.push(r.resourceType());
+    });
     await switchRole.click();
     const addButtons = fresh.getByRole('button', { name: 'Add to Box' });
     await expect(addButtons).toHaveCount(2);
+    expect(reopens).toEqual([]);
     await expect(fresh.getByText(/You’re Jo now/)).toContainText('Before the countdown');
     await expect(fresh.getByRole('article', { name: 'Before the countdown' }).getByRole('button')).toHaveClass(/\bcs-button--primary\b/);
     await expect(fresh.getByRole('article', { name: 'Garden camera' }).getByRole('button')).toHaveClass(/\bcs-button--secondary\b/);
@@ -525,6 +562,11 @@ test('the optional harder recording needs its own consent and keeps the original
   test.setTimeout(60000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-challenge-'));
   const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const ready = Promise.withResolvers<void>();
+  await page.route('**/api/demo/session', async route => {
+    await ready.promise;
+    await route.continue();
+  });
   const requests: string[] = [];
   page.on('request', r => requests.push(new URL(r.url()).pathname));
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -537,16 +579,38 @@ test('the optional harder recording needs its own consent and keeps the original
     await button('Skip tour').click();
     await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
     expect(requests.filter(p => p === '/api/demo/start')).toHaveLength(1);
-    expect(requests.filter(p => p === '/api/solo')).toHaveLength(1);
+    expect(requests.filter(p => p === '/api/demo/session')).toHaveLength(1);
+    expect(requests).not.toContain('/api/solo');
     expect(requests).not.toContain('/api/events');
+    const original = page.getByLabel('Your recording, The parents');
+    await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2);
     await button('Skip to search').click();
+    const mark = page.getByRole('slider', { name: 'Mark an instant' });
+    await mark.press('ArrowRight');
     await page.getByLabel('Your question').fill('Who jumped first?');
-    await expect(consent).toBeVisible({ timeout: 20000 });
+    await expect(consent).not.toBeChecked();
+    await expect(search).toHaveCount(0);
+    await expect(page.getByText(/Preparing sound/)).toBeVisible();
+    ready.resolve();
+    await expect(search).toBeVisible({ timeout: 20000 });
+    await expect(search).toBeDisabled();
+    await expect(mark).toHaveValue('6400');
+    await expect(page.getByLabel('Your question')).toHaveValue('Who jumped first?');
     await consent.check();
     await search.click();
     await expect(page.locator('.sample-found')).toContainText(/\d+ sound landmarks/);
+    const starts: string[] = [];
+    await page.route('**/api/solo/playback', async route => {
+      const body = route.request().postDataJSON();
+      if (body.action === 'start' && starts.push(body.playId) === 1) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        return route.abort();
+      }
+      await route.continue();
+    });
     await button('Show both sides').click();
-    await button('Jump to chosen moment').click();
+    await button('Jump to chosen moment').click({ timeout: 12000 });
+    expect(new Set(starts).size).toBe(2);
     const harder = link('Try a harder recording');
     await expect(harder).toBeVisible({ timeout: 10000 });
     await page.route('**/api/recordings/*/media*', route => route.abort());
@@ -602,6 +666,7 @@ test('the optional harder recording needs its own consent and keeps the original
     await expect(page.getByText(/You play both roles/)).toBeVisible();
     await expect(button('Add recordings as Jo')).toBeVisible();
   } finally {
+    ready.resolve();
     await demo.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }

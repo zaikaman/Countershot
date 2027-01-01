@@ -36,6 +36,8 @@ export interface SampleReplay {
 }
 
 type Props = {
+  openingState?: SoloState | undefined;
+  openingPending?: boolean;
   replay?: SampleReplay | undefined;
   rememberReplay?: (result: SampleReplay) => void;
   challengeAt?: number | undefined;
@@ -284,12 +286,13 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 }
 
 export function Solo({
-  client, page, recordings, selected, tracks, name, overview, choose, prepared, feature,
+  client, page, recordings, selected, tracks, name, overview, choose, prepared, feature, openingState, openingPending,
   afterPlayback, onViewed, children, headerAction, introRef, replay, rememberReplay, challengeAt,
 }: Props) {
   const challenge = challengeAt !== undefined;
   const { searches } = usePeople();
-  const [state, setState] = useState<SoloState | null>(null);
+  const [loaded, setState] = useState<SoloState | null>(null);
+  const state = loaded ?? openingState ?? null;
   const [message, setMessage] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -365,26 +368,31 @@ export function Solo({
     state?.status === 'indexing' ||
     !!state?.memory?.speech?.items.some(r=>r.state==='working') ||
     !!(state?.memory?.modes.length && state.memory.ready < state.memory.total && !state.memory.failed);
+  const waitingForSound = !!feature && prepared && state?.status === 'indexing' && state.indexed < withSound;
   useEffect(() => {
     const current = request.current;
     const refresh = () => {
       if (!document.hidden) void load();
     };
-    const start = setTimeout(refresh, 0);
+    const start = openingState ? undefined : setTimeout(refresh, 0);
     window.addEventListener('online', refresh);
     return () => {
       clearTimeout(start);
       window.removeEventListener('online', refresh);
       current.id++;
     };
-  }, [load, revision]);
+  }, [load, revision, openingState]);
   useEffect(() => {
     // Changing the cadence after the initial response must not repeat that read.
+    if (openingPending || (prepared && play)) return;
+    let loading = false;
     const interval = setInterval(() => {
-      if (!document.hidden) void load();
-    }, preparing ? 1500 : 10000);
+      if (document.hidden || loading) return;
+      loading = true;
+      void load().finally(() => { loading = false; });
+    }, waitingForSound ? 500 : preparing ? 1500 : 10000);
     return () => clearInterval(interval);
-  }, [load, preparing]);
+  }, [load, preparing, openingPending, waitingForSound, prepared, play]);
 
   const find = (version: string) => recordings.find((r) => r.versionId === version);
   function watch(match: SoloMatch, fromSource = false, plan?: RecordedPlan) {
@@ -403,6 +411,7 @@ export function Solo({
       tag: match.targetVersionId,
       source: media(a),
       original,
+      retrySampleStart: !!prepared && !!feature,
       personal: { match, target: media(b), durationMs: b.durationMs, plan },
       // A marked moment needs its setup. The pin still jumps directly to the chosen frame.
       current: feature ? match.startMs : original ? Math.round(original.currentTime * 1000) : match.instantMs,
@@ -496,6 +505,7 @@ export function Solo({
   async function search() {
     const planner = state?.planner;
     if (
+      openingPending ||
       searches === 0 ||
       !selected ||
       !valid ||
@@ -993,7 +1003,7 @@ export function Solo({
                           <CollectionPause client={client} refresh={async () => { await load(); }} />
                         ) : state.status === 'interrupted' ? (
                           enable
-                        ) : state.indexed < withSound ? (
+                        ) : openingPending || state.indexed < withSound ? (
                           <p role="status" className={feature ? 'sample-index' : undefined}>
                             Preparing sound <span className="cs-stamp">{state.indexed} of {state.total} ready</span>
                           </p>

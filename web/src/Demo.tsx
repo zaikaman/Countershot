@@ -19,16 +19,21 @@ import { WishStatus, type WishSummary } from './WishStatus';
 import { ReviewInbox } from './ReviewInbox';
 import { SharedViews } from './SharedViews';
 import type { DemoCheck, DemoProgress } from '@shared/demo-checks';
+import type { SoloState } from '@shared/solo';
 import './demo.css';
 
-type Sample = DemoProgress & {
+type Progress = DemoProgress | {
+  role: 'a'; current: 'preparing'; revision: number; checks: []; searches?: undefined;
+};
+type Sample = Progress & {
+  openingState?: SoloState;
   initial?: { id: string; at: number };
-  prepared: { id: string; created: number };
+  prepared?: { id: string; created: number };
   live: boolean;
   accountOrigin?: string;
   csrf: string;
   expiry: number;
-  pairAlias: string;
+  pairAlias?: string;
   catalog: {
     feature?: SampleMoment;
     challenge?: { versionId: string; instantMs: number };
@@ -120,14 +125,24 @@ class DemoClient extends CountershotClient {
 }
 
 export function Demo() {
+  const [rotated, change] = useState<Sample>();
+  return <Admission key={rotated?.revision ?? 0} rotated={rotated} reopen={change} />;
+}
+
+function Admission({ rotated, reopen }: { rotated: Sample | undefined; reopen: (next: Sample) => void }) {
   const [writing, setWriting] = useState(false);
-  const client = useMemo(() => new DemoClient(setWriting), []);
-  const [entry, setEntry] = useState<Sample | null>(null);
+  const client = useMemo(() => {
+    const instance = new DemoClient(setWriting);
+    if (rotated) instance.setCsrfToken(rotated.csrf);
+    return instance;
+  }, [rotated]);
+  const [entry, setEntry] = useState<Sample | null>(rotated ?? null);
   const [issue, setIssue] = useState('');
   const [waiting, setWaiting] = useState('');
   const [slow, setSlow] = useState(false);
   const once = useRef<Promise<Sample> | null>(null);
   useEffect(() => {
+    if (rotated) return;
     let active = true;
     let retry: number | undefined;
     let notice: number | undefined;
@@ -138,18 +153,29 @@ export function Demo() {
       deadline = window.setTimeout(() => {
         expired = true;
         client.clearPrivateState();
+        setEntry(null);
         setIssue('We didn’t hear back in time. Wait a moment, then try again in this browser.');
       }, 45000);
       try {
         once.current ??= client
-          .request<Sample>('/api/demo/start', { method: 'POST', body: {} })
+          .request<Sample>('/api/demo/start', { method: 'POST', body: location.hash ? {} : { opening: true } })
           .then((r) => r.data);
         const data = await once.current;
         if (!active || expired) return;
         client.setCsrfToken(data.csrf);
         setEntry(data);
+        if (data.current === 'preparing') {
+          const { data: ready } = await client.request<Sample>('/api/demo/session');
+          if (!active || expired) return;
+          if (ready.revision !== data.revision || ready.role !== data.role || ready.expiry !== data.expiry ||
+              ready.csrf !== data.csrf || !ready.prepared) throw Error('Sample changed');
+          setEntry(ready);
+        }
       } catch (e) {
         if (!active || expired) return;
+        // Reset and sibling role changes already own the transition.
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+        setEntry(null);
         // Only a rejected admission during cleanup is safe to repeat. Never
         // retry ambiguous transport failures, a full sample or a spent budget.
         if (e instanceof ClientApiError && e.status === 503 && e.code === 'sample_cleaning' && attempt < 2) {
@@ -174,7 +200,7 @@ export function Demo() {
       window.clearTimeout(notice);
       window.clearTimeout(deadline);
     };
-  }, [client]);
+  }, [client, rotated]);
   if (!entry)
     return (
       <main className="demo-wait">
@@ -196,7 +222,7 @@ export function Demo() {
         )}
       </main>
     );
-  return <Visit data={entry} client={client} writing={writing} />;
+  return <Visit data={entry} client={client} writing={writing} reopen={reopen} />;
 }
 
 function accountOrigin(local?: string) {
@@ -218,7 +244,7 @@ function ReturnLink({ local }: { local?: string | undefined }) {
 const sampleTourKey = 'countershot.sample.tour';
 
 function useContinuation(data: Sample) {
-  const visit = data.prepared.created + '/' + data.expiry;
+  const visit = data.prepared?.created + '/' + data.expiry;
   const key = 'countershot.sample.continuation';
   const [state, setState] = useState(() => {
     try {
@@ -274,7 +300,7 @@ function NextMemory({ recording, dismiss }: {
   );
 }
 
-function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress }) {
+function SearchLog({ data, progress }: { data: Sample; progress: Progress }) {
   const [details, showDetails] = useState(false);
   return (
     <>
@@ -323,17 +349,20 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
   );
 }
 
-function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
+function Visit({ data, client, writing, reopen }: {
+  data: Sample; client: DemoClient; writing: boolean; reopen: (next: Sample) => void;
+}) {
   const [touring, setTouring] = useState(false);
+  const [firstPage, setFirstPage] = useState(true);
   const continuation = useContinuation(data);
   const [replay, rememberReplay] = useState<SampleReplay>();
   const [page, setPage] = useState(() =>
     !location.hash && continuation.state === 'new' && data.role === 'a' &&
-    data.current === 'waiting' && !data.checks.length ? 'reveal' : here());
+    (data.current === 'waiting' || data.current === 'preparing') && !data.checks.length ? 'reveal' : here());
   // The opening controls arrive after the library request. Never start over
   // a loading error, a direct link, or a visit already doing other work.
   const firstOpening = useRef(!location.hash && page === 'reveal' && data.role === 'a' &&
-    data.current === 'waiting' && !data.checks.length);
+    (data.current === 'waiting' || data.current === 'preparing') && !data.checks.length);
   const introReady = useCallback((element: HTMLDivElement | null) => {
     if (!element || !firstOpening.current) return;
     firstOpening.current = false;
@@ -358,12 +387,15 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     : page === 'challenge' ? 'discoveries' : page;
   const events = useEvents(client, !closed && page !== 'reveal' && !challenge,
     eventRoute || ['events', 'inbox', 'wishes'].includes(page));
-  const group = events.home?.events.find((e) => e.id === data.prepared.id);
+  const group = events.home?.events.find((e) => e.id === data.prepared?.id);
   const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
   const [privatePending, setPrivatePending] = useState(0);
-  const workshop = '#events/' + data.prepared.id;
-  const [progress, setProgress] = useState<DemoProgress>(data);
+  const workshop = '#events/' + data.prepared?.id;
+  const [update, setProgress] = useState<DemoProgress>();
+  const progress = update ?? data;
   const { checks, searches, current } = progress;
+  const running = checks.find(c => c.status === 'queued' || c.status === 'leased');
+  const pollMs = running && !running.retry ? 1000 : 3500;
   const privateChecks = progress.role === 'b' ? progress.checks : [];
   const [refreshing, setRefreshing] = useState(false);
   const [remoteChange, setRemoteChange] = useState(0);
@@ -390,7 +422,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       ? <a className="demo-link" href="#wishes">Wedding wish</a>
       : <NextMemory recording={feature} dismiss={continuation.dismiss} />
   );
-  const harder = harderRecording &&
+  const harder = data.prepared && harderRecording &&
     searches !== 0 && <a className="demo-link demo-challenge" href="#challenge">Try a harder recording</a>;
   useEffect(() => {
     const change = () => {
@@ -398,6 +430,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
+      setFirstPage(false);
       firstOpening.current = false;
       setTouring(false);
       setConfirm(false);
@@ -426,7 +459,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     );
     client.setSessionLostHandler(() => finish('Your sample session has ended.'));
     async function poll() {
-      if (!active || loading || document.hidden) return;
+      if (!active || loading || document.hidden || data.current === 'preparing') return;
       if (Date.now() >= data.expiry) return finish('Your sample session has ended.');
       const request = ++sequence;
       loading = true;
@@ -440,7 +473,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           return finish('You switched roles in another tab.');
         misses = 0;
         setBehind(false);
-        setProgress(previous => previous.current === next.current && previous.searches === next.searches &&
+        setProgress(previous => previous?.current === next.current && previous.searches === next.searches &&
           JSON.stringify(previous.checks) === JSON.stringify(next.checks) ? previous : next);
         setRefreshing(false);
       } catch (error) {
@@ -479,7 +512,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     window.addEventListener('pageshow', restored);
     document.addEventListener('visibilitychange', refresh);
     // Admission already returned the current status for this role.
-    const interval = setInterval(poll, 3500);
+    const interval = setInterval(poll, pollMs);
     window.addEventListener('online', poll);
     return () => {
       active = false;
@@ -492,7 +525,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       client.setChangeHandler(null);
       client.setSessionLostHandler(null);
     };
-  }, [client, data, closed]);
+  }, [client, data, closed, pollMs]);
   const sentToReview = !refreshing && current === 'review';
   const shared = !refreshing && current === 'shared';
   const inboxCount = !ask && sentToReview && page !== 'inbox'
@@ -504,23 +537,36 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     setBusy(true);
     setIssue('');
     try {
-      await client.request('/api/demo/' + action, {
+      const reply = await client.request<Sample>('/api/demo/' + action, {
         method: 'POST',
-        body: action === 'role' ? { role: ask ? 'b' : 'a' } : action === 'add' ? { choice } : {},
+        body: action === 'role' ? { role: ask ? 'b' : 'a', open: true } : action === 'add' ? { choice } : {},
       });
       if (action !== 'add') {
         const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
-        const rolePage = eventRoute ? workshop : ask ? joPage : 'wishes';
-        location.hash = action === 'reset' ? 'reveal' : destination ?? rolePage;
-        location.reload();
+        const rolePage = eventRoute ? workshop.slice(1) : ask ? joPage : 'wishes';
+        if (action === 'reset') {
+          location.hash = 'reveal';
+          location.reload();
+        } else {
+          history.replaceState(null, '', '#' + (destination ?? rolePage));
+          window.scrollTo(0, 0);
+          const next = reply.data;
+          if (next.role === (ask ? 'b' : 'a') && next.revision === data.revision + 1 &&
+              next.expiry === data.expiry && next.csrf && next.csrf !== data.csrf && next.prepared)
+            reopen(next);
+          else location.reload();
+        }
       }
     } catch (e) {
       setSwitching(false);
-      setIssue(explain(e));
+      if (data.current === 'preparing') setClosed(explain(e));
+      else setIssue(explain(e));
     } finally {
       setBusy(false);
     }
   }
+  if (!closed && !data.prepared && page !== 'reveal')
+    return <main className="demo-wait"><Wordmark /><h1 role="status">Opening your sample…</h1></main>;
   if (switching && !closed)
     return <main className="demo-wait"><Wordmark /><h1 role="status">Switching to {other}…</h1></main>;
   if (closed)
@@ -547,7 +593,6 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     </button>
   );
   const account = accountOrigin(data.accountOrigin);
-  const running = checks.find(c => c.status === 'queued' || c.status === 'leased');
   const paused = checks.find(c => c.status === 'paused');
   const recent = running ?? paused ?? checks.at(-1);
   const receipt = privateChecks.find(check => check === recent);
@@ -636,7 +681,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       {timeline}
     </section>
   );
-  const request = feature && (
+  const request = feature && data.pairAlias && (
     <RequestMoment
       client={client}
       videoRef={original}
@@ -746,7 +791,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
               </button>
             </p>
           )}
-          {eventRoute &&
+          {eventRoute && data.prepared &&
             (page.split('/')[1] === data.prepared.id ? (
               <Events
                 key={page}
@@ -759,7 +804,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
             ) : (
               <a href="#events">Return to events</a>
             ))}
-          {page === 'events' && (
+          {page === 'events' && data.prepared && (
             <section className="events">
               <header className="dash-head">
                 <h1>Events</h1>
@@ -942,6 +987,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                 </>
               ) : (
                 <Solo key="reveal" prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
+                  openingState={firstPage ? data.openingState : undefined} openingPending={data.current === 'preparing'}
                   replay={replay} rememberReplay={rememberReplay}
                   afterPlayback={<>{nextMemory}{harder}</>} onViewed={continuation.viewed} introRef={introReady}
                   client={client} page="home" name={person}>
