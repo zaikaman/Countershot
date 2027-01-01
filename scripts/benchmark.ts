@@ -197,7 +197,7 @@ export async function submitTrial(
   ] as const)
     await page.locator('#cs-req-' + name).fill(String(value / 1000));
   await page.locator('#cs-req-question').fill(marker);
-  const consent = page.getByLabel('Allow ' + w.provider + ' to choose where to start.');
+  const consent = page.getByLabel(/Allow a third-party AI service to choose where to start\./);
   valid(!(await consent.isChecked()));
   await consent.check();
   const { op, wish, paint, planningMs } = await clickToResult(page, marker);

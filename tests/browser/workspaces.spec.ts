@@ -1151,6 +1151,7 @@ test('a saved personal search explains its own decision and an automatic discove
     await button(p, 'Add my videos').click();
     await add('room-01');
     await button(p, 'Turn on private discovery').click();
+    await expect(button(p, 'Turn on private discovery')).toHaveCount(0);
     const slider = p.getByRole('slider', { name: 'Mark an instant' });
     for (let i = 0; i < 10; i++) await slider.press('ArrowRight');
     await expect(slider).toHaveAttribute('aria-valuetext', '11 s');
