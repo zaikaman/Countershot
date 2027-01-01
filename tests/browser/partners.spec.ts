@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createWorkspaces } from '../../server/workspaces.js';
+import type { GuestMailer } from '../../server/guest-access.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { clearedUpload, type ClearedAlias } from '../support/discovery.js';
 
@@ -53,7 +54,7 @@ async function uploadClip(p: Page, alias: ClearedAlias) {
   await expect(p.getByRole('heading', { name: alias })).toBeVisible({ timeout: 20000 });
 }
 
-async function boot(enabled = true) {
+async function boot(enabled = true, mail?: GuestMailer) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-partners-'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -65,7 +66,7 @@ async function boot(enabled = true) {
     root,
     origin,
     undefined,
-    undefined,
+    mail,
     undefined,
     testPlanner,
     undefined,
@@ -135,6 +136,158 @@ async function boot(enabled = true) {
   };
 }
 
+test('signup fits short screens and keeps the draft after a rejected password', async ({ page }, info) => {
+  const service = await boot();
+  try {
+    await page.goto(service.origin + '/signup');
+    const name = page.getByLabel('Your name');
+    const username = page.getByLabel('Username');
+    const secret = page.getByLabel('Password', { exact: true });
+    const create = button(page, 'Create account');
+    await expect(name).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const sizes: [number, number][] = info.project.use.isMobile
+      ? [[390, 844], [320, 640]]
+      : [[1536, 730], [1366, 640]];
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await expect(page.getByText(/Virginia server.*operator/)).toBeInViewport({ ratio: 1 });
+      await expect(create).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('link', { name: 'Sign in' })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+      await snap(page, info, 'signup-' + width);
+    }
+    await name.fill('Maya');
+    await username.fill('maya.river');
+    await secret.fill('short');
+    await expect(username).toHaveAccessibleDescription('3–32 characters');
+    await expect(secret).toHaveAccessibleDescription('At least 15 characters');
+    await create.click();
+    await expect(page.getByRole('alert')).toContainText('15 to 256 characters');
+    await expect(name).toHaveValue('Maya');
+    await expect(username).toHaveValue('maya.river');
+    await secret.fill(password);
+    await secret.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Welcome, Maya.' })).toBeVisible();
+    expect(service.calls.auth).toBe(0);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('password entry stays first with WorkOS and guest email enabled', async ({ page }, info) => {
+  const service = await boot(true, async () => { throw Error('Unexpected email'); });
+  try {
+    const suffix = '#event=' + 'a'.repeat(32);
+    await page.goto(service.origin + '/login' + suffix);
+    const username = page.getByLabel('Username');
+    const secret = page.getByLabel('Password', { exact: true });
+    const signIn = button(page, 'Sign in');
+    const workos = button(page, 'Sign in with WorkOS');
+    const guest = page.getByRole('link', { name: 'Guest email' });
+    await expect(signIn).toBeInViewport();
+    await expect(workos).toBeInViewport();
+    await expect(guest).toBeInViewport();
+    await snap(page, info, 'sign-in');
+    await username.fill('unregistered');
+    await username.press('Tab');
+    await expect(secret).toBeFocused();
+    await secret.fill('invalid test password');
+    await button(page, 'Show password').click();
+    await expect(secret).toHaveAttribute('type', 'text');
+    await button(page, 'Hide password').press('Enter');
+    await expect(secret).toHaveAttribute('type', 'password');
+    await signIn.click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(username).toHaveValue('unregistered');
+    await expect(workos).toBeEnabled();
+    await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/recover' + suffix);
+    await guest.click();
+    await expect(page).toHaveURL(service.origin + '/guest' + suffix);
+    await expect(page.getByLabel('Email address')).toBeVisible();
+    await page.getByRole('link', { name: 'Use a password' }).click();
+    await expect(page).toHaveURL(service.origin + '/login' + suffix);
+    expect(service.calls.auth).toBe(0);
+  } finally {
+    await service.stop();
+  }
+});
+
+async function mockWorkOS(page: Page, origin: string) {
+  await page.route('https://api.workos.com/**', async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.pathname).toBe('/user_management/authorize');
+    expect(url.href).not.toContain('event=');
+    const href = origin + '/auth/workos/callback?code=test&state=' + url.searchParams.get('state');
+    await route.fulfill({
+      contentType: 'text/html',
+      body: '<a href="' + href + '">Confirm test email code</a>',
+    });
+  });
+}
+
+test('first WorkOS sign-in leads to explicit setup, then returns without a password', async ({ page }, info) => {
+  const service = await boot();
+  try {
+    await mockWorkOS(page, service.origin);
+    await signup(page, service.origin, 'Jo', 'first-jo');
+    const signOut = button(page, 'Sign out').first();
+    await signOut.click();
+    await expect(button(page, 'Sign in')).toBeVisible();
+    await snap(page, info, 'workos-login');
+    const setup = page.getByRole('link', { name: 'Set up WorkOS' });
+    await setup.press('Enter');
+    await expect(page.getByText(/WorkOS needs a connected account/)).toBeVisible();
+    expect(service.calls.auth).toBe(0);
+    await page.getByRole('link', { name: 'Other sign-in options' }).click();
+    const workos = button(page, 'Sign in with WorkOS');
+    const confirm = page.getByRole('link', { name: 'Confirm test email code' });
+    await workos.click();
+    await confirm.click();
+    await expect(page).toHaveURL(service.origin + '/login?workos=setup');
+    await expect(page.getByText(/WorkOS needs a connected account/)).toBeVisible();
+    await expect(workos).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/recover?workos=setup');
+    await snap(page, info, 'workos-setup');
+    await page.getByLabel('Username').fill('first-jo');
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await button(page, 'Sign in').press('Enter');
+    await expect(page).toHaveURL(service.origin + '/app#account');
+    await expect(page.getByText('Signed in as @first-jo')).toBeVisible();
+    expect(service.calls.auth).toBe(1);
+    await button(page, 'Connect WorkOS').click();
+    await confirm.click();
+    await expect(page.getByText(/WorkOS connected/)).toBeVisible();
+    await signOut.click();
+    await workos.click();
+    await confirm.click();
+    await expect(page).toHaveURL(service.origin + '/app');
+    await visit(page, 'Account');
+    await expect(page.getByText('Signed in as @first-jo')).toBeVisible();
+    expect(service.calls.auth).toBe(3);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('WorkOS setup keeps new account creation separate from connecting', async ({ page }) => {
+  const service = await boot();
+  try {
+    await page.goto(service.origin + '/login');
+    await page.getByRole('link', { name: 'Set up WorkOS' }).click();
+    await page.getByRole('link', { name: 'Create account' }).click();
+    await page.getByLabel('Your name').fill('Jo');
+    await page.getByLabel('Username').fill('new-jo');
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await button(page, 'Create account').click();
+    await button(page, 'Continue to Account').click();
+    await expect(button(page, 'Connect WorkOS')).toBeVisible();
+    expect(service.calls.auth).toBe(0);
+  } finally {
+    await service.stop();
+  }
+});
+
 test('V8 account without providers keeps password entry and manual search', async ({ page }) => {
   const service = await boot(false);
   try {
@@ -169,16 +322,7 @@ test('V8 verified return, private Spanish draft, review, playback and withdrawal
   });
   try {
     // The hosted authentication page and both server transports are local doubles.
-    await jo.route('https://api.workos.com/**', async (route) => {
-      const url = new URL(route.request().url());
-      expect(url.pathname).toBe('/user_management/authorize');
-      expect(url.href).not.toContain('event=');
-      const href = service.origin + '/auth/workos/callback?code=test&state=' + url.searchParams.get('state');
-      await route.fulfill({
-        contentType: 'text/html',
-        body: '<a href="' + href + '">Confirm test email code</a>',
-      });
-    });
+    await mockWorkOS(jo, service.origin);
     await signup(jo, service.origin, 'Jo', 'draft-jo');
     await visit(jo, 'Account');
     await button(jo, 'Connect WorkOS').click();

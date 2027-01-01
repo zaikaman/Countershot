@@ -195,7 +195,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     // A cold visit builds six sound indexes before the consent gate renders.
     await expect(find).toBeVisible({ timeout: 30000 });
     await expect(find).toBeDisabled();
-    await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+    await page.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
     const query = page.waitForRequest('**/api/solo/search');
     await find.click();
     expect((await query).postDataJSON()).toMatchObject({
@@ -249,7 +249,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(page.locator('.demo-grid button')).toHaveCount(6);
     await page.getByRole('button', { name: /After the pop/ }).click();
     await expect(page.getByLabel('Your recording · After the pop')).toBeVisible();
-    await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+    await page.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
     await find.click();
     await expect(page.getByText(/too little distinct|No other angle yet|More than one timing/).first()).toBeVisible();
     await expect(page.locator('.solo-panel').getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
@@ -298,7 +298,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await marker.press('ArrowRight');
     await expect(marker).toHaveValue('10100');
     await page.getByLabel('Name your wish (optional)').fill('Private draft');
-    const consent = page.getByRole('checkbox', { name: /Allow Test provider/ });
+    const consent = page.getByRole('checkbox', { name: /Allow a third-party AI service/ });
     await consent.check();
     await page.reload();
     await expect(marker).toHaveValue('10100');
@@ -338,7 +338,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       if (ids.length === 1) return route.abort('failed');
       return route.fulfill({ response: reply });
     });
-    const permission = fresh.getByRole('checkbox', { name: /Allow Test provider/ });
+    const permission = fresh.getByRole('checkbox', { name: /Allow a third-party AI service/ });
     const submit = fresh.getByRole('button', { name: 'Find the other angle' });
     await permission.check();
     await submit.click();

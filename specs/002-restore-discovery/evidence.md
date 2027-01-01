@@ -1,5 +1,27 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Local WorkOS setup
+
+A verified first sign-in without a connection or invitation now returns to setup with no session, email, state or code in the redirect. Password sign-in opens Account. Connecting requires a fresh WorkOS verification. Replay, missing browser proof and unverified email still failed. A linked owner returned to the same account through the sign-in button.
+
+Affected analysis selected all 13 browser files. Ran all eight selected server test files (33 passed) and 14 focused Chrome cases (partners and account recovery) on desktop and emulated phone. Reviewed the sign-in and setup screens at 1280 × 800 and 390 × 844. Builds, type checks and changed-file lint passed. Local provider doubles only. No physical phone, hosted email or deployment check.
+
+## Local workspace navigation
+
+The full account menu and sign-out control fit at 1024 × 640, 1280 × 720 and 1440 × 900 without an independent scrollbar. At 480 pixels tall the page scrolls to the profile. Reviewed the open menu at 320, 390 and 768 pixels wide and at 200% text on the narrowest screen. Guests have no Sharing section.
+
+Affected analysis selected all 13 browser files. The focused run passed 10 local Chrome cases across desktop and emulated phone, covering navigation, account recovery, guest return, keyboard sign-in and the isolated visitor journey. Both navigation cases passed again after adjusting large text and testing short windows. Web and demo builds, web types and focused lint passed. No physical device, hosted check or deployment.
+
+## Local signup layout
+
+The initial public signup page at 1536 × 730 went from 873 to 730 pixels tall. The new regression checks that the privacy notice, Create account and Sign in fit without scrolling there and at 1366 × 640, 390 × 844 and 320 × 640. Reviewed 11 viewport sizes and verified that enlarged text and errors can extend the page. Signup reverses the two illustrative photographs on sign-in.
+
+Affected analysis selected all 13 browser files. Web build, web types, focused lint and eight local Chrome cases passed across desktop and emulated phone. Coverage included rejected passwords, successful retry, private invitations, sign-in and recovery. Both signup cases passed again after shortening field examples for 150% text. No physical device or hosted check.
+
+## Local sign-in layout
+
+Password entry comes first on `/login`. The paired images reuse the [licensed landing photographs](../../web/DESIGN.md#assets) as illustrations. Affected analysis selected all 13 browser files, so this pass used focused verification. Web build, web types, changed-file lint and 12 local Chrome cases passed across desktop and emulated phone. Coverage included keyboard navigation, password visibility, rejected credentials, recovery, invitation links through guest email and back, disabled providers, the V8 return with test doubles and the landing page guide. Reviewed widths from 320 to 1920 pixels, including large text and portrait tablet cropping. No live provider, email delivery, physical device or deployment check.
+
 ## Local landing page
 
 **Photography follow-up on main.** Replaced all three generated seaside assets with [licensed photographs](../../web/DESIGN.md#assets). The opening pairs separate photos for illustration. The example recordings are unchanged. Reviewed crops from 320 to 1920 pixels, including the two-view transition on desktop and an emulated phone. The affected analysis selected all 13 browser files, so this visual follow-up used the focused schedule. Web build, web typecheck, test lint and all four landing and visitor entry cases passed, including photo decoding, reverse scroll, reduced motion, denial and retry. Local only.

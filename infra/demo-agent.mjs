@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inventory } from '../dist/server/demo/gateway.js';
 import { meteredPlanner } from '../dist/server/agent/budget.js';
+import { plannerConsentId } from '../dist/server/agent/planner.js';
 import { clearedMedia, liveProviders, requireEmptyInput } from '../dist/server/demo/inputs.js';
 import { openOwners } from '../dist/server/demo/owner.js';
 import { listOwnerRecordings } from '../dist/server/store/pairs.js';
@@ -143,7 +144,7 @@ async function run() {
     log('saved waiting ' + prior.strategy + ' attempts ' + prior.attemptsUsed);
     phase = 'second';
     const search = async () => {
-      const r = await owner.a('/wishes', 'POST', { ...data, modelConsent: model.provider });
+      const r = await owner.a('/wishes', 'POST', { ...data, modelConsent: plannerConsentId(model.provider) });
       check(r.ok);
       return r.json();
     };

@@ -19,7 +19,7 @@ Choose **Withdraw and erase speech** to cancel work and remove the timed words a
 
 ## How the agent searches
 
-An explicit angle search needs your permission for CheapKeyAI to choose the first part to check. The service converts your request into a timing preference such as “before” and describes how much the sound varies in each available window. The provider receives these categories and fixed instructions. It receives no recording, picture, caption, typed question, name, account identifier or precise timestamp through this step. The provider may retain request logs. We have no verified deletion period for those logs.
+An explicit angle search needs your permission for a third-party AI service to choose the first part to check. The service converts your request into a timing preference such as “before” and describes how much the sound varies in each available window. The provider receives these categories and fixed instructions. It receives no recording, picture, caption, typed question, name, account identifier or precise timestamp through this step. The provider may retain request logs. We have no verified deletion period for those logs.
 
 The language model can start with the full interval or focus near your mark. The application verifies timing and checks competing explanations. A narrower miss must be checked against the full selection. If the agent fails, the app cannot treat the result as a completed miss. A later check can reuse the approved plan. The model cannot grant access or send footage.
 

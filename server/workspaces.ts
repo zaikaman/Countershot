@@ -471,6 +471,8 @@ export function createWorkspaces(
         guests.validInvite(invite);
         const bound = db.prepare('SELECT username FROM workos_identities WHERE subject=?').get(subject);
         if (link && bound) throw kit.denied();
+        // This is navigation only. Linking still needs a signed-in session and a fresh WorkOS proof.
+        if (!link && !bound && !invite) return res.redirect(303, '/login?workos=setup');
         const user = link ?? bound?.username;
         // A returning owner may have switched workspaces since registration.
         const active = link && db.prepare('SELECT workspace FROM access_tokens WHERE token=?').get(token(req));

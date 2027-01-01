@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { plannerConsentId } from '../../server/agent/planner.js';
 import { accountDirectory } from '../../server/workspace-accounts.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWorkspaces } from '../../server/workspaces.js';
@@ -218,7 +219,7 @@ test('workspace upgrade and offline restore preserve accounts, guest boundaries 
   const recordingId = await alex.upload('room-01');
   assert.ok(testPlanner.provider);
   const request = { action: 'request', eventId, recordingId, question: 'Which camera caught the drawing?',
-    instantMs: 11000, modelConsent: testPlanner.provider } as const;
+    instantMs: 11000, modelConsent: plannerConsentId(testPlanner.provider) } as const;
   await alex.events(request);
   const miss = (await alex.waitFor((e) => e.wishes[0]?.status === 'miss')).wishes[0]!;
   await alex.events({ action: 'keep', wishId: miss.id, revision: miss.revision });

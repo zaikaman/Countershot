@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { ownerBoxCatalog } from '../../server/integrations/owner-box-catalog.js';
 import { createWorkspaces } from '../../server/workspaces.js';
+import { plannerConsentId } from '../../server/agent/planner.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import type { SoloResult, SoloState } from '../../shared/solo.js';
 import fs from 'node:fs';
@@ -278,7 +279,7 @@ test('Box reauthorization pauses only affected personal playback and preserves a
   }
   await waitForState(s => s.status === 'ready');
   const result = await (await call('solo/search', {
-    sourceId, instantMs: 11000, question: 'The drawing', modelConsent: testPlanner.provider,
+    sourceId, instantMs: 11000, question: 'The drawing', modelConsent: plannerConsentId(testPlanner.provider),
   })).json() as SoloResult;
   assert.equal(result.status, 'miss');
   await call('solo/wishes/' + result.wish!.id, {action: 'keep', deadlineAt: new Date(Date.now()+3600000).toISOString()});
@@ -396,7 +397,7 @@ test('authenticated workspace imports a pinned MP4 privately and withdraws only 
   const [{ recordingId }] = (await library()) as [{ recordingId: string }];
   const settings = await call('solo/settings', { enabled: true });
   assert.equal(((await settings.json()) as { status: string }).status, 'collection');
-  const question = { instantMs: 11000, question: 'Who was laughing?', modelConsent: testPlanner.provider };
+  const question = { instantMs: 11000, question: 'Who was laughing?', modelConsent: plannerConsentId(testPlanner.provider) };
   const solo = await call('solo/search', { ...question, sourceId: recordingId });
   assert.deepEqual(await solo.json(), { status: 'incomplete', match: null, wish: null });
   const create = await call('events', { action: 'create', name: 'Drawing class', consent: true });

@@ -1,6 +1,6 @@
 import { recoverFollowUp, stageWish, queueManual } from '../agent/enroll.js';
 import type { ModelSetup } from '../agent/model.js';
-import { plannerVersion, strategies, type Strategy } from '../agent/planner.js';
+import { plannerConsentId, plannerVersion, strategies, type Strategy } from '../agent/planner.js';
 import { atomic } from '../store/database.js';
 import { acceptPlay, approvedView, currentPlay, nextStart, sessionReference } from '../store/grants.js';
 import { getPairByAlias, getRecordingVersion, recordingIsIntact } from '../store/pairs.js';
@@ -168,13 +168,13 @@ export function mountWishRoutesOnA(api: Router, options: WishRouteOptions): void
 
         if (
           body.modelConsent !== undefined &&
-          (!options.model?.provider || body.modelConsent !== options.model.provider)
+          (!options.model?.provider || body.modelConsent !== plannerConsentId(options.model.provider))
         )
           throw new ApiError('conflict', 'Planning provider changed.', 'Reload and review the new provider.');
         const model=options.model;
         if(model && model.mode!=='policy' && (!model.provider || !model.model || !(model.relay || model.endpoint)))
           throw new ApiError('service_unavailable','The search agent is unavailable.','Try again later.');
-        if(model && model.mode!=='policy' && body.modelConsent!==model.provider)
+        if(model && model.mode!=='policy' && body.modelConsent!==plannerConsentId(model.provider))
           throw new ApiError('forbidden','The search agent needs permission.','Review the planning provider before searching.');
         let wish: WishRecord;
         try {

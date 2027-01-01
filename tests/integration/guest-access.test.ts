@@ -225,10 +225,10 @@ test('AuthKit binds both proofs, rotates sessions, rejects replay and never cons
     });
   });
   const invite = await renew();
-  async function start(link = false) {
+  async function start(link = false, event = invite) {
     const r = link
       ? await call('account', { action: 'authkit' }, host.headers)
-      : await call('authkit', { invite, name: 'Kai' });
+      : await call('authkit', { invite: event, name: event ? 'Kai' : '' });
     const target = new URL(((await r.json()) as { url: string }).url);
     assert.ok(!target.href.includes(invite));
     assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
@@ -240,13 +240,23 @@ test('AuthKit binds both proofs, rotates sessions, rejects replay and never cons
         headers: { Cookie: wrong ? '' : cookie + (link ? '; ' + host.headers.Cookie : '') },
       });
   }
+  // A verified but unconnected owner gets setup instructions, never an account or session.
+  const firstLogin = await start(false, '');
+  const setup = await firstLogin();
+  assert.equal(setup.status, 303);
+  assert.equal(setup.headers.get('location'), '/login?workos=setup');
+  assert.equal(setup.headers.get('set-cookie'), null);
+  assert.equal((await firstLogin()).status, 403);
+  assert.equal(((await (await call('account', undefined, host.headers)).json()) as {authKit: string}).authKit, 'available');
   const link = await start(true);
   assert.equal((await link()).headers.get('location'), '/app#account');
   await call('account', undefined, host.headers, 401);
   assert.equal((await link()).status, 403);
   const login = await start();
   assert.equal((await login(true)).status, 403);
-  assert.equal(exchanges, 1);
+  assert.equal(exchanges, 2);
+  const direct = await (await start(false, ''))();
+  assert.equal(direct.headers.get('location'), '/app');
   const result = await (await start())();
   assert.equal(result.headers.get('location'), '/app#event=' + invite);
   const headers = { Cookie: result.headers.get('set-cookie')!.split(';')[0]! };
@@ -256,6 +266,7 @@ test('AuthKit binds both proofs, rotates sessions, rejects replay and never cons
   );
   subject = 'user_other';
   verified = false;
+  assert.equal((await (await start(false, ''))()).status, 403);
   assert.equal((await (await start())()).status, 403);
   verified = true;
   const guest = await (await start())();

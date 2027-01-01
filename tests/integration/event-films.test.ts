@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createServer } from 'node:http';
 import { createWorkspaces } from '../../server/workspaces.js';
+import { plannerConsentId } from '../../server/agent/planner.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { exportBox } from '../support/export-box.js';
 import type { EventHome } from '../../shared/events.js';
@@ -120,7 +121,7 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     eventId,
     instantMs: 11000,
     question: 'Drawing',
-    modelConsent: testPlanner.provider,
+    modelConsent: plannerConsentId(testPlanner.provider),
   });
   const cut = await b.approve(10000, 16000, 'owneralex');
   const wish = (await a.read()).wishes[0]!;

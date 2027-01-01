@@ -183,7 +183,7 @@ test('public members invite multiple friends, keep one library and choose access
       await button(friend, 'Adjust timing').click();
       await friend.getByLabel('Chosen moment (s)').fill('12');
       await button(friend, 'Use automatic timing').click();
-      await friend.getByRole('checkbox',{name:/Allow Test provider/}).check();
+      await friend.getByRole('checkbox',{name:/Allow a third-party AI service/}).check();
       await button(friend, 'Find another view').click();
       await expect(friend.locator('#view-inbox .cs-wish-list')).toContainText(
         allowed ? 'Waiting for a reply' : "This view isn't available",
@@ -300,12 +300,12 @@ test('public members invite multiple friends, keep one library and choose access
         },
         { times: 1 },
       );
-    await a.getByRole('checkbox',{name:/Allow Test provider/}).check();
+    await a.getByRole('checkbox',{name:/Allow a third-party AI service/}).check();
     await button(a, 'Ask 2 friends').click();
     if (retry) {
       await expect(a.getByText(/Only those friends are selected for retry/)).toBeVisible();
       await expect(a.locator('.ask-options input:checked')).toHaveCount(1);
-      await a.getByRole('checkbox',{name:/Allow Test provider/}).check();
+      await a.getByRole('checkbox',{name:/Allow a third-party AI service/}).check();
       await button(a, 'Find another view').click();
     }
     const mail = a.locator('.inbox-row');
@@ -666,7 +666,7 @@ test('signup, private invite, independent consent, uploads, decision and synchro
   browser,
 }, info) => {
   const target = process.env.COUNTERSHOT_VERIFY_ORIGIN;
-  const providerConsent = target ? /Allow CheapKeyAI to choose/ : /Allow Test provider/;
+  const providerConsent = /Allow a third-party AI service to choose/;
   if (target && target !== 'https://countershot.fly.dev') throw Error('Unexpected verification target.');
   if (target && info.project.use.isMobile) test.skip();
   test.setTimeout(target ? 240000 : 110000);
@@ -918,7 +918,7 @@ test('private event survives restart and only the confirmed audience can watch u
    expect(marked).toBeLessThan(12000);
    await a.getByLabel('Private note').fill('Who was laughing?');
    await expect(button(a,'Search this event')).toBeDisabled();
-   await a.getByRole('checkbox',{name:/Allow Test provider/}).check();
+   await a.getByRole('checkbox',{name:/Allow a third-party AI service/}).check();
    await button(a,'Search this event').click();
    await button(a,'Keep looking').click();
    await expect(a.getByText(/Watching for new recordings/)).toBeVisible();
@@ -1060,7 +1060,7 @@ test('a newer scan can reopen a private event draft but a membership revision ca
     const mark = page.getByRole('slider', { name: /Marked instant/ });
     await mark.press('Home');
     for (let i = 0; i < 5; i++) await mark.press('PageUp');
-    await page.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+    await page.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
     await button(page, 'Search this event').click();
     await expect(button(page, 'Check again')).toBeVisible();
     await other.goto(page.url());
@@ -1155,7 +1155,7 @@ test('a saved personal search explains its own decision and an automatic discove
     for (let i = 0; i < 10; i++) await slider.press('ArrowRight');
     await expect(slider).toHaveAttribute('aria-valuetext', '11 s');
     await p.getByLabel('Name your wish (optional)').fill('Before the drawing');
-    const consent = p.getByRole('checkbox', { name: /Allow Test provider/ });
+    const consent = p.getByRole('checkbox', { name: /Allow a third-party AI service/ });
     await expect(consent).toBeVisible({ timeout: 15000 });
     await expect(button(p, 'Search my library')).toBeDisabled();
     await consent.check();
@@ -1284,6 +1284,10 @@ test('guest can retry a rejected email, join explicitly and return through a fre
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeFocused();
     await openLetter(page, 1);
     await expect(page.getByText(/Hosted by Olive/)).toBeVisible();
+    const nav = page.locator('#workspace-navigation');
+    await expect(nav).toContainText('Your videos');
+    await expect(nav.locator('.side-group')).toHaveCount(2);
+    await expect(nav.locator('a[href="#inbox"], a[href="#partner"]')).toHaveCount(0);
     const consent = page.getByRole('checkbox', { name: /Allow automatic sound comparisons/ });
     await expect(consent).not.toBeChecked();
     await consent.check();
@@ -1393,6 +1397,71 @@ test('library search, private media isolation, delete confirmation, tab sign-out
   } finally {
     await visitor.close();
     await p.close();
+    await service.stop();
+  }
+});
+
+test('workspace groups fit a short laptop and stay keyboard accessible on phones', async ({ page, isMobile }, info) => {
+  const service = await boot();
+  try {
+    await page.goto(service.origin + '/signup');
+    await signup(page, 'Morgan Williams', password, 'morganwilliams');
+    await button(page, 'Add my videos').click();
+    await page.locator('input[type=file]').setInputFiles('fixtures/cleared/room-01.mp4');
+    await button(page, 'Add recording').click();
+    await expect(page.getByRole('slider', { name: 'Mark an instant' })).toBeVisible({ timeout: 20000 });
+    // Opening a saved moment exposes the full set of destinations.
+    await page.goto(service.origin + '/app#moment');
+    const menu = button(page, 'Menu');
+    const nav = page.getByRole('navigation', { name: 'Workspace' });
+    const aside = page.locator('.desk aside');
+    if (isMobile) await menu.press('Enter');
+    await expect(nav.getByRole('group', { name: 'Explore' })).toBeVisible();
+    await expect(nav.getByRole('group', { name: 'Your videos' }).getByRole('link', { name: 'Moment' }))
+      .toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('group', { name: 'Sharing' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const sizes = isMobile ? [[768, 1024], [390, 844], [320, 640]] : [[1440, 900], [1280, 720], [1024, 640]];
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await expect(aside).toBeInViewport({ ratio: 1 });
+      expect(await aside.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect(button(page, 'Sign out')).toBeInViewport({ ratio: 1 });
+      await aside.screenshot({ path: info.outputPath('navigation-' + width + '.png'), scale: 'css' });
+    }
+    const guide = button(page, 'How it works');
+    const guideLines = () => guide.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el.firstChild!);
+      return range.getClientRects().length;
+    });
+    expect(await guideLines()).toBe(1);
+    await guide.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'How it works' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(guide).toBeFocused();
+    if (isMobile) {
+      const enlarged = await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+      expect(await aside.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await guideLines()).toBe(1);
+      await aside.screenshot({ path: info.outputPath('large-text.png'), scale: 'css' });
+      await enlarged.evaluate(el => el.remove());
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeFocused();
+    } else {
+      await page.setViewportSize({ width: 1024, height: 480 });
+      await button(page, 'Sign out').scrollIntoViewIfNeeded();
+      await expect(button(page, 'Sign out')).toBeInViewport({ ratio: 1 });
+      expect(await aside.evaluate(el => window.scrollY > 0 && el.scrollTop === 0)).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 730 });
+    }
+    await visit(page, 'Home');
+    if (isMobile) await menu.click();
+    await aside.screenshot({ path: info.outputPath('home.png'), scale: 'css' });
+    await nav.getByRole('link', { name: 'Account' }).press('Enter');
+    await expect(page.locator('#view-account')).toBeVisible();
+    if (isMobile) await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  } finally {
     await service.stop();
   }
 });

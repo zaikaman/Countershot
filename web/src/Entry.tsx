@@ -2,10 +2,21 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { Wordmark, Icon } from './Identity';
 import { Guide } from './Welcome';
 import { photos } from './photos';
+import jump from './photos/jump.webp';
+import reaction from './photos/reaction.webp';
 import { Cover, Story } from './LandingStory';
 import wide from '../../fixtures/party/seat-02.mp4';
 import near from '../../fixtures/party/room-02.mp4';
 import cues from '../../fixtures/party/seat-02.json';
+
+function Underline() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 340 23" preserveAspectRatio="none">
+      <path d="M4 18Q128 -5 326 9Q339 11 333 14Q161 7 9 22L2 21Z" />
+      <path d="M70 15Q209 3 323 17Q218 11 70 15" />
+    </svg>
+  );
+}
 
 function Example() {
   const left = useRef<HTMLVideoElement>(null),
@@ -162,10 +173,7 @@ export function Landing({
         </header>
         <div className="cover-copy">
           <h1>See what<br />you <span>missed.
-            <svg aria-hidden="true" viewBox="0 0 340 23" preserveAspectRatio="none">
-              <path d="M4 18Q128 -5 326 9Q339 11 333 14Q161 7 9 22L2 21Z" />
-              <path d="M70 15Q209 3 323 17Q218 11 70 15" />
-            </svg>
+            <Underline />
           </span></h1>
           <p>Match videos by sound and watch the same moment from two angles, in sync.</p>
           <div className="cover-actions">
@@ -290,6 +298,7 @@ export function Landing({
 
 export function Access({
   magic,
+  setupWorkOS,
   guestAccess,
   mode,
   signup,
@@ -304,6 +313,7 @@ export function Access({
   mode: string;
   guestAccess?: boolean;
   magic?: React.ReactNode;
+  setupWorkOS: boolean;
   signup: boolean;
   restricted: boolean;
   setupOpen: boolean;
@@ -316,9 +326,12 @@ export function Access({
   const create = signup && mode === 'signup',
     recover = signup && mode === 'recover';
   const eventLink = location.hash.startsWith('#event=');
+  const login = !create && !recover;
+  const publicSignup = create && !restricted && !joining && !eventLink;
+  const suffix = joining || eventLink ? location.hash : setupWorkOS ? '?workos=setup' : '';
   const [show, setShow] = useState(false);
   return (
-    <div className="access">
+    <div className={recover ? 'access' : create ? 'access access-pair signup' : 'access access-pair'}>
       <header className="cs-header">
         <a href={signup ? '/' : '/about'}>
           <Wordmark />
@@ -326,15 +339,27 @@ export function Access({
         <Guide />
       </header>
       <main>
-        <div className="access-photo">
-          <img alt="" src={photos[create ? 0 : 3]} />
-        </div>
+        {recover ? (
+          <div className="access-photo">
+            <img alt="" src={photos[3]} />
+          </div>
+        ) : (
+          <div className="access-scene" aria-hidden="true">
+            <img className="access-cover" alt="" src={create ? jump : reaction} />
+            {create ? (
+              <p>Your angle.<br />Their <span>reaction.<Underline /></span></p>
+            ) : (
+              <p>One moment.<br />Two <span>angles.<Underline /></span></p>
+            )}
+            <img className="access-print" alt="" src={create ? reaction : jump} />
+          </div>
+        )}
         <form onSubmit={onSubmit}>
           <h1>
             {create
               ? eventLink ? 'Open your invitation' : joining
                 ? 'Join your partner'
-                : 'Create your account'
+                : 'Sign up'
               : recover
                 ? 'Reset password'
                 : 'Sign in'}
@@ -345,15 +370,15 @@ export function Access({
                 ? 'You can both ask for clips. Each of you chooses what to share. The server operator can access stored files.'
                 : restricted
                   ? 'Use your one-time setup code to create the owner account. Invite your friend after signing in.'
-                  : 'Invite friends and choose which moments to compare. Your uploads are stored on our server in Virginia and can be accessed by its operator.'
+                  : 'Start your private video library.'
               : recover
                 ? 'Use the single-use code you saved in Account. Resetting signs out every other session.'
-                : signup
-                  ? 'Welcome back to your private library.'
-                  : 'Use your private owner credentials.'}
+                : setupWorkOS
+                  ? 'WorkOS needs a connected account. Sign in with your Countershot password, then choose “Connect WorkOS” in Account.'
+                  : signup
+                    ? 'Welcome back to your private library.'
+                    : 'Use your private owner credentials.'}
           </p>
-          {!joining && !create && !recover && magic}
-          {guestAccess && !joining && !create && !recover && <a className="cs-button cs-button--secondary" href={'/guest'+(eventLink?location.hash:'')}>Sign in as a guest by email</a>}
           {error && (
             <p className="cs-alert" role="alert">
               {error}
@@ -374,57 +399,84 @@ export function Access({
                 autoComplete="name"
                 maxLength={40}
                 required
-                placeholder={eventLink?'How friends know you':'How your partner knows you'}
+                placeholder="Your display name"
               />
             </label>
           )}
-          <label className="cs-field">
-            Username
+          <div className="cs-field">
+            <div className="field-heading">
+              <label htmlFor="access-username">Username</label>
+              {create && <span id="username-length">3–32 characters</span>}
+            </div>
             <input
+              id="access-username"
               className="cs-input"
               ref={focus}
               type="text"
               name="username"
               autoCapitalize="none"
               autoComplete="username"
+              aria-describedby={create ? 'username-length' : undefined}
               spellCheck={false}
               maxLength={create ? 32 : 64}
               required
-              placeholder={create ? '3–32 letters, numbers or . _ -' : 'Your username'}
+              placeholder={create ? 'e.g. maya.river' : 'Your username'}
             />
-          </label>
+          </div>
           {recover && (
             <label className="cs-field">
               Recovery code
               <input className="cs-input" name="key" autoComplete="off" required />
             </label>
           )}
-          <div className="secret-field">
-            <label className="cs-field">
-              {recover ? 'New password' : 'Password'}
+          <div className="cs-field password-field">
+            <label htmlFor="access-password">{recover ? 'New password' : 'Password'}</label>
+            {create && <span id="password-length">At least 15 characters</span>}
+            <div className="secret-field">
               <input
+                id="access-password"
                 className="cs-input"
                 type={show ? 'text' : 'password'}
                 name="password"
                 autoComplete={create || recover ? 'new-password' : 'current-password'}
+                aria-describedby={create ? 'password-length' : undefined}
                 maxLength={256}
                 required
-                placeholder={create || recover ? 'At least 15 characters' : 'Your password'}
+                placeholder={create ? 'Try a phrase' : recover ? 'At least 15 characters' : 'Your password'}
               />
-            </label>
-            <button type="button" onClick={() => setShow(!show)}>
-              {show ? 'Hide' : 'Show'}<span className="cs-sr-only"> password</span>
-            </button>
+              <button type="button" onClick={() => setShow(!show)}>
+                <Icon name={show ? 'eyeOff' : 'eye'} />
+                <span className="cs-sr-only">{show ? 'Hide password' : 'Show password'}</span>
+              </button>
+            </div>
+            {signup && login && <a className="forgot" href={'/recover' + suffix}>Forgot password?</a>}
           </div>
-          {signup && !create && !recover && (
-            <a className="forgot" href={'/recover' + (joining || eventLink ? location.hash : '')}>
-              Forgot password?
-            </a>
+          {publicSignup && (
+            <p className="signup-storage">
+              <Icon name="info" />
+              We store uploads on our Virginia server. Its operator can access your files.
+            </p>
           )}
           <button type="submit" className="cs-button cs-button--primary" disabled={busy}>
             {busy ? 'Please wait…' : create ? 'Create account' : recover ? 'Reset and sign in' : 'Sign in'}
           </button>
-          {restricted && !setupOpen && !create && !recover ? (
+          {login && setupWorkOS && (
+            <p className="alternate">
+              <a href="/login">Other sign-in options</a>
+            </p>
+          )}
+          {login && !setupWorkOS && !joining && (magic || guestAccess) && (
+            <div className="login-options">
+              <span>or continue with</span>
+              {magic}
+              {guestAccess && (
+                <a className="cs-button cs-button--secondary" href={'/guest' + suffix}>
+                  <Icon name="mail" /> Guest email
+                </a>
+              )}
+            </div>
+          )}
+          {restricted && !setupOpen && login ? (
             <p className="alternate">Joining a friend? Open the private link they sent you on this device.</p>
           ) : signup ? (
             <p className="alternate">
@@ -433,7 +485,7 @@ export function Access({
                 : recover
                   ? 'Remembered your password? '
                   : 'New to Countershot? '}
-              <a href={(create || recover ? '/login' : '/signup') + (joining || eventLink ? location.hash : '')}>
+              <a href={(login ? '/signup' : '/login') + suffix}>
                 {create || recover ? 'Sign in' : restricted ? 'Set up workspace' : 'Create account'}
               </a>
             </p>

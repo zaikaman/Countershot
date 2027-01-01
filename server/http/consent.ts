@@ -1,5 +1,6 @@
 import { verifyBox, type BoxSource } from '../integrations/box.js';
 import type { ModelSetup } from '../agent/model.js';
+import { plannerConsentId } from '../agent/planner.js';
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
@@ -107,7 +108,7 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
       res.status(200).json({
         ...base,
         modelMode: options.model?.mode ?? 'policy',
-        modelProvider: options.model?.provider,
+        modelProvider: plannerConsentId(options.model?.provider),
         boxAvailable: !!options.box,
         inputFolderAlias: options.inputFolderAlias ?? 'countershot-input',
         outputFolderAlias: options.outputFolderAlias ?? 'countershot-output-private',
@@ -116,7 +117,11 @@ export function mountConsentRoutes(api: Router, options: ConsentRouteOptions): v
     }
     res
       .status(200)
-      .json({ ...base, modelMode: options.model?.mode ?? 'policy', modelProvider: options.model?.provider });
+      .json({
+        ...base,
+        modelMode: options.model?.mode ?? 'policy',
+        modelProvider: plannerConsentId(options.model?.provider),
+      });
   });
 
   api.get('/pairs/current', options.requireSession, async (_req: Request, res: Response) => {

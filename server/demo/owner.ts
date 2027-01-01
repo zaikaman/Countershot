@@ -11,6 +11,7 @@ import { digest } from '../store/fixtures.js';
 import { DemoInputs, fromLiveAccount, type clearedMedia } from './inputs.js';
 import { arrivalQueue } from './queue.js';
 import type { ModelSetup } from '../agent/model.js';
+import { plannerConsentId } from '../agent/planner.js';
 
 type Media = Awaited<ReturnType<typeof clearedMedia>>;
 type Role = 'a' | 'b';
@@ -152,7 +153,7 @@ export async function openOwners(
             selectedMs: 5200,
             endMs: 9200,
             confirmedQuestion: 'How did he react when he turned around?',
-            ...(model ? {modelConsent:model.provider} : {}),
+            ...(model ? {modelConsent:plannerConsentId(model.provider)} : {}),
           },
           { 'idempotency-key': String(record.request) },
         ),

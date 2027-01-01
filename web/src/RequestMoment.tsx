@@ -454,7 +454,6 @@ export function RequestMoment({
             </p>
             {planning?.modelProvider ? (
               <PlanningConsent
-                provider={planning.modelProvider}
                 busy={sending}
                 allowed={optIn}
                 change={setOptIn}

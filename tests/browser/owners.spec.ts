@@ -766,7 +766,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await expect(mark).toHaveValue('11000');
     await page.getByLabel('Name your wish (optional)').fill('Did another camera catch this answer?');
     await expect(button(page, 'Search my library')).toBeDisabled();
-    await page.getByLabel(/Allow Test provider/).check();
+    await page.getByLabel(/Allow a third-party AI service/).check();
     await action('Search my library');
     await action('Keep looking');
     await expect(button(page, 'Cancel wish')).toBeVisible();

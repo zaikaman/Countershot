@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { plannerConsentId } from '../../server/agent/planner.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import type { EventHome, EventReview } from '../../shared/events.js';
 
@@ -113,8 +114,11 @@ test('event waits across restart, checks actual clips, snapshots the audience an
     recordingId,
     instantMs: 11000,
     question: 'Who laughed at the sketch?',
-    modelConsent: 'event-provider',
+    modelConsent: plannerConsentId('event-provider'),
   };
+  const home = await a.api();
+  assert.ok(!JSON.stringify(home).includes('event-provider'));
+  await a.api({ ...request, modelConsent: 'event-provider' }, 403);
   await a.api({ ...request, modelConsent: undefined }, 403);
   assert.equal(calls, 0);
   await b.api(request, 400);

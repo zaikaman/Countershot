@@ -18,6 +18,7 @@ import { recordingIsIntact, type RecordingVersionRecord as Video } from './store
 import { digest } from './store/fixtures.js';
 import { unauth } from './workspace-accounts.js';
 import type {ModelSetup} from './agent/model.js';
+import {plannerConsentId} from './agent/planner.js';
 import {planSelection} from './agent/selection.js';
 
 type Member = { id: string; event: string; username: string };
@@ -382,7 +383,7 @@ export function eventService(
       }
       events.push(view);
     }
-    return { me: user, events, ...(history && {decisions:history.list(user),auditEnabled:history.enabled}), ...(model?.provider?{planner:model.provider}:{}) };
+    return { me: user, events, ...(history && {decisions:history.list(user),auditEnabled:history.enabled}), ...(model?.provider?{planner:plannerConsentId(model.provider)}:{}) };
   }
   function propose(w: Wish, m: Member, video: Video, instant: number, start: number, end: number) {
     requireValid(
@@ -935,7 +936,7 @@ export function eventService(
         me = members(id).find((m) => m.username === user);
       if (!me || !g) throw denied();
       if (a.action === 'request') {
-        if(a.modelConsent!==model?.provider)throw new ApiError('forbidden','The event search needs permission.','Review the planning provider.');
+        if(a.modelConsent!==plannerConsentId(model?.provider))throw new ApiError('forbidden','The event search needs permission.','Review the planning provider.');
         const v = videos(user).find((v) => v.recordingId === a.recordingId);
         requireValid(v);
         const slice = selection(v, a.instantMs, a.startMs, a.endMs);
@@ -1266,7 +1267,7 @@ export function eventService(
       db.prepare('INSERT INTO events(id,title,host) VALUES(?,?,?)').run(g, 'The family party', host);
       for (const user of [host, participant])
         db.prepare('INSERT INTO event_members VALUES(?,?,?,?)').run(randomUUID(), g, user, clock());
-      mutate(null, host, { action: 'request', eventId: g, ...body, ...(model?.provider?{modelConsent:model.provider}:{}) });
+      mutate(null, host, { action: 'request', eventId: g, ...body, ...(model?.provider?{modelConsent:plannerConsentId(model.provider)}:{}) });
       return g;
     },
     async stop() {

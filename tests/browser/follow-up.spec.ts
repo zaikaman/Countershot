@@ -179,7 +179,8 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await a.locator('#cs-req-start').fill('3');
     await a.locator('#cs-req-end').fill('11');
     await a.locator('#cs-req-instant').fill('7');
-    const choice = a.getByLabel(/Allow planner\.invalid/);
+    const choice = a.getByLabel(/Allow a third-party AI service/);
+    await expect(a.getByText(/planner\.invalid/)).toHaveCount(0);
     await expect(choice).not.toBeChecked();
     const find = a.getByRole('button', { name: 'Find another view' });
     await expect(find).toBeDisabled();
@@ -543,7 +544,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     if (interruptRun) {
       await btn(a, 'Turn on private discovery').click();
       await a.getByLabel('Name your wish (optional)').fill('My other view of the drawing');
-      await a.getByRole('checkbox', { name: /Allow Test provider/ }).check();
+      await a.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
       await btn(a, 'Search my library').click();
       await btn(a, 'Keep looking').click();
       await expect(btn(a, 'Cancel wish')).toBeVisible();
@@ -580,7 +581,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     for (let i = 0; i < 5; i++) await mark.press('PageUp');
     const instant = Number(await mark.inputValue());
     await a.getByLabel('Private note').fill('Who caught the drawing?');
-    await a.getByLabel(/Allow Test provider/).check();
+    await a.getByLabel(/Allow a third-party AI service/).check();
     await btn(a, 'Search this event').click();
     await btn(a, 'Keep looking').click();
     await expect(a.getByText(/Watching for new recordings/)).toBeVisible();

@@ -874,7 +874,6 @@ export function Solo({
                           (feature || state.indexed >= withSound) && (
                             <PlanningConsent
                               compact={!!feature}
-                              provider={state.planner}
                               busy={busy}
                               allowed={allowed === state.planner}
                               change={(v) => allow(v ? state.planner : undefined)}

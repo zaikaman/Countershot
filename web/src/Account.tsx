@@ -242,7 +242,11 @@ export function Welcome({
             </p>
           )}
           <div className="run-actions">
-              {invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
+              {profile.authKit === 'available' && location.hash === '#account' ? (
+                <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish('account')}>
+                  Continue to Account
+                </button>
+              ) : invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
               {ask && <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish('recordings')}>Add my videos</button>}
             <button
               disabled={busy}

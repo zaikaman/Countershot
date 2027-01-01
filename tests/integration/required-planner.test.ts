@@ -8,7 +8,7 @@ import { testFolder } from '../support/demo-box.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { openOwners } from '../../server/demo/owner.js';
 import { listOwnerRecordings } from '../../server/store/pairs.js';
-import { safeSignals, type Strategy } from '../../server/agent/planner.js';
+import { plannerConsentId, safeSignals, type Strategy } from '../../server/agent/planner.js';
 
 test('a mandatory agent chooses the first tool, recovers a narrow miss and fails closed without consent or a plan', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-agent-check-'));
@@ -44,9 +44,14 @@ test('a mandatory agent chooses the first tool, recovers a narrow miss and fails
     confirmedQuestion: 'Before he turned around',
   };
   assert.equal((await owner.a('/wishes', 'POST', payload)).status, 403);
+  const consent = await (await owner.a('/consent')).text();
+  assert.ok(!consent.includes('test-provider'));
+  assert.equal((await owner.a('/wishes', 'POST', { ...payload, modelConsent: 'test-provider' })).status, 409);
   assert.equal(calls, 0);
   const send = async () =>
-    (await (await owner.a('/wishes', 'POST', { ...payload, modelConsent: 'test-provider' })).json()) as {
+    (await (
+      await owner.a('/wishes', 'POST', { ...payload, modelConsent: plannerConsentId('test-provider') })
+    ).json()) as {
       state: string;
       strategy: Strategy;
       attemptsUsed: number;

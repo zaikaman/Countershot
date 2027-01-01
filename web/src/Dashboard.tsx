@@ -1,4 +1,5 @@
 import { groupMoments, momentKey } from '@shared/moments';
+import type { ReactNode } from 'react';
 import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
 import { Icon } from './Identity';
 import { Guide } from './Welcome';
@@ -20,6 +21,16 @@ interface Props {
   eligible: boolean;
   eventCount?: number;
 }
+
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="side-group" role="group" aria-label={label}>
+      <span aria-hidden="true">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 export function Sidebar({
   session,
   profile,
@@ -38,6 +49,12 @@ export function Sidebar({
   const nav = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
     <WorkspaceLink id={id} title={title} icon={icon} active={page === id} count={count} />
   );
+  const home = nav('home', 'Home', 'home');
+  const library = nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length);
+  const moment =
+    ask && recordings.length > 0 && (!profile || eligible || page === 'moment') &&
+    nav('moment', 'Moment', 'frames');
+  const partner = nav('partner', profile?.multiple ? 'Partners' : 'Partner', 'partner');
   return (
     <WorkspaceNav
       page={page}
@@ -49,12 +66,11 @@ export function Sidebar({
       }
       footer={
         <>
-          {' '}
-          <Guide />
+          {!profile && <Guide />}
           <div className="side-user">
             <span>{Array.from(session.displayLabel)[0]}</span>
             <div>
-              <strong>{session.displayLabel}</strong>
+              <strong title={session.displayLabel}>{session.displayLabel}</strong>
               <small>{profile?.guest ? 'Guest' : profile ? '@' + session.username : ask ? 'Requester' : 'Contributor'}</small>
             </div>
             <button className="cs-quiet" aria-label="Sign out" disabled={busy} onClick={logout}>
@@ -64,27 +80,44 @@ export function Sidebar({
         </>
       }
     >
-      {' '}
-      {nav('home', 'Home', 'home')}
-      {profile && nav('discoveries', 'Discoveries', 'discover')}
-      {profile && nav('events', 'Events', 'events',eventCount)}
-      {!box && nav('recordings', profile ? 'Library' : 'Recordings', 'library', recordings.length)}
-      {ask &&
-        recordings.length > 0 &&
-        (!profile || eligible || page === 'moment') &&
-        nav('moment', 'Moment', 'frames')}
-      {profile && nav('wishes', 'Wishes', 'clock')}
-      {profile?.guest ? null : profile
-        ? nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)
-        : nav(
+      {profile ? (
+        <>
+          <NavGroup label="Explore">
+            {home}
+            {nav('discoveries', 'Discoveries', 'discover')}
+            {nav('events', 'Events', 'events', eventCount)}
+          </NavGroup>
+          <NavGroup label="Your videos">
+            {library}
+            {moment}
+            {nav('wishes', 'Wishes', 'clock')}
+          </NavGroup>
+          {!profile.guest && (
+            <NavGroup label="Sharing">
+              {nav('inbox', 'Inbox', 'inbox', reviews + groupMoments(wishes.filter((w) => w.release)).size)}
+              {partner}
+            </NavGroup>
+          )}
+          <div className="side-tools">
+            {nav('account', 'Account', 'person')}
+            <Guide />
+          </div>
+        </>
+      ) : (
+        <>
+          {home}
+          {!box && library}
+          {moment}
+          {nav(
             'requests',
             ask ? 'Requests' : 'Reviews',
             'inbox',
             ask ? wishes.filter((w) => w.state === 'ready').length : reviews,
           )}
-      {!ask && pair.status === 'active' && !profile && nav('collection', 'Collection', 'library')}
-      {!profile?.guest && nav('partner', profile?.multiple ? 'Partners' : 'Partner', 'partner')}
-      {profile && nav('account', 'Account', 'person')}
+          {!ask && pair.status === 'active' && nav('collection', 'Collection', 'library')}
+          {partner}
+        </>
+      )}
     </WorkspaceNav>
   );
 }

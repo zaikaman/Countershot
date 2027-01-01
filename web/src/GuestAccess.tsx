@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ClientApiError, type ApiClient } from './client';
-import { Wordmark } from './Identity';
+import { Icon, Wordmark } from './Identity';
 import { photos } from './photos';
 
 export function MagicSignIn({
@@ -37,13 +37,26 @@ export function MagicSignIn({
       <button
         type="button"
         className="cs-button cs-button--secondary"
+        aria-label={busy ? undefined : 'Sign in with WorkOS'}
+        aria-describedby="workos-hint"
         disabled={busy}
         onClick={() => void start()}
       >
-        {busy ? 'Opening WorkOS…' : 'Sign in with WorkOS'}
+        <Icon name="key" />
+        {busy ? 'Opening WorkOS…' : <span><span className="workos-prefix">Sign in with </span>WorkOS</span>}
       </button>
-      <p className="cs-hint">
-        Choose “Email sign-in code”. {invite ? 'You’ll decide whether to join when you return.' : 'Already a member? Connect WorkOS in Account first.'}
+      <p className="cs-hint" id="workos-hint">
+        {invite ? (
+          'Choose “Email sign-in code” in WorkOS. You’ll decide whether to join when you return.'
+        ) : location.pathname === '/guest' ? (
+          'Connect WorkOS in Account first. Then choose “Email sign-in code” in WorkOS.'
+        ) : (
+          <>
+            Already connected? Choose “Email sign-in code”.
+            <br />
+            First time? <a href="/login?workos=setup">Set up WorkOS</a>
+          </>
+        )}
       </p>
       {error && <p className="cs-alert" role="alert">{error}</p>}
     </div>

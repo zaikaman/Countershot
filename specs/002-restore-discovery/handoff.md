@@ -1,6 +1,10 @@
 # Discovery handoff • 31 December 2026 UTC
 
-**Local landing page follow-up on main.** The [scroll sequence, replacement photography and browser checks](evidence.md#local-landing-page) are local only. The live service still uses the previous page. If release is authorized, verify the clean candidate and check the deployed entry separately.
+**Local WorkOS follow-up on main.** [First sign-in checks](evidence.md#local-workos-setup) cover setup and connected return. After an authorized release, verify the first-time redirect and explicit connection separately on the account host.
+
+**Local sidebar follow-up on main.** [Workspace navigation checks](evidence.md#local-workspace-navigation) cover the grouped account menu and short windows. If release is authorized, verify the signed-in sidebar on the clean candidate.
+
+**Local entry follow-up on main.** The [signup layout](evidence.md#local-signup-layout), [sign-in layout](evidence.md#local-sign-in-layout) and [landing page changes](evidence.md#local-landing-page) are local only. If release is authorized, verify the clean candidate and check the deployed landing, signup and sign-in paths separately.
 
 **GO for the live judge journey.** [Try Countershot](https://countershot.fly.dev/) is open. [408e7b9](https://github.com/zaikaman/Countershot/actions/runs/53022790187) passed all 371 checks and CI. [Production evidence](evidence.md#production-visitor-follow-up) covers Fly v31, Sprite `789d331e…`, two independent full visits, revocation, cleanup and rollback. Documentation-only pushes can advance the Fly release number. Check the [release audit](../../docs/release-audit.md#public-visitor-service) for the tested build and deployment history.
 

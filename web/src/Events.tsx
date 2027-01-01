@@ -473,7 +473,6 @@ function Ask({ client, event: g, recordings, feed, sample }: Detail) {
         </label>
         {planner && (
           <PlanningConsent
-            provider={planner}
             busy={!!feed.busy}
             allowed={approved === planner}
             change={(v) => approve(v ? planner : undefined)}

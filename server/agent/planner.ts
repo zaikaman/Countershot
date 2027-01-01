@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { boundedJson } from '../integrations/discovery.js';
 import { finishDecision, reserveDecision } from '../store/decisions.js';
@@ -12,6 +13,20 @@ export type Signals = {
 };
 export type Planner = (signals: Signals, signal: AbortSignal) => Promise<Strategy>;
 export const plannerVersion = 'window-plan-v1';
+
+// Opaque consent token derived from the configured provider so browser responses avoid exposing vendor names.
+export function plannerConsentId(provider: string): string;
+export function plannerConsentId(provider: string | undefined): string | undefined;
+export function plannerConsentId(provider: string | undefined): string | undefined {
+  if (!provider) return undefined;
+  return (
+    'planner-' +
+    createHash('sha256')
+      .update('countershot-planner-consent-v1:' + provider)
+      .digest('hex')
+      .slice(0, 16)
+  );
+}
 
 // Rebuild the wire object at both trust boundaries. Only finite categorical values cross it.
 export function safeSignals(raw: unknown): Signals {

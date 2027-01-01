@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { plannerConsentId } from '../../server/agent/planner.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import type { SoloResult, SoloState } from '../../shared/solo.js';
 import { ownerScanReader, extractPcmWindow } from '../../server/media/audio.js';
@@ -131,8 +132,9 @@ test('personal search survives restart, verifies an eight-second request and ref
     sourceId,
     instantMs: 11000,
     question: 'Who laughed at the drawing?',
-    modelConsent: 'solo-provider',
+    modelConsent: plannerConsentId('solo-provider'),
   };
+  assert.ok(!JSON.stringify(await api()).includes('solo-provider'));
   await api('/search', query, 403);
   await api('/settings', { enabled: true });
   await prepared(1);
@@ -147,6 +149,7 @@ test('personal search survives restart, verifies an eight-second request and ref
   await upload('silent', silent);
   assert.equal((await prepared(1)).total, 1);
   await other.api('/search', query, 400);
+  await api('/search', { ...query, modelConsent: 'solo-provider' }, 403);
   await api('/search', { ...query, modelConsent: undefined }, 403);
   assert.equal(calls, 0);
   down = true;

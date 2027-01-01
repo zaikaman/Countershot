@@ -16,7 +16,7 @@ import { recordingIsIntact, type RecordingVersionRecord } from './store/pairs.js
 import { digest, unauth } from './workspace-accounts.js';
 import { memorySearch, type PreparedLookup } from './memory.js';
 import type { ModelSetup } from './agent/model.js';
-import type { Strategy } from './agent/planner.js';
+import { plannerConsentId, type Strategy } from './agent/planner.js';
 import { planSelection } from './agent/selection.js';
 
 const week = 7 * 86400000;
@@ -130,7 +130,7 @@ export function soloService(
     return {
       enabled: !!current,
       memory: memory.status(user),
-      ...(model?.provider ? { planner: model.provider } : {}),
+      ...(model?.provider ? { planner: plannerConsentId(model.provider) } : {}),
       indexed,
       total: items.length,
       status: !current
@@ -579,7 +579,7 @@ export function soloService(
       'question',
       'modelConsent',
     ]);
-    if (body.modelConsent !== model?.provider)
+    if (body.modelConsent !== plannerConsentId(model?.provider))
       throw new ApiError('forbidden', 'The agent needs your permission.', 'Check your search settings.');
     if (!complete(user))
       return res.json({ status: 'incomplete', match: null, wish: null } satisfies SoloResult);

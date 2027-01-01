@@ -589,6 +589,8 @@ function App() {
     }
   }
   const mode = location.pathname.slice(1);
+  const setupWorkOS = authKit && !eventHash && !invitation &&
+    ['login', 'signup', 'recover'].includes(mode) && new URLSearchParams(location.search).get('workos') === 'setup';
   async function refresh() {
     try {
       const { data } = await client.request<Profile>('/api/account');
@@ -637,7 +639,8 @@ function App() {
       } else user = await client.login(String(body.username).trim(), String(body.password));
       const info = signup ? (await client.request<Profile>('/api/account')).data : null;
       notifyOtherTabs();
-      if (!invitation || mode === 'signup') history.replaceState(null, '', '/app'+eventHash);
+      if (!invitation || mode === 'signup')
+        history.replaceState(null, '', '/app' + (setupWorkOS ? '#account' : eventHash));
       window.scrollTo(0, 0);
       setProfile(info);
       setSession(user);
@@ -659,6 +662,7 @@ function App() {
       return <Landing signup={signup} restricted={restricted} setupOpen={setupOpen} demoOrigin={demoOrigin} />;
     return (
       <Access
+        setupWorkOS={setupWorkOS}
         magic={authKit && <MagicSignIn client={client} invite={eventHash.slice(7)}/>}
         guestAccess={guestAccess}
         mode={restricted && !setupOpen && !invitation && mode === 'signup' ? 'login' : mode}
