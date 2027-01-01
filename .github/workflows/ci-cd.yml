@@ -163,7 +163,7 @@ jobs:
         run: node scripts/ci-shards.mjs integration --shard=${{ matrix.shard }}/2 --concurrency=4
 
   browser:
-    name: ${{ matrix.project }} (${{ matrix.shard }}/4)
+    name: ${{ matrix.project }} (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -173,7 +173,7 @@ jobs:
       fail-fast: false
       matrix:
         project: [laptop-chrome, phone-chrome]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,7 +219,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           google-chrome --version
-          node scripts/ci-shards.mjs browser --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 --workers=2 --reporter=list
+          node scripts/ci-shards.mjs browser --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6 --workers=2 --reporter=list
 
   deploy:
     name: Fly production
@@ -252,19 +252,10 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           ./scripts/memory-setup.ps1 -Directory dist/models
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build production image from tested files
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: infra/workspace.Dockerfile
-          platforms: linux/amd64
-          provenance: false
-          load: true
-          push: false
-          tags: ${{ env.IMAGE }}
-          cache-from: type=gha,scope=workspace-image
-          cache-to: type=gha,mode=max,scope=workspace-image
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker build --file infra/workspace.Dockerfile --tag $env:IMAGE .
       - name: Exercise portrait cuts, combined films and the isolated search worker before publishing
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
