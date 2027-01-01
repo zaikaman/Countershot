@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { guestInbox } from '../support/guest-inbox.js';
-import { clearedUpload } from '../support/discovery.js';
+import { skipFirstTour, clearedUpload } from '../support/discovery.js';
 
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' });
 
@@ -73,6 +73,7 @@ test('mobile guest enters via link/QR, rejects unsupported files in mixed batch,
     await button(host, 'Create account').click();
     await expect(host.getByRole('heading', { name: 'Welcome, Olive.' })).toBeVisible();
     await button(host, 'Add my videos').click();
+    await skipFirstTour(host);
     await host.locator('input[type=file]').setInputFiles(await clearedUpload('room-01'));
     await button(host, 'Add recording').click();
     await expect(host.getByRole('heading', { name: 'room-01' })).toBeVisible({ timeout: 20000 });

@@ -190,8 +190,10 @@ function ReturnLink({ local }: { local?: string | undefined }) {
   ) : null;
 }
 
-// A single presentation preference, scoped to this sample. No questions, media,
-// access tokens or decisions are stored in the browser.
+// Only presentation preferences are stored here. The tour is per browser,
+// while the wedding suggestion belongs to one visit.
+const sampleTourKey = 'countershot.sample.tour';
+
 function useContinuation(data: Sample) {
   const visit = data.prepared.created + '/' + data.expiry;
   const key = 'countershot.sample.continuation';
@@ -303,6 +305,19 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const continuation = useContinuation(data);
   const [page, setPage] = useState(() =>
     !location.hash && continuation.state === 'new' ? 'reveal' : here());
+  // The opening controls arrive after the library request. Never start over
+  // a loading error, a direct link, or a visit already doing other work.
+  const firstOpening = useRef(!location.hash && page === 'reveal' && data.role === 'a' &&
+    data.current === 'waiting' && !data.checks.length);
+  const introReady = useCallback((element: HTMLDivElement | null) => {
+    if (!element || !firstOpening.current) return;
+    firstOpening.current = false;
+    try {
+      if (localStorage.getItem(sampleTourKey)) return;
+      localStorage.setItem(sampleTourKey, 'shown');
+    } catch { /* Storage is optional. Only show once in this page. */ }
+    setTouring(true);
+  }, []);
   const [issue, setIssue] = useState('');
   const [behind, setBehind] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -348,6 +363,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
+      firstOpening.current = false;
       setTouring(false);
       setConfirm(false);
       window.scrollTo(0, 0);
@@ -870,7 +886,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                 </>
               ) : (
                 <Solo key="reveal" prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
-                  afterPlayback={nextMemory} onViewed={continuation.viewed}
+                  afterPlayback={nextMemory} onViewed={continuation.viewed} introRef={introReady}
                   client={client} page="home" name={person}>
                   {continuation.state === 'seen' && nextMemory}
                   <a className="demo-link" href="#home">Explore Alex’s home <Icon name="arrow" /></a>

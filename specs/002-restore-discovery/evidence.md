@@ -2,7 +2,11 @@
 
 ## Guided sample and workspace
 
-Local checks on main, 1 January 2027. In Try Countershot, Alex starts with the countdown and can skip to the editable question. The mark can return to the pop. The wedding story now introduces Jo before the switch and suggests one starting video. In the account app, Welcome and Home offer a tour of Library, Discoveries, Wishes and Events. Both tours are optional. No tour step submits a search, grants permission or changes roles.
+Local checks on main, 1 January 2027. In Try Countershot, Alex starts with the countdown and can skip to the editable question. The mark can return to the pop. The wedding story now introduces Jo before the switch and suggests one starting video. The account tour covers Library, Discoveries, Wishes and Events. No tour step submits a search, grants permission or changes roles.
+
+First-use follow-up. The sample tour opens when the countdown controls are ready and remembers one flag per browser. If storage is blocked, it can appear again on reload. New owners see the workspace tour after Welcome on Home, Library or Partner. Direct sample links, guest visits and invitation review stay uninterrupted. Skip tour dismisses the guide. Show me how on the countdown and Take a tour on Home replay it.
+
+The first-use change selected all suites in affected analysis, so verification used focused coverage. Both web builds, type checking and lint passed. All 28 focused Chrome cases passed across desktop and phone emulation after rerunning timeouts with one worker per run and unchanged deadlines. Checked first display, Back, dismissal, keyboard focus, replay, reload, reset, role changes, visitor and guest return, saved wishes, invitation handling and local sign-in flows. Reviewed both opening steps at 1280 × 800 and 390 × 844. No hosted changes.
 
 Inspected Chrome at 1280 × 800 and 390 × 844. The sample search and tour fit 320 px at 200% text without horizontal overflow. Used local test providers and emulation. No physical device, live provider, hosted trial or deployment.
 

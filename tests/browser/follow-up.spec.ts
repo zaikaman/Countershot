@@ -15,7 +15,7 @@ import os from 'node:os';
 import { demoApplication } from '../../server/demo/service.js';
 import { testFolder } from '../support/demo-box.js';
 import { testPlanner } from '../support/workspace-planner.js';
-import { signIn, switchRole } from '../support/discovery.js';
+import { skipFirstTour, signIn, switchRole } from '../support/discovery.js';
 import { fork, execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
@@ -338,6 +338,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
   };
   try {
     let page = await open();
+    await skipFirstTour(page);
     await visit(page, 'Wishes');
     const question = 'How did he react when he turned around?';
     await expect(page.getByText(question, { exact: true })).toBeVisible();
@@ -597,6 +598,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await link(a, 'Create account').click();
     await signup(a, 'Alice');
     await btn(a, 'Add my videos').click();
+    await skipFirstTour(a);
     await a.locator('input[type=file]').setInputFiles('fixtures/cleared/room-01.mp4');
     await btn(a, 'Add recording').click();
     await expect(a.locator('.cs-recording-item')).toHaveCount(1, { timeout: 15000 });
@@ -801,6 +803,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
   try {
     await page.goto(origin);
     await expect(page.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
+    await skipFirstTour(page);
     await visit(page, 'Wishes');
     await expect(page.getByRole('button', { name: 'Cancel wish' })).toBeVisible();
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
@@ -890,6 +893,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     const first = await context.newPage();
     await first.goto(origin);
     await expect(first.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
+    await skipFirstTour(first);
     await visit(first, 'Wishes');
     const drawing = first.getByRole('region', { name: 'The first look' });
     await expect(drawing.getByText(/even with this tab closed/)).toBeVisible();

@@ -241,9 +241,6 @@ export function Welcome({
             <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>
               Go to dashboard
             </button>
-            <button disabled={busy} className="tour-trigger" onClick={() => onFinish('tour')}>
-              <Icon name="info" /> Take a tour
-            </button>
             </>}
           </div>
         </div>

@@ -279,6 +279,9 @@ function Workspace({
       <div className={'desk owner' + (local ? '' : ' provisioned')}>
         <Sidebar {...shared} page={page} logout={logout} busy={busy} touring={touring} />
         <main tabIndex={-1}>
+          {touring && page !== 'home' && (
+            <Tour kind="workspace" open setOpen={setTouring} returnTo={'view-' + page} />
+          )}
           <div className="cs-sr-only" role="status" aria-live="polite">
             {announcement}
           </div>
@@ -596,8 +599,11 @@ function App() {
         method: 'POST',
         body: { action: 'welcome' },
       });
-      setTouring(page === 'tour');
-      history.replaceState(null, '', '/app#' + (page === 'tour' ? 'home' : page));
+      // Welcome is persisted per account. Leave invitation and account setup
+      // flows uninterrupted and preserve the destination the owner selected.
+      setTouring(!data.guest && !data.partner && session?.role === 'a' &&
+        ['home', 'recordings', 'partner'].includes(page));
+      history.replaceState(null, '', '/app#' + page);
       setProfile(data);
     } catch {
       setError('Couldn’t save setup. Try again.');

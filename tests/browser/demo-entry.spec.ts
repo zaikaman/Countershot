@@ -1,4 +1,4 @@
-import { freshVisitor } from '../support/discovery.js';
+import { skipFirstTour, freshVisitor } from '../support/discovery.js';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import express from 'express';
@@ -84,6 +84,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
     await page.goto(origin);
     const title = page.getByRole('heading', { name: 'The big reveal' });
     await expect(title).toBeVisible({ timeout: 12000 });
+    await skipFirstTour(page);
     const previous = demo.slots.active()[0]!.generation;
     const reset = page.getByRole('button', { name: 'Reset sample' });
     await reset.first().click();
@@ -96,6 +97,8 @@ test('reset waits for a verified empty space and resumes after status interrupti
     await page.route('**/api/demo/status', (route) => route.fulfill({ status: 502 }), { times: 2 });
     cleanup.resolve();
     await expect(title).toBeVisible({ timeout: 22000 });
+    await expect(page.locator('.sample-brief')).toBeVisible();
+    await expect(page.locator('.cs-tour')).toHaveCount(0);
     expect(admissions).toEqual([200, 503, 200]);
     expect(demo.slots.active()[0]!.generation).not.toBe(previous);
     await expect(page.getByRole('button', { name: 'Reload' })).toHaveCount(0);
@@ -163,6 +166,21 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
+    const guide = page.getByRole('button', { name: 'Show me how' });
+    const tour = page.locator('.cs-tour');
+    await expect(tour).toContainText('Watch the parents');
+    await expect(tour).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.cs-matte.driver-active-element')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('first-tour.png'), scale: 'css' });
+    await tour.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(tour).toContainText('Use the red mark');
+    await tour.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(tour.getByRole('button', { name: 'Skip tour' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(guide).toBeFocused();
+    await page.reload();
+    await expect(page.locator('.sample-brief')).toBeVisible();
+    await expect(tour).toHaveCount(0);
     await expect(page.getByText('Local test Alex')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Explore Alex’s home' })).toBeVisible();
     await expect(page.locator('#workspace-navigation [role=group]')).toHaveCount(3);
@@ -175,14 +193,6 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(pin).toHaveValue('6300');
     await expect(page.getByRole('heading', { name: 'Who jumped at the pop?' })).toBeVisible();
     await expect(page.getByRole('checkbox')).toHaveCount(0);
-    const guide = page.getByRole('button', { name: 'Show me how' });
-    await guide.press('Enter');
-    const tour = page.locator('.cs-tour');
-    await expect(tour).toContainText('Watch the parents');
-    await tour.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(tour).toContainText('Use the red mark');
-    await page.keyboard.press('Escape');
-    await expect(guide).toBeFocused();
     await expect(page.getByLabel('Your recording, The parents')).toHaveJSProperty('paused', true);
     await expect(page.getByRole('button', { name: 'Play the countdown' })).toBeInViewport();
     await guide.click();
@@ -468,6 +478,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await fresh.getByLabel('Password', { exact: true }).fill('private test account only');
     await fresh.getByRole('button', { name: 'Create account' }).click();
     await fresh.getByText('Add my videos', { exact: true }).click();
+    await skipFirstTour(fresh);
+    await expect(fresh.locator('#view-recordings')).toBeFocused();
     await expect(fresh.getByText('Choose videos', { exact: true })).toBeVisible();
     await expect(fresh.locator('.cs-recording-item')).toHaveCount(0);
     expect(
@@ -509,6 +521,7 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     await page.goto(demo.origin + '/#wishes');
     const jo = page.getByRole('button', { name: 'Add recordings as Jo' });
     await jo.waitFor();
+    await expect(page.locator('.cs-tour')).toHaveCount(0);
     if (info.project.use.isMobile) await page.setViewportSize({ width: 320, height: 780 });
     await expect(page.getByText(/Marked at 5.2 s/)).toBeVisible();
     await page.screenshot({ path: info.outputPath('selected.jpg'), fullPage: true, scale: 'css' });

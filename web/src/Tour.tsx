@@ -41,7 +41,7 @@ const sample: DriveStep[] = [
     element: '.sample-moment .cs-matte',
     popover: {
       title: 'Watch the parents',
-      description: 'Play the countdown. Alex filmed the balloon, but the family is off camera. Listen for the pop or follow the captions.',
+      description: 'After the tour, play the countdown. Listen for the pop or follow the captions. Who jumped just off camera?',
     },
   },
   {
@@ -64,13 +64,14 @@ type TourProps = {
   kind: 'sample' | 'workspace';
   open: boolean;
   setOpen: (open: boolean) => void;
+  returnTo?: string;
 };
 
-export function Tour({ kind, open, setOpen }: TourProps) {
+export function Tour({ kind, open, setOpen, returnTo }: TourProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const button = trigger.current;
+    const target = returnTo ? document.getElementById(returnTo) : trigger.current;
     if (kind === 'sample') document.querySelector<HTMLVideoElement>('.sample-moment .cs-video')?.pause();
     let mounted = true;
     const tour = driver({
@@ -85,6 +86,15 @@ export function Tour({ kind, open, setOpen }: TourProps) {
       prevBtnText: 'Back',
       doneBtnText: 'Done',
       closeBtnLabel: 'Close tour',
+      onPopoverRender: ({ previousButton }, { index, driver }) => {
+        if (index !== 0) return;
+        const skip = document.createElement('button');
+        skip.type = 'button';
+        skip.textContent = 'Skip tour';
+        skip.className = 'driver-popover-footer-btn';
+        skip.onclick = () => driver.destroy();
+        previousButton.replaceWith(skip);
+      },
       popoverClass: 'cs-tour',
       stageRadius: 14,
       stagePadding: 4,
@@ -93,7 +103,7 @@ export function Tour({ kind, open, setOpen }: TourProps) {
       onDestroyed: () => {
         if (!mounted) return;
         setOpen(false);
-        requestAnimationFrame(() => button?.focus());
+        requestAnimationFrame(() => target?.focus());
       },
     });
     tour.drive();
@@ -101,8 +111,9 @@ export function Tour({ kind, open, setOpen }: TourProps) {
       mounted = false;
       tour.destroy();
     };
-  }, [open, kind, setOpen]);
+  }, [open, kind, setOpen, returnTo]);
 
+  if (returnTo) return null;
   return (
     <button type="button" className="tour-trigger" ref={trigger} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>

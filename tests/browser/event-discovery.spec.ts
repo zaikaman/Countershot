@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
-import { clearedUpload, type ClearedAlias } from '../support/discovery.js';
+import { skipFirstTour, clearedUpload, type ClearedAlias } from '../support/discovery.js';
 
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' });
 const password = 'event discovery test passphrase';
@@ -59,6 +59,7 @@ async function signup(p: Page, origin: string, name: string, username: string) {
   await button(p, 'Create account').click();
   await expect(p.getByRole('heading', { name: 'Welcome, ' + name + '.' })).toBeVisible();
   await button(p, 'Go to dashboard').click();
+  await skipFirstTour(p);
 }
 
 async function uploadClip(p: Page, alias: ClearedAlias) {

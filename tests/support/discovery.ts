@@ -6,6 +6,11 @@ import { digest, readFixtures } from '../../server/store/fixtures.js';
 
 type Display = Pick<BrowserContextOptions, 'viewport' | 'hasTouch' | 'isMobile' | 'userAgent' | 'reducedMotion'>;
 
+export async function skipFirstTour(page: Page) {
+  await page.getByRole('button', { name: 'Skip tour', exact: true }).click();
+  await page.locator('.cs-tour').waitFor({ state: 'detached' });
+}
+
 // Call once per person. A second page in an existing context shares that person's session.
 export async function freshVisitor(browser: Browser, origin: string, display: Display = {}) {
   const context = await browser.newContext({ ...display, storageState: { cookies: [], origins: [] } });

@@ -28,6 +28,7 @@ export interface SampleMoment {
 type Props = {
   children?: React.ReactNode;
   headerAction?: React.ReactNode;
+  introRef?: React.Ref<HTMLDivElement>;
   afterPlayback?: React.ReactNode;
   onViewed?: () => void;
   feature?: SampleMoment;
@@ -271,7 +272,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 
 export function Solo({
   client, page, recordings, selected, tracks, name, overview, choose, prepared, feature,
-  afterPlayback, onViewed, children, headerAction,
+  afterPlayback, onViewed, children, headerAction, introRef,
 }: Props) {
   const { searches } = usePeople();
   const [state, setState] = useState<SoloState | null>(null);
@@ -822,7 +823,7 @@ export function Solo({
               </div>
               {!singleIntro && (!canSearch || searchOpen) && <div className="solo-panel" data-found={!!matchedFeature}>
                 {intro ? (
-                  <div className="sample-brief">
+                  <div className="sample-brief" ref={introRef}>
                     <h2>{feature.question}</h2>
                     <ol>
                       <li><Icon name="play" /><span><strong>Start with Alex’s video</strong>Play the countdown and listen for the pop.</span></li>

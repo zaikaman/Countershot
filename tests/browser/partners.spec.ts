@@ -8,7 +8,7 @@ import { createWorkspaces } from '../../server/workspaces.js';
 import type { GuestMailer } from '../../server/guest-access.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import type { SoloResult, SoloState } from '../../shared/solo.js';
-import { clearedUpload, type ClearedAlias } from '../support/discovery.js';
+import { skipFirstTour, clearedUpload, type ClearedAlias } from '../support/discovery.js';
 
 const button = (p: Page, name: string | RegExp) =>
   p.getByRole('button', { name, exact: typeof name === 'string' });
@@ -55,6 +55,7 @@ async function signup(p: Page, origin: string, name: string, username: string) {
   await button(p, 'Create account').click();
   await expect(p.getByRole('heading', { name: 'Welcome, ' + name + '.' })).toBeVisible();
   await button(p, 'Go to dashboard').click();
+  await skipFirstTour(p);
 }
 
 async function uploadClip(p: Page, alias: ClearedAlias) {
@@ -371,6 +372,7 @@ test('WorkOS signup creates a passwordless library and returns to it', async ({ 
     await page.getByLabel('Username').fill('new-jo');
     await button(page, 'Create account').click();
     await button(page, 'Go to dashboard').click();
+    await skipFirstTour(page);
     await visit(page, 'Account');
     await expect(page.getByText('Signed in as @new-jo')).toBeVisible();
     await expect(button(page, 'Generate recovery code')).toHaveCount(0);

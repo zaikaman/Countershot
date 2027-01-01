@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { exportBox } from '../support/export-box.js';
-import { clearedUpload } from '../support/discovery.js';
+import { skipFirstTour, clearedUpload } from '../support/discovery.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -659,6 +659,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await page.getByLabel('Password', { exact: true }).fill(randomUUID());
     await action('Create account');
     await action('Add my videos');
+    await skipFirstTour(page);
     await expect(button(page, 'Connect Box')).toBeVisible();
     await count(0);
     await visit('Discoveries');

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../../server/workspaces.js';
+import { skipFirstTour } from '../support/discovery.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { exportBox } from '../support/export-box.js';
 import { guestInbox } from '../support/guest-inbox.js';
@@ -163,6 +164,7 @@ test('public members invite multiple friends, keep one library and choose access
       await expect(p.getByLabel('Owner setup code')).toHaveCount(0);
       await signup(p, name, secret, name.toLowerCase() + suffix);
       await button(p, 'Invite a partner').click();
+      await skipFirstTour(p);
     }
     async function connect(friend: Page) {
       for (const p of [a, friend]) {
@@ -577,6 +579,7 @@ test('Box explains skipped videos and updates reasons without starting another c
     }}));
     await page.route('**/api/box/folders?*', route => route.fulfill({json: {items: [], cursor: null}}));
     await button(page, 'Add my videos').click();
+    await skipFirstTour(page);
     const status = page.locator('.box-line').getByRole('status');
     await expect(status).toContainText('Imported 0 videos');
     const details = button(page, 'Review 8 skipped files');
@@ -665,6 +668,7 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await page.getByRole('link', { name: 'Create account' }).last().click();
     await signup(page, 'Jamie');
     await button(page, 'Add my videos').click();
+    await skipFirstTour(page);
     await page.route('https://account.box.com/**', async route => {
       const url = new URL(route.request().url());
       const callback = new URL(url.searchParams.get('redirect_uri')!);
@@ -772,6 +776,7 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await snap(a, info, 'welcome');
     await a.reload();
     await button(a, 'Go to dashboard').click();
+    await skipFirstTour(a);
     await expect(a.getByRole('heading', { name: 'Hello, Maya' })).toBeVisible();
     await expect(a.getByRole('link', { name: 'Add my videos' })).toBeVisible();
     await expect(a.getByRole('heading', { name: 'Recent recordings' })).toHaveCount(0);
@@ -975,6 +980,7 @@ test('private event survives restart and only the confirmed audience can watch u
    await link(a,'Create account').click();
    await signup(a,'Alice');
    await button(a,'Add my videos').click();
+   await skipFirstTour(a);
    await add(a,'room-01');
    await visit(a,'Events');
    await link(a,'Create event').click();
@@ -1134,6 +1140,7 @@ test('a newer scan can reopen a private event draft but a membership revision ca
     await page.getByRole('link', { name: 'Create account' }).last().click();
     await signup(page, 'Cora');
     await button(page, 'Add my videos').click();
+    await skipFirstTour(page);
     await page.getByLabel('Recording file (MP4)').setInputFiles('fixtures/cleared/room-01.mp4');
     await button(page, 'Add recording').click();
     await expect(page.locator('.cs-recording-item')).toHaveCount(1);
@@ -1196,6 +1203,7 @@ test('a moment without a partner opens private search at the same instant', asyn
     await p.getByRole('link', { name: 'Create account' }).last().click();
     await signup(p, 'Morgan');
     await button(p, 'Add my videos').click();
+    await skipFirstTour(p);
     await p.locator('input[type=file]').setInputFiles('fixtures/cleared/room-01.mp4');
     await button(p, 'Add recording').click();
     const mark = p.getByRole('slider', { name: 'Mark an instant' });
@@ -1227,7 +1235,7 @@ test('welcome tour shows real destinations, closes and replays without changing 
       if (req.method() !== 'GET') writes.push(new URL(req.url()).pathname);
     });
     const start = button(page, 'Take a tour');
-    await start.press('Enter');
+    await button(page, 'Go to dashboard').press('Enter');
     const tour = page.locator('.cs-tour');
     const next = tour.getByRole('button', { name: 'Next', exact: true });
     for (const [index, title] of ['Library', 'Discoveries', 'Wishes', 'Events'].entries()) {
@@ -1246,6 +1254,9 @@ test('welcome tour shows real destinations, closes and replays without changing 
     await page.keyboard.press('Escape');
     await expect(start).toBeFocused();
     expect(writes).toEqual(['/api/account']);
+    await page.reload();
+    await expect(start).toBeVisible();
+    await expect(tour).toHaveCount(0);
     await page.getByRole('link', { name: 'Add my videos' }).click();
     await expect(page.getByRole('heading', { name: 'Your library' })).toBeVisible();
     await visit(page, 'Home');
@@ -1266,6 +1277,7 @@ test('Home distinguishes an unavailable library from first use and keeps search 
     page.on('request', req => { if (req.url().endsWith('/api/recordings')) calls++; });
     await page.route('**/api/recordings', route => route.abort());
     await button(page, 'Go to dashboard').click();
+    await skipFirstTour(page);
     await expect(button(page, 'Reload Home')).toBeVisible();
     const add = page.getByRole('link', { name: 'Add my videos' });
     await expect(add).toHaveCount(0);
@@ -1310,6 +1322,7 @@ test('a saved personal search explains its own decision and an automatic discove
     await p.getByRole('link', { name: 'Create account' }).last().click();
     await signup(p, 'Ray');
     await button(p, 'Add my videos').click();
+    await skipFirstTour(p);
     await add('room-01');
     await button(p, 'Turn on private discovery').click();
     await expect(button(p, 'Turn on private discovery')).toHaveCount(0);
@@ -1438,10 +1451,13 @@ test('existing friends can upgrade a one-way connection without another link', a
     await a.goto(service.origin + '/signup');
     await signup(a, 'Maya');
     await button(a, 'Invite a partner').click();
+    await skipFirstTour(a);
     await button(a, 'Create invite link').click();
     await b.goto(await a.getByLabel('Invitation link').inputValue());
     await signup(b, 'Sam');
     await button(b, 'Review connection').click();
+    await expect(b.locator('#view-partner')).toBeVisible();
+    await expect(b.locator('.cs-tour')).toHaveCount(0);
     for (const p of [a, b]) {
       // Simulate the legacy client, which only agreed to a single search direction.
       await p.route('**/api/pairs', async (route) => {
@@ -1491,6 +1507,7 @@ test('guest can retry a rejected email, join explicitly and return through a fre
     await host.goto(service.origin + '/signup');
     await signup(host, 'Olive');
     await button(host, 'Add my videos').click();
+    await skipFirstTour(host);
     await visit(host, 'Events');
     await host.getByRole('link', { name: 'Create event', exact: true }).last().click();
     await host.getByLabel('Event name').fill('Sunday walk');
@@ -1577,6 +1594,7 @@ test('library search, private media isolation, delete confirmation, tab sign-out
     await p.goto(service.origin + '/signup');
     await signup(p, 'Fran');
     await button(p, 'Go to dashboard').click();
+    await skipFirstTour(p);
     await expect(p.getByRole('heading', { name: 'Hello, Fran' })).toBeVisible();
     await expect(p.getByRole('link', { name: 'Add my videos' })).toBeVisible();
     await snap(p, info, 'narrow-home');
@@ -1636,6 +1654,7 @@ test('workspace groups fit a short laptop and stay keyboard accessible on phones
     await page.goto(service.origin + '/signup');
     await signup(page, 'Morgan Williams', password, 'morganwilliams');
     await button(page, 'Add my videos').click();
+    await skipFirstTour(page);
     await page.locator('input[type=file]').setInputFiles('fixtures/cleared/room-01.mp4');
     await button(page, 'Add recording').click();
     await expect(page.getByRole('slider', { name: 'Mark an instant' })).toBeVisible({ timeout: 20000 });
@@ -1702,6 +1721,7 @@ test('account settings, recovery, session invalidation and restart', async ({ pa
     await p.goto(service.origin + '/signup');
     await signup(p, 'Robin');
     await button(p, 'Go to dashboard').click();
+    await skipFirstTour(p);
     await visit(p, 'Account');
     await p.getByLabel('Your name').fill('Raine');
     await button(p, 'Save name').click();
@@ -1757,6 +1777,7 @@ test('silent video survives reload with private playback and no sharing or sound
     await p.getByRole('link', { name: 'Create account' }).last().click();
     await signup(p, 'May');
     await button(p, 'Add my videos').click();
+    await skipFirstTour(p);
     await p.locator('input[type=file]').setInputFiles([file, 'fixtures/cleared/room-01.mp4']);
     await button(p, 'Add 2 recordings').click();
     await expect(p.getByText('2 of 2 added')).toBeVisible({ timeout: 15000 });
@@ -1800,6 +1821,7 @@ test('owner batch recovers a lost receipt and keeps three distinct private video
     await p.getByRole('link', { name: 'Create account' }).last().click();
     await signup(p, 'Reese');
     await button(p, 'Add my videos').click();
+    await skipFirstTour(p);
     await expect(p.getByRole('heading', { name: 'Your library' })).toBeVisible();
     if (await button(p, 'Menu').isVisible()) {
       await button(p, 'Menu').press('Enter');
