@@ -10,3 +10,8 @@ Add only pilot state to the account store through `server/store/database.ts` and
 | Agent journal | Opaque job ID, generation, approved phase, next check, bounded decision and delivery status | Recover after sleep. Keep raw inputs and landmarks in memory for one leased check only. Purge progress on receipt, cancellation or expiry. Reconcile offline revocation before next claim |
 
 The coordinator holds all mappings. No personal identifiers, original file names, raw question, media, tokens or transcripts in logs or public receipts. Existing domain records and retention remain authoritative. Revoke access immediately, invalidate generation, stop triggers, verify local purge and provider cleanup, then retire resources with approval. Track any unconfirmed purge until resolved. Never reuse an uncertain binding.
+## Integrated persistence
+
+The pilot creates `owner_scope`, `owner_binding`, `owner_delegation`, `owner_work` and `owner_proposal` through [bindings](../../server/personal-agent/bindings.ts) within the existing projected store. An event stays reserved even if the environment setting is later removed. Triggers prevent automatic scans, local queue insertion and due-time retries. One proposal marker per delegated wish prevents renewed peer comparisons after review, withdrawal or candidate deletion and re-upload. It follows the delegated wish on deletion. Existing work receipts remain subject to authorization. Preserve this state through rollback.
+
+The worker stores the credential separately in `identity.json`. Its bounded `pending.json` and latest `wake.json` hold only opaque progress and scheduling data. Expiry is enforced server-side even if the process never wakes again. Verify actual erasure separately.

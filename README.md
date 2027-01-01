@@ -13,7 +13,9 @@
   <a href="#reproduce-the-result">Run the proof locally</a>
 </p>
 
-Countershot is a personal video agent that runs on a **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
+Countershot is a personal video discovery agent. The signup-free sample runs on a shared **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
+
+Registered accounts use the existing Fly Machine, Managed Postgres and private Tigris storage. A [two-owner pilot](specs/004-personal-sprites/evidence.md) for dedicated private Sprites is disabled by default and awaits hosted verification. Trying the sample creates no personal Sprite.
 
 [![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot.fly.dev/)
 

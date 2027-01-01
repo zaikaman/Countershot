@@ -1,35 +1,11 @@
-# Two-agent handoff · feature 004
+# Deployment handoff · feature 004
 
-**004 supersedes 003.** Preserve both old worktrees. Stop old agents before reassigning. The 003 branches contain changes to authentication, origins, CI and scheduling that are not part of this plan. Do not merge them. Keep any useful commits available for individual review. The 003 checkout instructions and its ignored feature selector are stale.
+Astra and Helium have finished their parallel assignments. Both histories are on local main. See the [integration record](evidence.md), [gate checklist](tasks.md), [paired rollout](quickstart.md) and [private manifest and operations](../../server/personal-agent/README.md). The original assignments remain in Git at `05d5617`. The 003 worktrees are intentionally untouched.
 
-## Start together
+## Prompt for the next agent
 
-Use two clean workspaces based on the same main revision containing 004. Verify the selected task file is `specs/004-personal-sprites/tasks.md` in each. The local `.specify` directory is ignored by Git. Select the directory explicitly per [quickstart](quickstart.md) if the tools are installed, or read the tracked documents directly. Never copy secrets, private fixtures, live caches or active sessions between workspaces.
-
-The integrator owns main, shared docs, test registration, final releases and task status. Preserve unrelated work. Use PowerShell full command names. No rg. No live actions, credential access, spend, external messages, push or deployment without authorization. During overlap use at most three integration, four contract and three browser workers per agent. No full release suite in parallel.
-
-### GPT-6.3 Astra High
-
-```text
-Implement only the 004 private-owner pilot locally. Stop if this checkout includes the 003 migration or another agent's modifications. Read specs/004-personal-sprites/tasks.md, contracts/owner.md and data-model.md.
-
-Own T003 and T009–T019. Start with failing tests for two distinct owners and for one blocked cross-owner request. Build the smallest real event-wish flow. Alex's private agent advances a due wish. Jo's private agent runs actual comparison batches over the explicitly authorized scope. Preserve existing consented planning, scope guards, full-corpus checks, exact owner approval, withdrawal and denial. The shared Machine keeps accounts, raw media, authorizations and database writes. Pilot off by default. No credential or customer data in the sample.
-
-Own server/personal-agent, server/events.ts, server/personal-match.ts, server/workspaces.ts, scripts/owner-agent.ts, infra/owner-sprites.mjs and the distinct 004 owner and event tests. Keep account cron, origins, provider callbacks, CI, visitor code and UI unchanged. Use PowerShell, no rg. Only offline tests and dry-run provisioning. Preserve other work. Commit only your work locally. Report tested interfaces, proof, missing registrations and live blockers. Do not update shared specs, merge, push, deploy, provision, spend or contact anyone.
-```
-
-### Helium xHigh
-
-```text
-Implement only the 004 public Sprite entry locally. Stop if this checkout includes the 003 migration or another agent's modifications. Read specs/004-personal-sprites/tasks.md and contracts/entry.md. Own T002 and T004–T008. Start with a failing test proving a plain page visit must not allocate a demo slot. Use Taste for UI design, implementation and review. Reuse Countershot's existing real footage and design.
-
-Own web/src/DemoEntry.tsx, Demo.tsx, demo.css, the existing Entry.tsx link only if necessary, server/demo/service.ts only for a read-only visitor check, tests/browser/demo-entry.spec.ts, tests/integration/demo-service.test.ts, tests/infra/visitor-update.test.mjs and the judge-run.md draft. Preserve active returns, hashes, readiness, explicit Try, two roles, full capacity, private approvals and account links. No changes to production URLs, provider settings, account backend, CI, shared tasks or planner policy. Keep the public sample distinct from the private two-Sprite proof.
-
-Use PowerShell, no rg. Run local visible-control desktop and emulated phone checks, including no-allocation loads and a valid return. Commit your own work locally. Report test results, timing and release needs. Do not merge, push, deploy, provision, spend or contact anyone.
-```
-
-### Integration on main
-
-```text
-Read feature 004 tasks and quickstart. Check tips, clean state and scoped diffs. Review Helium first for an independent visitor release. Review Astra for real per-owner execution and complete isolation before integration. Never merge 003. Verify no unintended origin, workflow or account credential changes. Run applicable T020–T022 checks. Record accurate evidence and check off only proven work. Keep hosting, release, publication, spend and retirement decisions pending explicit authorization.
-```
+> Work on clean D:\Countershot main in PowerShell with full command names. Never use rg. Apply design-taste-frontend for UI work. Preserve all branches and worktrees, exclude feature 003 and keep the existing account Machine, callbacks, one managed writer, private Tigris, legacy volume freeze, providers and limits. Read specs/004-personal-sprites/{evidence,quickstart,tasks}.md, server/personal-agent/README.md, docs/operations.md and the workflow. Confirm the reviewed local tip, release input identity, remote tip, UTC time, rollback pair, budget before credits including pending usage and named cleanup operator. The prompt itself grants no live authority.
+>
+> Execute only explicitly approved gates. T023 requires permission for a main push and automatic paired production rollout, the visitor sync, public checks, controlled visits, any paid calls and rollback. Keep the owner setting absent. Require idle with no force, CI artifact digests and verified admission. Verify V1 directly on the Sprite and via the account, including return, login, real media, slow replay, private seconds, withdrawal, independent cleanup and physical phone. Record each result separately. Stop on any mismatch or unresolved charge.
+>
+> T024 separately requires authorized coordinator changes, organization capabilities and quota, two registered consenting test owners in a fresh fenced event, pinned recordings, approved spend, private worker operations and an approved cleanup plan. Dry-run, reserve, provision disabled, inspect both, activate and prove V2–V4 using actual scheduled completions and one connector receipt with browsers closed. Verify denial, pause, recovery, retirement and billing without repeating unclear effects. Never destroy resources without specific approval. If blocked, preserve the independent visitor release. No T025 activation, T026 publication, submission or outreach without separate approval. Keep private identifiers, credentials, logs and media out of Git and chat. Record redacted UTC observations, omissions and recovery in evidence.md, then report four independent readiness decisions.
