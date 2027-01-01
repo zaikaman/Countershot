@@ -19,6 +19,8 @@
   color: var(--ink);
   box-shadow: 0 10px 38px #0f152c30;
 }
+/* Driver positions the arrow outside the scrollable card, adding 10px of overflow. */
+.cs-tour .driver-popover-arrow { display: none; }
 .cs-tour .driver-popover-title {
   padding-right: 1.6rem;
   font: 630 1.5rem/1.1 var(--title);

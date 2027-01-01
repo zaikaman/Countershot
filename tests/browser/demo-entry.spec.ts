@@ -172,12 +172,17 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(tour).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.cs-matte.driver-active-element')).toBeVisible();
     await page.screenshot({ path: info.outputPath('first-tour.png'), scale: 'css' });
+    // On wide screens Driver places this card to the left of the marker.
+    const viewport = page.viewportSize();
+    if (viewport && !info.project.use.isMobile) await page.setViewportSize({ width: 1536, height: 864 });
     await tour.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(tour).toContainText('Use the red mark');
+    expect(await tour.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await tour.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(tour.getByRole('button', { name: 'Skip tour' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(guide).toBeFocused();
+    if (viewport && !info.project.use.isMobile) await page.setViewportSize(viewport);
     await page.reload();
     await expect(page.locator('.sample-brief')).toBeVisible();
     await expect(tour).toHaveCount(0);

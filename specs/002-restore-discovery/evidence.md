@@ -2,6 +2,8 @@
 
 ## Guided sample and workspace
 
+Tour scrollbar follow-up on 1 January 2027. In Chrome at 1536 × 864 with a 1.25 device scale factor, the arrow on “Use the red mark” added 10 px of horizontal overflow. Removing it from layout reduced overflow to zero at all seven tested sizes, including 390 × 844 and 320 × 220. With native scrollbars enabled the shortest viewport retained vertical scrolling. Both web builds, focused lint and four desktop and emulated phone tour cases passed locally. Affected analysis selected all browser specs, so this check used the two affected journeys.
+
 Local checks on main, 1 January 2027. In Try Countershot, Alex starts with the countdown and can skip to the editable question. The mark can return to the pop. The wedding story now introduces Jo before the switch and suggests one starting video. The account tour covers Library, Discoveries, Wishes and Events. No tour step submits a search, grants permission or changes roles.
 
 First-use follow-up. The sample tour opens when the countdown controls are ready and remembers one flag per browser. If storage is blocked, it can appear again on reload. New owners see the workspace tour after Welcome on Home, Library or Partner. Direct sample links, guest visits and invitation review stay uninterrupted. Skip tour dismisses the guide. Show me how on the countdown and Take a tour on Home replay it.
