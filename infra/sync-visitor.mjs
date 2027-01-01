@@ -25,12 +25,16 @@ export async function verifyVisitor(pin, read = get, files) {
   assert(ready.ready === true && ready.release === pin && ready.availability === 'available',
     'Visitor is not accepting new visits');
   if (files) {
-    for (const [name, expected] of Object.entries(files)) {
-      if (!/^dist\/web-demo\/(index\.html|assets\/[\w-]+\.(?:css|js))$/.test(name)) continue;
-      const url = name.endsWith('/index.html') ? '/' : name.slice('dist/web-demo'.length);
-      const response = await read(origin + url);
-      assert.equal(hash(new Uint8Array(await response.arrayBuffer())), expected, 'Wrong visitor asset ' + url);
-    }
+    const checks = Object.entries(files).filter(
+      ([name]) => /^dist\/web-demo\/(index\.html|assets\/[\w-]+\.(?:css|js))$/.test(name),
+    );
+    await Promise.all(
+      checks.map(async ([name, expected]) => {
+        const url = name.endsWith('/index.html') ? '/' : name.slice('dist/web-demo'.length);
+        const response = await read(origin + url);
+        assert.equal(hash(new Uint8Array(await response.arrayBuffer())), expected, 'Wrong visitor asset ' + url);
+      }),
+    );
   }
 }
 
