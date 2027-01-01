@@ -178,7 +178,7 @@ export class Slots {
         .all(this.now()) as unknown as Row[]
     ).map((row) => this.project(row));
   }
-  async sweep(dispose: (visit: Visit) => Promise<void>) {
+  async sweep(dispose: (visit: Visit) => Promise<void>, defer?: (visit: Visit) => boolean) {
     this.db
       .prepare("UPDATE slots SET status='closing' WHERE status='open' AND expiry<=?")
       .run(this.disabled() ? Number.MAX_SAFE_INTEGER : this.now());
@@ -187,12 +187,14 @@ export class Slots {
       .all(this.now()) as unknown as Row[];
     for (const row of due) {
       const { generation, slot, role, revision, expiry } = row;
+      const visit = { generation, slot, role, revision, expiry };
+      if (defer?.(visit)) continue;
       const claim = this.db
         .prepare("UPDATE slots SET status='quarantine',due=? WHERE generation=? AND due<=?")
         .run(this.now() + 600000, generation, this.now());
       if (!claim.changes) continue;
       try {
-        await dispose({ generation, slot, role, revision, expiry });
+        await dispose(visit);
         const root = this.directory(generation);
         if (fs.existsSync(root)) {
           if (

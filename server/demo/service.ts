@@ -134,6 +134,7 @@ export async function demoApplication(
     return promise;
   }
   const active = new Map<string, number>();
+  const waitingCleanup = new Set<string>();
   async function dispose(v: Visit) {
     if (active.get(v.generation)) throw unavailable();
     const cached = running.get(v.generation);
@@ -172,7 +173,15 @@ export async function demoApplication(
   async function drain(scheduled = false) {
     const receipt = { started: clock(), queued: 0, scheduled: 0, deferred: 0 };
     if (watchdog && !watchdog.inspect().intact) throw unavailable();
-    await slots.sweep(dispose);
+    await slots.sweep(dispose, (visit) => {
+      if (!active.get(visit.generation)) {
+        waitingCleanup.delete(visit.generation);
+        return false;
+      }
+      // Keep the slot in cleaning (not quarantined) until in-flight requests finish.
+      waitingCleanup.add(visit.generation);
+      return true;
+    });
     for (const visit of slots.active()) {
       if (closing) break;
       try {
@@ -336,12 +345,17 @@ export async function demoApplication(
     }
     active.set(v.generation, (active.get(v.generation) ?? 0) + 1);
     let closed = res.destroyed,
-      finished = false;
+      finished = false,
+      released = false;
     function release() {
-      if (!closed || !finished) return;
+      if (!closed || !finished || released) return;
+      released = true;
       const count = active.get(v.generation)!;
       if (count > 1) active.set(v.generation, count - 1);
-      else active.delete(v.generation);
+      else {
+        active.delete(v.generation);
+        if (!closing && waitingCleanup.delete(v.generation)) setImmediate(tick);
+      }
     }
     res.once('close', () => {
       closed = true;

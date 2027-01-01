@@ -248,3 +248,106 @@ test('five independent hour-long visits survive restart and close at the window 
   await slots.sweep(async () => {});
   assert.equal(slots.start().visit.expiry, end);
 });
+
+test('reset during an in-flight request stays in cleaning and cleans up as soon as the request finishes', async (t) => {
+  const { plannerConsentId } = await import('../../server/agent/planner.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slot-reset-race-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const bound = server.address();
+  assert.ok(bound && typeof bound !== 'string');
+  const origin = 'http://127.0.0.1:' + bound.port;
+  let hold = false;
+  let resolveEntered!: () => void;
+  let resolveRelease!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    resolveEntered = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    resolveRelease = resolve;
+  });
+  const model = {
+    mode: 'relay' as const,
+    provider: 'Test provider',
+    model: 'test',
+    async relay() {
+      if (hold) {
+        resolveEntered();
+        await release;
+      }
+      return 'whole' as const;
+    },
+  };
+  const app = await demoApplication(
+    root,
+    origin,
+    { boxes: [testFolder('207').box], index: fakeIndex().index },
+    Date.now() + 3600000,
+    Date.now,
+    undefined,
+    model,
+  );
+  server.on('request', app.app);
+  t.after(async () => {
+    resolveRelease();
+    server.closeAllConnections();
+    server.close();
+    await app.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const call = (route: string, cookie = '', csrf = '', body?: object, headers?: Record<string, string>) =>
+    fetch(origin + '/api/' + route, {
+      headers: { origin, cookie, 'content-type': 'application/json', 'x-csrf-token': csrf, ...headers },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+  const startRes = await call('demo/start', '', '', {});
+  assert.equal(startRes.status, 200);
+  const cookie = startRes.headers.get('set-cookie')!.split(';')[0]!;
+  const started = (await startRes.json()) as {
+    csrf: string;
+    pairAlias: string;
+    event: { versionId: string; perspectiveLabel: string }[];
+  };
+  const firstGen = app.slots.active()[0]!.generation;
+  const video = started.event.find((r) => r.perspectiveLabel === 'The first look')!;
+  hold = true;
+  const pendingWish = call(
+    'wishes',
+    cookie,
+    started.csrf,
+    {
+      pairAlias: started.pairAlias,
+      versionId: video.versionId,
+      startMs: 4000,
+      selectedMs: 8000,
+      endMs: 12000,
+      confirmedQuestion: 'Did he kiss her hand?',
+      modelConsent: plannerConsentId('Test provider'),
+    },
+    { 'idempotency-key': 'race-reset-wish' },
+  ).then(async (r) => {
+    await r.body?.cancel();
+    return r.status;
+  });
+  await entered;
+  assert.equal((await call('demo/reset', cookie, started.csrf, {})).status, 200);
+  await app.tick();
+  assert.equal(app.slots.availability(), 'cleaning');
+  assert.deepEqual(
+    app.slots.counts().map((row) => ({ status: row.status, n: Number(row.n) })),
+    [{ status: 'closing', n: 1 }],
+  );
+  const during = await call('demo/start', '', '', {});
+  assert.equal(during.status, 503);
+  assert.equal(((await during.json()) as { code: string }).code, 'sample_cleaning');
+  resolveRelease();
+  assert.equal(await pendingWish, 401);
+  // Cleanup runs immediately once active drains, well before the 15s failure backoff.
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && app.slots.unused().length === 0) await delay(50);
+  assert.equal(app.slots.unused().length, 1);
+  const reopened = await call('demo/start', '', '', {});
+  assert.equal(reopened.status, 200);
+  await reopened.body?.cancel();
+  assert.notEqual(app.slots.active()[0]!.generation, firstGen);
+});
