@@ -98,8 +98,8 @@ jobs:
           /opt/countershot/media/bin/ffmpeg -version
           /opt/countershot/media/bin/ffprobe -version
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Build server and contract tests
-        run: node scripts/build-all.mjs server
+      - name: Build server and sample bundle in parallel
+        run: node scripts/build-all.mjs server web:sample sample
       - name: API contracts
         run: npm run test:contract
 
