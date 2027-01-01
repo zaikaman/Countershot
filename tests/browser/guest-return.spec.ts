@@ -178,6 +178,10 @@ test('mobile guest enters via link/QR, rejects unsupported files in mixed batch,
       await expect(guest.getByRole('link', { name: /Automatic discovery/ }).first()).toBeVisible({
         timeout: 30000,
       });
+      await visit(guest, 'Home');
+      await expect(guest.locator('#view-home a[href="#inbox"], #view-home a[href="#partner"]')).toHaveCount(0);
+      await guest.getByRole('link', { name: 'Review an event clip' }).click();
+      await guest.getByRole('link', { name: /Family dinner/ }).click();
       await snap(guest, info, 'guest-return-review');
       await guest.getByRole('link', { name: /Automatic discovery/ }).first().click();
 

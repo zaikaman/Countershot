@@ -4,8 +4,10 @@
 
 ## Components
 
-- Reserve underlines for links. Use the filled button for the next step, the neutral button for secondary actions and the outlined `cs-quiet` button for lower priority actions. Use labels and `aria-expanded` for optional details. Keep search decisions and short answers visible.
+- Reserve underlines for links. Use the filled button for the next step, the neutral button for secondary actions and the outlined `cs-quiet` button for lower priority actions. Keep search decisions and short answers visible.
+- Avoid expanding arrow rows. Use `ActivityDialog` for histories, search explanations and member permissions. It opens over the current page on desktop and at the bottom of the screen on phones. Keep controls that affect playback beside the video. Switch between trimming and access settings in place. Speech search has its own view and pauses the previous player when switching.
 - Open private captions from the recording’s CC button. Keep the video title, duration, saved lines and timing fields together in the dialog. Closing the editor returns focus to the recording’s button and preserves the draft while the recording stays mounted.
+- Use `Choices` for mutually exclusive options. Keep short labels side by side, stack collection names and mark the current option with a check. `RecordingChoices` shows real muted frames, titles and durations for the owner’s recordings. A single recording needs only a summary. Arrow keys change the selection. Keep consent and submission separate.
 
 - `opening.html` and `opening.css` provide the first frame while account access is checked. Three prints fan out around the chrome mark and a sound wave signals activity. The first React view dismisses the frame immediately. Reduced motion keeps it still. The isolated sample omits this markup.
 - Shared moments show the participants, duration and permission state. Keep contributor consent separate from private clip approval. Show the exact personal excerpt and the audience before asking for permission. Use the shared player only after every participant agrees. Place group access controls alongside the moment and keep one-to-one revocation on its own row.
@@ -15,7 +17,7 @@
 - `welcome.css` and `Welcome.tsx` own the illustrated guide. Decorative images stay outside the recording library and sample build.
 - `Entry.tsx` and `entry.css` cover public information, a two-camera example and account access. `LandingStory.tsx` and `landing.css` open with a seaside photo that splits into two views on scroll. Keep the paper and ink surfaces, with yellow for the primary action against the sea. Reduced motion and browsers without scroll timelines show a static pair.
 - `Dashboard.tsx`, `Account.tsx` and `dashboard.css` handle navigation, first use, partner links and account settings. Keep the next action aligned with actual consent, library and request state. The sidebar becomes labeled navigation across the top on narrow screens.
-- `sample.css` keeps the selected video uncropped. Cropped neighbors show other recordings available to Alex. Buttons move below the video on phones. The select exposes the same choices by name.
+- `sample.css` keeps the selected video uncropped. Cropped neighbors show other recordings available to Alex. Buttons move below the video on phones. The moment picker shows all three names and marks the current choice.
 - `dialogs.css` covers synchronized playback, timing evidence and save decisions. Keep every camera on one clock. In the hosted inbox, group sent requests by source version and selected millisecond. Count each playable moment once in navigation. The grouped player in `moments.css` uses a larger original alongside the two replies on desktop and above them on phones. Focusing a camera keeps every clock running. Use the original for sound and captions. The cut stays private until the contributor has played it with sound, confirmed it and chosen to share it. A permanent save requires its own approval.
 
 ## Review

@@ -641,7 +641,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await page.screenshot({ path: info.outputPath(name + '.png'), fullPage: !modal, scale: 'css', animations: 'disabled' });
   };
   const count = (n: number) => expect(page.locator('.cs-recording-item')).toHaveCount(n, { timeout: 20000 });
-  const reveal = page.locator('.solo-line').getByRole('button', { name: 'Show both sides' });
+  const reveal = page.getByRole('region', { name: 'Automatic matches' }).getByRole('button', { name: /Show both sides/ });
   try {
     await page.route('https://account.box.com/**', async route => {
       const url = new URL(route.request().url());
@@ -691,10 +691,13 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await visit('Discoveries');
     await expect(reveal).toHaveCount(1, { timeout: 25000 });
     expect(plans).toBe(0);
-    await button(page, 'See the matching moment').press('Enter');
-    await expect(page.getByRole('region', { name: 'Automatic matches' })).toBeFocused();
+    await expect(reveal).toContainText('room-01');
+    await expect(reveal).toContainText('seat-01');
+    await expect(reveal).toBeInViewport();
+    await expect.poll(() => page.locator('.discovery-layout video').evaluateAll(videos =>
+      videos.every(video => (video as HTMLVideoElement).readyState >= 2))).toBe(true);
     await capture('found');
-    await reveal.click();
+    await reveal.press('Enter');
     const stage = page.getByRole('dialog', { name: 'Both sides' });
     await expect(stage.getByText('Playing', { exact: true })).toBeVisible();
     await expect.poll(() => stage.locator('video').evaluateAll(videos =>
@@ -705,6 +708,10 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await page.keyboard.press('Escape');
     await expect(button(page, 'How we found this')).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(reveal).toBeFocused();
+    await action('Turn off private discovery');
+    await action('Keep discovery on');
+    await expect(reveal).toBeVisible();
     await visit('Wishes');
     await expect(page.getByText(/After a search finds nothing/)).toBeVisible();
     await visit('Discoveries');
@@ -744,6 +751,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await visit('Library');
     await action('Manage');
     await page.getByLabel('All videos I own').check();
+    await capture('box-scope');
     await action('Save selection');
     await expect(page.getByText(/2 videos · Checked/)).toBeVisible({ timeout: 15000 });
     expect(downloads).toEqual(['21', '22']);
@@ -764,6 +772,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await expect(mark).toHaveValue('10000');
     for (let n = 0; n < 10; n++) await mark.press('ArrowRight');
     await expect(mark).toHaveValue('11000');
+    await action('Find another angle');
     await page.getByLabel('Name your wish (optional)').fill('Did another camera catch this answer?');
     await expect(button(page, 'Search my library')).toBeDisabled();
     await page.getByLabel(/Allow a third-party AI service/).check();

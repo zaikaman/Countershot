@@ -703,8 +703,11 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await a.reload();
     await button(a, 'Go to dashboard').click();
     await expect(a.getByRole('heading', { name: 'Hello, Maya' })).toBeVisible();
+    await expect(a.getByRole('link', { name: 'Add my videos' })).toBeVisible();
+    await expect(a.getByRole('heading', { name: 'Recent recordings' })).toHaveCount(0);
+    await expect(button(a, 'Turn on private discovery')).toHaveCount(0);
     await snap(a, info, 'dashboard');
-    await visit(a, 'Partner');
+    await a.getByRole('link', { name: 'Connect with a friend' }).click();
     await snap(a, info, 'invite');
     await button(a, 'Create invite link').click();
     const link = await a.getByLabel('Invitation link').inputValue();
@@ -751,7 +754,8 @@ test('signup, private invite, independent consent, uploads, decision and synchro
       timeout: target ? 60000 : 15000,
     });
     await snap(a, info, 'sent');
-    await visit(b, 'Inbox');
+    await visit(b, 'Home');
+    await b.getByRole('link', { name: 'Review a request' }).click();
     await button(b, 'Inspect privately').click();
     await expect
       .poll(() => b.locator('.cs-cut video').evaluate((v: HTMLVideoElement) => v.readyState))
@@ -782,12 +786,14 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await expect(a.getByLabel('Question for Sam (optional)')).toBeVisible();
     await visit(a, 'Home');
     const home = a.locator('#view-home');
-    await expect(home.getByRole('heading', { name: 'room-01' })).toBeVisible();
+    await expect(home.getByRole('heading', { name: 'Recent recordings' })).toBeVisible();
+    await expect(home.getByRole('slider')).toHaveCount(0);
+    const recent = home.getByRole('button', { name: /room-01/ });
     await expect
-      .poll(() => home.getByLabel('Your recording · room-01').evaluate((v: HTMLVideoElement) => v.readyState))
+      .poll(() => recent.locator('video').evaluate((v: HTMLVideoElement) => v.readyState))
       .toBeGreaterThan(1);
     await snap(a, info, 'library-home');
-    await visit(a, 'Inbox');
+    await home.getByRole('link', { name: 'Watch a shared moment' }).click();
     await expect(button(a, 'Show both sides')).toBeVisible();
     // The same invite and recordings work in reverse while the first clip is still shared.
     await visit(b, 'Library');
@@ -1025,10 +1031,21 @@ test('private event survives restart and only the confirmed audience can watch u
    }
     await expect(a.getByText('Playback stopped. This moment is no longer shared with you.')).toBeVisible();
     await button(a, 'Dismiss').click();
-    await expect(a.locator('.ev-members summary')).toBeFocused();
+    const permissions = button(a, 'Search permissions');
+    await expect(permissions).toBeFocused();
+    await permissions.press('Enter');
+    const roster = a.getByRole('dialog', { name: 'Members and permissions' });
+    await expect(roster).toContainText('Original videos stay private');
+    await roster.screenshot({ path: info.outputPath('permissions.png') });
+    await roster.getByRole('button', { name: /^(Close|Leave) event$/ }).click();
+    await a.keyboard.press('Escape');
+    await expect(permissions).toBeFocused();
+    await permissions.click();
+    await expect(roster.getByRole('button', { name: /^Yes,/ })).toHaveCount(0);
+    await a.keyboard.press('Escape');
    await visit(b,'Library');
-   await b.getByText('Box save history',{exact:true}).click();
-   await expect(b.getByText(/Verified on delivery/)).toBeVisible();
+   await button(b,'Box save history').click();
+   await expect(b.getByRole('dialog', { name: 'Box save history' })).toContainText('Verified on delivery');
    expect(box.flags.uploads).toBe(1);
    await a.reload();
    await expect(a.getByText(/Watching for new recordings/)).toBeVisible();
@@ -1129,6 +1146,33 @@ test('a moment without a partner opens private search at the same instant', asyn
   }
 });
 
+test('Home distinguishes an unavailable library from first use and keeps search in Discoveries', async ({ page }) => {
+  const service = await boot();
+  try {
+    await page.goto(service.origin + '/signup');
+    await signup(page, 'Mira');
+    await page.route('**/api/recordings', route => route.abort());
+    await button(page, 'Go to dashboard').click();
+    await expect(button(page, 'Reload Home')).toBeVisible();
+    const add = page.getByRole('link', { name: 'Add my videos' });
+    await expect(add).toHaveCount(0);
+    await page.unroute('**/api/recordings');
+    await button(page, 'Reload Home').click();
+    await expect(add).toBeVisible();
+    await add.click();
+    await expect(page.getByRole('heading', { name: 'Your library' })).toBeVisible();
+    await visit(page, 'Discoveries');
+    await expect(button(page, 'Turn on private discovery')).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await visit(page, 'Home');
+    await expect(add).toBeVisible();
+    await expect(button(page, 'Turn on private discovery')).toHaveCount(0);
+  } finally {
+    await page.close();
+    await service.stop();
+  }
+});
+
 test('a saved personal search explains its own decision and an automatic discovery claims none', async ({ page: p }, info) => {
   test.setTimeout(90000);
   let attempts = 0;
@@ -1155,8 +1199,26 @@ test('a saved personal search explains its own decision and an automatic discove
     const slider = p.getByRole('slider', { name: 'Mark an instant' });
     for (let i = 0; i < 10; i++) await slider.press('ArrowRight');
     await expect(slider).toHaveAttribute('aria-valuetext', '11 s');
-    await p.getByLabel('Name your wish (optional)').fill('Before the drawing');
+    const openSearch = button(p, 'Find another angle');
+    const title = p.getByLabel('Name your wish (optional)');
+    await expect(title).toBeHidden();
+    await openSearch.press('Enter');
+    await title.fill('Before the drawing');
     const consent = p.getByRole('checkbox', { name: /Allow a third-party AI service/ });
+    await consent.check();
+    await consent.press('Escape');
+    await expect(openSearch).toBeFocused();
+    await expect(title).toBeHidden();
+    await openSearch.click();
+    await expect(title).toHaveValue('Before the drawing');
+    await expect(consent).not.toBeChecked();
+    expect(attempts).toBe(0);
+    await snap(p, info, 'discovery-search');
+    await button(p, 'Adjust timing').click();
+    await p.getByRole('spinbutton', { name: 'End (s)' }).fill('10');
+    await expect(p.getByText(/Include the marked instant/)).toBeVisible();
+    await button(p, 'Auto timing').click();
+    await expect(p.getByText(/Include the marked instant/)).toBeHidden();
     await expect(consent).toBeVisible({ timeout: 15000 });
     await expect(button(p, 'Search my library')).toBeDisabled();
     await consent.check();
@@ -1173,6 +1235,14 @@ test('a saved personal search explains its own decision and an automatic discove
     await expect(failure).toHaveCount(0);
     expect(attempts).toBe(2);
     await expect(button(p, 'Cancel wish')).toBeVisible();
+    await visit(p, 'Home');
+    await expect(p.getByRole('heading', { name: 'Still looking' })).toBeVisible();
+    await expect(p.getByRole('link', { name: /Before the drawing/ })).toBeVisible();
+    await expect(slider).toHaveCount(0);
+    await expect(button(p, 'Search my library')).toHaveCount(0);
+    await expect.poll(() => p.locator('#view-home video').evaluateAll(videos =>
+      videos.filter(video => (video as HTMLVideoElement).readyState >= 2).length)).toBe(2);
+    await snap(p, info, 'waiting-home');
     await visit(p, 'Library');
     await add('seat-01');
     await p.reload();
@@ -1189,8 +1259,48 @@ test('a saved personal search explains its own decision and an automatic discove
     await p.keyboard.press('Escape');
     await expect(how).toBeFocused();
     await p.keyboard.press('Escape');
-    await visit(p, 'Discoveries');
-    await reveal.first().click();
+    await visit(p, 'Home');
+    const pair = p.getByRole('button', { name: /Show both sides/ });
+    await expect(pair).toBeVisible({ timeout: 15000 });
+    await expect(pair).toContainText('Before the drawing');
+    await expect(pair).toContainText('room-01');
+    await expect(pair).toContainText('seat-01');
+    await expect.poll(() => pair.locator('video').evaluateAll(videos =>
+      videos.filter(video => (video as HTMLVideoElement).readyState >= 2).length)).toBe(2);
+    await snap(p, info, 'matched-home');
+    await pair.press('Enter');
+    await expect(how).toBeVisible();
+    await how.click();
+    await expect(details).toContainText('Mark at 11 s');
+    await expect(details).toContainText('The agent chose your full selection first.');
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+    await expect(pair).toBeFocused();
+    await p.getByRole('link', { name: 'All wishes' }).click();
+    await button(p, 'Remove wish').click();
+    await expect(button(p, 'Remove wish')).toHaveCount(0);
+    await visit(p, 'Home');
+    await expect(p.getByRole('heading', { name: 'Latest discovery' })).toBeVisible({ timeout: 15000 });
+    await expect(pair).not.toContainText('Before the drawing');
+    await p.getByRole('region', { name: 'Recent recordings' }).getByRole('button', { name: /room-01/ }).click();
+    await expect(p.getByRole('heading', { name: 'Discoveries' })).toBeVisible();
+    await expect(p.getByLabel('Your recording · room-01')).toBeVisible();
+    await expect(slider).toBeVisible();
+    await expect(p.getByRole('heading', { name: 'Recent recordings' })).toHaveCount(0);
+    await expect(p.getByRole('region', { name: 'Automatic matches' }).locator('video')).toHaveCount(2);
+    await expect(title).toBeHidden();
+    await expect.poll(() => p.locator('canvas.cs-marker-range').evaluate((el: HTMLCanvasElement) =>
+      el.getContext('2d')!.getImageData(el.width - 2, 2, 1, 1).data[3])).toBe(255);
+    await snap(p, info, 'discoveries');
+    const viewport = p.viewportSize()!;
+    await p.setViewportSize(info.project.use.isMobile ? { width: 320, height: 640 } : { width: 1536, height: 730 });
+    await button(p, 'seat-01').click();
+    await expect(p.getByLabel('Your recording · seat-01')).toBeVisible();
+    await expect.poll(() => p.locator('canvas.cs-marker-range').evaluate((el: HTMLCanvasElement) =>
+      el.getContext('2d')!.getImageData(el.width - 2, 2, 1, 1).data[3])).toBe(255);
+    await snap(p, info, 'discoveries-switched');
+    await p.setViewportSize(viewport);
+    await p.getByRole('region', { name: 'Automatic matches' }).getByRole('button', { name: /Show both sides/ }).first().click();
     await how.click();
     await expect(details).toContainText('matching sound cues');
     await expect(details).toContainText('We joined sections');
@@ -1351,6 +1461,7 @@ test('library search, private media isolation, delete confirmation, tab sign-out
     await signup(p, 'Fran');
     await button(p, 'Go to dashboard').click();
     await expect(p.getByRole('heading', { name: 'Hello, Fran' })).toBeVisible();
+    await expect(p.getByRole('link', { name: 'Add my videos' })).toBeVisible();
     await snap(p, info, 'narrow-home');
     await visit(p, 'Partner');
     await button(p, 'Create invite link').click();

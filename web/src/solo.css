@@ -272,20 +272,6 @@
   letter-spacing: -0.024em;
   font-variation-settings: 'opsz' 58;
 }
-.solo-arrival {
-  margin-bottom: 2rem;
-  padding: 1.5rem;
-  border-radius: 1.4rem;
-  background: #f8f7f3;
-}
-.solo-arrival h2 {
-  font: 650 1.8rem/1.2 var(--title);
-  margin-bottom: 0.8rem;
-}
-.solo-arrival a {
-  font-weight: 600;
-  color: #173fbf;
-}
 .solo .dash-head .cs-button:hover {
   background: #e7edff;
   color: #173fbf;
@@ -321,15 +307,6 @@
   .solo .dash-head a {
     flex-shrink: 1;
   }
-}
-
-.solo-history summary {
-  cursor: pointer;
-  padding-block: .7rem;
-  font-weight: 600;
-}
-.solo-history time {
-  font-variant-numeric: tabular-nums;
 }
 
 .solo:not(.sample-moment) #solo-question { margin-top: .55rem; }

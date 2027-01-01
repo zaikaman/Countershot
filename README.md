@@ -49,15 +49,19 @@ The server operator has access to stored files. Volume snapshots may retain dele
 
 ## Run the personal workspace locally
 
-Use Node 24.11.1, npm 11 and FFmpeg 8 with ffprobe on PATH. Account servers require the [private planning Sprite](docs/deployment.md#private-planning-service). The operator supplies `COUNTERSHOT_PLANNER_URL` and `COUNTERSHOT_PLANNER_TOKEN` through the server's environment. A missing or unreachable planner stops startup. People using the app never need credentials for the model. Run these commands from the repository root in PowerShell.
+Use Node 24.11.1, npm 11 and FFmpeg 8 with ffprobe on PATH. For offline development, add `COUNTERSHOT_DEV_PLANNER=local` to the ignored `.env.local` in the repository root. Run these commands there in PowerShell.
 
 ```powershell
 npm ci
 npm run build
-npm start
+npm run dev
 ```
 
-Open [Countershot](http://127.0.0.1:4100/). The landing page includes a captioned, two-camera example. You can watch it without creating an account.
+Local mode uses rules to choose the first authorized audio interval. Matching and approval still run normally. Accounts persist separately under `$HOME\.countershot\dev-workspaces`. Leave planner credentials and storage overrides unset. Rebuild after source changes.
+
+`npm start` and the default `npm run dev` without local opt-in require the [private planning Sprite](docs/deployment.md#private-planning-service). Supply `COUNTERSHOT_PLANNER_URL` and `COUNTERSHOT_PLANNER_TOKEN` through the server environment. Hosted planning failures never switch to local rules.
+
+Open [Countershot](http://127.0.0.1:4100/) and choose **Try Countershot** to rehearse the judge visit without an account or uploads. `npm run dev` starts this demo on a separate loopback address with cleared recordings, simulated Box and Pinecone, and local planning. **Watch example** plays the shorter captioned preview.
 
 1. Choose **Create account**. Keep your username and password. Generate a single-use recovery code in **Account** and store it privately. There’s no email reset.
 2. Open **Partners**, create a link and give it only to the person with the other recording. This installation runs on your computer. Use a second browser profile on the same computer to open the link and create your friend’s account. The first registration using the link fills the second seat. An unused link expires in seven days. Creating a replacement invalidates the previous one.

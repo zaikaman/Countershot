@@ -25,6 +25,7 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
   const [start, setStart] = useState(String(item.startMs / 1000));
   const [end, setEnd] = useState(String(item.endMs / 1000));
   const [label, setLabel] = useState(item.label);
+  const [sharing, setSharing] = useState(false);
   const [deadline, setDeadline] = useState(localTime(item.expiry));
   const [dirty, setDirty] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -343,14 +344,11 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
         <h4 className="cs-subheading">{valid ? duration + ' s for ' + recipientLabel : 'Your cut'}</h4>
         {sampleEvent ? (
           <>
-            <details className="cut-options" open={!exact}>
-              <summary hidden={!exact}>Adjust this cut</summary>
-              {trimFields}
-            </details>
-            <details className="cut-options">
-              <summary>Shared label and access deadline</summary>
-              {sharingFields}
-            </details>
+            <div className="cut-mode" role="group" aria-label="Edit clip">
+              <button type="button" aria-pressed={!sharing} onClick={() => setSharing(false)}>Trim clip</button>
+              <button type="button" aria-pressed={sharing} onClick={() => setSharing(true)}>Label and access</button>
+            </div>
+            {sharing ? sharingFields : trimFields}
           </>
         ) : <>{trimFields}{sharingFields}</>}
         <div className="cs-choice-row">

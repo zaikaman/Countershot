@@ -9,6 +9,7 @@ import type { Session } from './usePlayback';
 import './styles.css';
 import './sample.css';
 import { Icon, Wordmark } from './Identity';
+import { Choices } from './Choices';
 
 type Role = 'alex' | 'jo';
 type Identity = { role: Role; csrfToken: string; generation: string };
@@ -285,21 +286,9 @@ function Requester({ client, library, initial, switchRole }: Workspace & { switc
         {neighbor(1)}
       </div>
       <div className="sample-controls">
-        <label className="sample-select">
-          <span className="cs-sr-only">Choose a moment</span>
-          <select
-            className="cs-input"
-            disabled={locked}
-            value={clip.versionId}
-            onChange={(e) => choose(library.items.find((c) => c.versionId === e.target.value)!)}
-          >
-            {library.items.map((c) => (
-              <option key={c.versionId} value={c.versionId}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Choices label="Choose a moment" hideLabel disabled={locked} value={clip.versionId}
+          onChange={(next) => choose(library.items.find((c) => c.versionId === next)!)}
+          options={library.items.map((c) => ({ value: c.versionId, label: c.label }))} />
         {wish?.state === 'review' ? (
           <>
             <button className={primary} onClick={switchRole}>

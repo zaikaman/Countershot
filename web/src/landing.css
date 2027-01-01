@@ -20,7 +20,7 @@
   text-wrap: pretty;
   margin-top: 1.35rem;
 }
-.front .ts-button, .cover .sample-example:only-child {
+.front .ts-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -34,7 +34,8 @@
   font-weight: 660;
   transition: background .2s, transform .25s var(--ease);
 }
-.front .ts-button:hover, .cover .sample-example:only-child:hover {
+.front .ts-button:disabled { background: #d6dee2; cursor: not-allowed; opacity: 1; }
+.front a.ts-button:hover {
   background: #fff2b8;
   transform: translateY(-3px);
 }
@@ -161,7 +162,7 @@
 }
 .cover-actions { margin-top: clamp(1.5rem, 3.8svh, 3rem); flex-wrap: wrap; }
 .sample-example { min-height: 48px; gap: .7em; font-size: clamp(1rem, 1.17vw, 1.25rem); }
-.sample-example:not(:only-child) .cs-icon, .explore .cs-icon {
+.sample-example .cs-icon, .explore .cs-icon {
   width: 2.35em;
   height: 2.35em;
   border-radius: 50%;
@@ -169,7 +170,7 @@
   padding: .65em;
   transition: background .25s, color .25s;
 }
-.sample-example:not(:only-child):hover .cs-icon, .explore:hover .cs-icon { color: var(--sea); background: white; }
+.sample-example:hover .cs-icon, .explore:hover .cs-icon { color: var(--sea); background: white; }
 .sample-note {
   margin-top: .85rem;
   font-size: .9375rem;
@@ -423,7 +424,7 @@
     gap: .5rem;
   }
   .cover-actions .ts-button { padding-inline: 1.15rem; }
-  .sample-example:not(:only-child) .cs-icon { width: 2em; height: 2em; padding: .55em; }
+  .sample-example .cs-icon { width: 2em; height: 2em; padding: .55em; }
   .sample-note { font-size: .82rem; margin-top: .55rem; max-width: 100%; }
   .explore { font-size: .825rem; margin-top: 1rem; }
   .explore .cs-icon { width: 2em; height: 2em; padding: .38em; }
@@ -456,7 +457,7 @@
   .cover .cs-header a { font-size: .76rem; }
   .cover .cs-header .account-link { padding-inline: .5rem; }
   .cover-actions { gap: .42rem; }
-  .sample-example:not(:only-child) .cs-icon { padding: 0; border: 0; width: 1em; height: 1em; }
+  .sample-example .cs-icon { padding: 0; border: 0; width: 1em; height: 1em; }
   .cover-actions .ts-button, .cover-actions .sample-example { font-size: .84rem; gap: .32rem; }
   .cover-actions .ts-button { padding-inline: .6rem; }
 }
@@ -465,5 +466,5 @@
   .countdown { padding-block: 4rem; }
   .chapters { padding: 0; }
   .chapters section { min-height: 0; padding-block: 1.5rem; }
-  .front .ts-button:hover { transform: none; }
+  .front a.ts-button:hover { transform: none; }
 }

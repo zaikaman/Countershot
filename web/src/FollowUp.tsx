@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { Icon } from './Identity';
+import { useState } from 'react';
+import { ActivityDialog } from './ActivityDialog';
 import type { WishSummary } from './WishStatus';
 import type { RecordingItem } from './Library';
 
@@ -33,8 +33,6 @@ export function FollowUp({
 }) {
   const [custom, setCustom] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  const historyId = useId();
   const end = Math.min(sessionEnd ?? Infinity, Date.parse(w.deadlineAt));
   const date = custom ?? localInput(new Date(end));
   const complete = w.history?.find((h) => ['review', 'waiting'].includes(h.outcome));
@@ -149,15 +147,34 @@ export function FollowUp({
           </button>
         ) : null}
         {w.history.length > 0 && (
-          <button
-            type="button"
-            className={secondary}
-            aria-expanded={showHistory}
-            aria-controls={historyId}
-            onClick={() => setShowHistory(!showHistory)}
-          >
-            <Icon name="clock" /> {showHistory ? 'Hide history' : 'View history'}
-          </button>
+          <ActivityDialog label="View history" title="Search history">
+            {w.confirmedQuestion && <p>{w.confirmedQuestion}</p>}
+            <ol className="cs-history">
+              {w.history.map((event, index) => (
+                <li key={index}>
+                  <div>
+                    <strong>
+                      {event.trigger === 'scheduled'
+                        ? 'Scheduled check'
+                        : event.trigger === 'arrival'
+                          ? 'New recording check'
+                          : 'Manual check'}
+                    </strong>
+                    <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
+                  </div>
+                  {event.outcome === 'waiting'
+                    ? 'No clear new view'
+                    : event.outcome === 'review'
+                      ? 'Matching sound. Sent for private review.'
+                      : event.outcome === 'uncertain'
+                        ? 'No clear match. Several timings fit.'
+                        : event.outcome === 'paused'
+                          ? 'Paused'
+                          : 'Interrupted before the check finished.'}
+                </li>
+              ))}
+            </ol>
+          </ActivityDialog>
         )}
         {active && (
           <button type="button" className="cs-quiet" disabled={busy} onClick={() => act('cancel')}>
@@ -165,31 +182,6 @@ export function FollowUp({
           </button>
         )}
       </div>
-      <ol id={historyId} className="cs-history" hidden={!showHistory || !w.history.length}>
-        {w.history.map((event, index) => (
-          <li key={index}>
-            <div>
-              <strong>
-                {event.trigger === 'scheduled'
-                  ? 'Scheduled check'
-                  : event.trigger === 'arrival'
-                    ? 'New recording check'
-                    : 'Manual check'}
-              </strong>
-              <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
-            </div>
-            {event.outcome === 'waiting'
-              ? 'No clear new view'
-              : event.outcome === 'review'
-                ? 'Matching sound. Sent for private review.'
-                : event.outcome === 'uncertain'
-                  ? 'No clear match. Several timings fit.'
-                  : event.outcome === 'paused'
-                    ? 'Paused'
-                    : 'Interrupted before the check finished.'}
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }

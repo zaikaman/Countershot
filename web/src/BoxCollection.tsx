@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Identity';
+import { Choices } from './Choices';
 import { ClientApiError, type CountershotClient } from './client';
 import './box-collection.css';
 
@@ -357,28 +358,13 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 Box refused a download. Uncheck the video or folder to resume searches. You can upload a copy in Library.
               </p>
             )}
-            <div className="box-mode">
-              <label>
-                <input
-                  name="box-scope"
-                  type="radio"
-                  disabled={busy}
-                  checked={!all}
-                  onChange={() => edit({ ...scope, roots: [] })}
-                />
-                Selected folders
-              </label>
-              <label>
-                <input
-                  name="box-scope"
-                  type="radio"
-                  disabled={busy}
-                  checked={all}
-                  onChange={() => edit({ ...scope, roots: ['0'] })}
-                />
-                All videos I own
-              </label>
-            </div>
+            <Choices label="Box library scope" hideLabel disabled={busy}
+              value={all ? 'all' : 'folders'}
+              onChange={(next) => edit({ ...scope, roots: next === 'all' ? ['0'] : [] })}
+              options={[
+                { value: 'folders', label: 'Selected folders' },
+                { value: 'all', label: 'All videos I own' },
+              ]} />
             <p role="status" className="cs-hint">
               {all ? 'All owned videos' : scope.roots.length === 1 ? '1 folder selected' : scope.roots.length + ' folders selected'}
               {scope.exclude.length > 0 && ' · ' + (scope.exclude.length === 1 ? '1 exclusion' : scope.exclude.length + ' exclusions')}

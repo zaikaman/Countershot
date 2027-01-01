@@ -3,6 +3,8 @@ import { DraftPreview, type CaptionCue } from './Captions';
 import { speechLanguages, type SpeechStatus, memoryModes, type MemoryHit, type MemoryMode, type MemoryStatus } from '@shared/memory';
 import { ClientApiError, type ApiClient } from './client';
 import { Icon } from './Identity';
+import { Choices } from './Choices';
+import { RecordingChoices } from './RecordingChoices';
 import type { RecordingItem } from './Library';
 import { mediaPath, seconds } from './useEvents';
 import './memory.css';
@@ -268,48 +270,45 @@ function SpeechFinder({
   paused: boolean;
 }) {
   const [id, select] = useState('');
+  const [active, setActive] = useState(false);
+  const tool = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const item = recordings.find((r) => r.versionId === id) ?? recordings[0];
   if (!item) return null;
+  function switchSearch() {
+    const video = active
+      ? tool.current?.querySelector<HTMLVideoElement>('.speech-preview video')
+      : tool.current?.closest('.solo')?.querySelector<HTMLVideoElement>('.solo-edit video');
+    video?.pause();
+    toggle.current?.focus({ preventScroll: true });
+    setActive(!active);
+    requestAnimationFrame(() => {
+      if (toggle.current === document.activeElement) toggle.current?.scrollIntoView({ block: 'nearest' });
+    });
+  }
   return (
-    <details
-      className="memory speech-tools"
-      onToggle={({ currentTarget: panel }) => {
-        const other = panel.open
-          ? panel.closest('.solo')?.querySelector<HTMLVideoElement>('.solo-edit video')
-          : panel.querySelector('video');
-        other?.pause();
+    <div className="memory speech-tools" ref={tool} data-active={active}
+      onKeyDown={(e) => {
+        if (active && e.key === 'Escape' && !e.defaultPrevented) switchSearch();
       }}
     >
-      <summary>Search spoken words by language</summary>
-      <label className="cs-field">
-        Recording
-        <select className="cs-input" value={item.versionId} onChange={(e) => select(e.target.value)}>
-          {recordings.map((r) => (
-            <option value={r.versionId} key={r.versionId}>
-              {r.perspectiveLabel} · {seconds(r.durationMs)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <SpeechRecording
-        key={item.versionId + paused}
-        item={item}
-        client={client}
-        status={status}
-        paused={paused}
-      />
-      <button
-        type="button"
-        className="cs-quiet speech-back"
-        onClick={(e) => {
-          const panel = e.currentTarget.closest('details')!;
-          panel.open = false;
-          panel.querySelector('summary')?.focus();
-        }}
-      >
-        Back to camera matching
+      <button type="button" ref={toggle} className="speech-switch" onClick={switchSearch}>
+        <Icon name={active ? 'frames' : 'sound'} />
+        {active ? 'Back to camera matching' : 'Search spoken words by language'}
       </button>
-    </details>
+      <section hidden={!active} aria-label="Spoken words" className="speech-workspace">
+        <h2>Spoken words</h2>
+        <RecordingChoices recordings={recordings} client={client} item={item}
+          onChange={(next) => select(next.versionId)} />
+        <SpeechRecording
+          key={item.versionId + paused}
+          item={item}
+          client={client}
+          status={status}
+          paused={paused}
+        />
+      </section>
+    </div>
   );
 }
 
@@ -440,17 +439,9 @@ function SpeechRecording({
               Only this recording’s mono audio goes to Deepgram. We opt out of training and storage of
               audio and transcripts. Request metadata may remain.
             </p>
+            <Choices label="Spoken language" disabled={busy} value={language} onChange={choose}
+              options={Object.entries(speechLanguages).map(([value, label]) => ({ value, label }))} />
             <div className="memory-query">
-              <label>
-                Spoken language
-                <select className="cs-input" disabled={busy} value={language} onChange={(e) => choose(e.target.value)}>
-                  {Object.entries(speechLanguages).map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <button
                 className="cs-button cs-button--primary"
                 disabled={busy}

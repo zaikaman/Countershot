@@ -34,7 +34,7 @@ interface LibraryProps {
   collectionAlias: string;
   selectedId: string | null;
   onSelect: (rec: RecordingItem) => void;
-  onRecordingsChange: (items: RecordingItem[]) => void;
+  onRecordingsChange: (items: RecordingItem[] | null) => void;
   onCuesChange: (version: string, cues: CaptionCue[]) => void;
   onAnnounce: (msg: string) => void;
 }
@@ -352,7 +352,10 @@ export function Library({
         }
       })
       .catch(() => {
-        if (active) setError('Could not load your recordings.');
+        if (active && !sending.current) {
+          setError('Could not load your recordings.');
+          onRecordingsChange(null);
+        }
       });
     return () => {
       active = false;

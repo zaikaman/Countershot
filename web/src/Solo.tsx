@@ -7,10 +7,14 @@ import type { CaptionCue } from './Captions';
 import { ClientApiError, type CountershotClient } from './client';
 import { Icon } from './Identity';
 import type { RecordingItem } from './Library';
+import type { Home, HomeActivity } from './Home';
 import type { Session } from './usePlayback';
 import { People, usePeople } from './workspace';
 import './solo.css';
 import { MemoryFinder } from './MemoryFinder';
+import { ActivityDialog } from './ActivityDialog';
+import { Filmstrip, MatchPreview } from './DiscoveryPreview';
+import './discoveries.css';
 
 export interface SampleMoment {
   versionId: string;
@@ -33,7 +37,10 @@ type Props = {
   tracks: Record<string, CaptionCue[]>;
   selected: RecordingItem | undefined;
   name: string;
-  inbox: number;
+  overview?: {
+    View: typeof Home;
+    activity: HomeActivity;
+  };
   choose: (item: RecordingItem) => void;
 };
 const media = (item: RecordingItem) =>
@@ -42,6 +49,10 @@ const media = (item: RecordingItem) =>
   '/media?version=' +
   encodeURIComponent(item.versionId);
 const sec = (ms: number) => Number((ms / 1000).toFixed(2)) + ' s';
+function clipTime(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
 
 const human = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -59,6 +70,9 @@ function revealSearchNotice(notice: HTMLParagraphElement | null) {
   const bounds = notice.getBoundingClientRect();
   if (bounds.top < 64 || bounds.bottom > window.innerHeight)
     notice.scrollIntoView({ block: 'center' });
+}
+function revealSearchForm(form: HTMLFormElement | null) {
+  form?.scrollIntoView({ block: 'nearest' });
 }
 
 const errorText = (err: unknown) =>
@@ -124,24 +138,26 @@ function WishRow({
           </small>
         )}
         {!!wish.history?.length && (
-          <details className="solo-history">
-            <summary>Search history</summary>
-            {[...wish.history].reverse().map((entry, i) => (
-              <p key={i}>
-                <strong>
-                  {entry.trigger === 'scheduled'
-                    ? 'Scheduled check'
-                    : entry.trigger === 'manual'
-                      ? 'Manual check'
-                      : 'Immediate check'}
-                </strong>
-                {' · '}
-                <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
-                <br />
-                {entry.message}
-              </p>
-            ))}
-          </details>
+          <ActivityDialog label="Search history">
+            <p>{wish.question || video.perspectiveLabel} · {sec(wish.instantMs)}</p>
+            <ol className="cs-history">
+              {[...wish.history].reverse().map((entry, i) => (
+                <li key={i}>
+                  <div>
+                    <strong>
+                      {entry.trigger === 'scheduled'
+                        ? 'Scheduled check'
+                        : entry.trigger === 'manual'
+                          ? 'Manual check'
+                          : 'Immediate check'}
+                    </strong>
+                    <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+                  </div>
+                  {entry.message}
+                </li>
+              ))}
+            </ol>
+          </ActivityDialog>
         )}
       </div>
       <div className="solo-actions">
@@ -253,7 +269,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 }
 
 export function Solo({
-  client, page, recordings, selected, tracks, name, inbox, choose, prepared, feature,
+  client, page, recordings, selected, tracks, name, overview, choose, prepared, feature,
   afterPlayback, onViewed, children,
 }: Props) {
   const { searches } = usePeople();
@@ -263,6 +279,8 @@ export function Solo({
   const [busy, setBusy] = useState(false);
   const [play, setPlay] = useState<Session | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [editingSearch, setEditingSearch] = useState(false);
+  const searchToggle = useRef<HTMLButtonElement>(null);
   const [answer, setResult] = useState<
     { selection: string } & ({ value: SoloResult } | { error: string }) | null
   >(null);
@@ -286,6 +304,7 @@ export function Solo({
   }
   if (view !== selected?.versionId) {
     setView(selected?.versionId);
+    setEditingSearch(false);
     allow(undefined);
     setCursor(undefined);
     setManual(null);
@@ -406,6 +425,10 @@ export function Solo({
       setIssue('');
       setResult(null);
       setConfirm(false);
+      if (path === 'settings') {
+        setEditingSearch(false);
+        allow(undefined);
+      }
       if (path.startsWith('wishes/') && page !== 'wishes') location.hash = 'wishes';
       return true;
     } catch (err) {
@@ -496,6 +519,10 @@ export function Solo({
     ) : null;
   };
   const home = page === 'home';
+  const discovery = page === 'discoveries' && !prepared;
+  const canSearch = discovery && state?.enabled && selected && !selected.visualOnly &&
+    state.status !== 'collection' && state.status !== 'interrupted' && state.indexed >= withSound;
+  const searchOpen = !!canSearch && editingSearch;
   const pending = state?.wishes.filter((w) => w.status === 'waiting') ?? [];
   const found = state?.wishes.filter((w) => w.status === 'found' && w.match) ?? [];
   const paused = state?.wishes.some((w) => w.status === 'found' && !w.match);
@@ -524,24 +551,46 @@ export function Solo({
       {enable}
     </>
   );
+  const memoryFinder = state?.memory && (page === 'discoveries' || (!prepared && state.memory.modes.length > 0)) && (
+    <MemoryFinder
+      key={revision + state.memory.modes.join() + !!state.memory.paused}
+      status={state.memory}
+      busy={busy}
+      sample={!!prepared}
+      client={client}
+      recordings={recordings}
+      configure={(modes) => change('memory/settings', { modes })}
+      open={(item, ms) => {
+        setManual(null);
+        setResult(null);
+        setMessage('');
+        allow(undefined);
+        if (item.versionId === selected?.versionId) mark(ms);
+        else choose(item);
+        setTarget({ version: item.versionId, at: ms });
+      }}
+    />
+  );
+  const speechOnly = discovery && !state?.memory?.available && !state?.memory?.modes.length;
+  const singleIntro = discovery && selected && !selected.visualOnly && !state?.enabled && recordings.length === 1;
+  const introduction = (
+    <>
+      <h2>What else was filmed?</h2>
+      {offer}
+    </>
+  );
   return (
-    <div className={feature ? 'solo sample-moment' : 'solo'}>
+    <div className={feature ? 'solo sample-moment' : discovery ? 'solo discoveries' : 'solo'}>
       <div className="dash-head">
         {prepared && page === 'wishes' ? <h2>Private library wishes</h2> : <h1>{title}</h1>}
-        {!prepared && (
+        {!prepared && (!home || recordings.length > 0) && (
           <a className="cs-button cs-button--secondary" href="#recordings">
             <Icon name="plus" />
-            Add recording
+            {discovery ? <span>Add<span className="add-label"> recording</span></span> : 'Add recording'}
           </a>
         )}
       </div>
       {feature && <p className="sample-setting">You caught the pop. Who caught the cheering?</p>}
-      {home && inbox > 0 && (
-        <a href="#inbox" className="solo-incoming">
-          <Icon name="inbox" />
-          Open your inbox ({inbox})<Icon name="arrow" />
-        </a>
-      )}
       {issue && (
         <div role="alert" className="cs-alert">
           {issue}{' '}
@@ -555,6 +604,18 @@ export function Solo({
         <p className="cs-alert" role="alert">
           {message}
         </p>
+      )}
+      {home && overview && (
+        <overview.View
+          {...overview.activity}
+          state={issue ? null : state}
+          recordings={recordings}
+          watch={(match, plan) => watch(match, false, plan)}
+          open={(item) => {
+            choose(item);
+            location.hash = 'discoveries';
+          }}
+        />
       )}
       {state && page === 'wishes' && (
         <>
@@ -590,51 +651,10 @@ export function Solo({
           )}
         </>
       )}
-      {state && page !== 'wishes' && (
+      {state && (page === 'discoveries' || feature) && (
         <>
-          {home && !feature && found.length > 0 && (
-            <div className="solo-arrival">
-              <h2>Your wish came through</h2>
-              {showWish(found[0]!)}
-              <a href="#wishes">All wishes</a>
-            </div>
-          )}
-          {home && !feature && !found.length && pending.length > 0 && (
-            <a className="solo-incoming" href="#wishes">
-              <Icon name="clock" />
-                {state.status === 'collection' ? 'Search paused' : 'Still looking'} · {pending[0]!.question || 'View waiting wishes'}
-            </a>
-          )}
-          {!prepared && hits.length > 0 && (
-            <button className="solo-incoming" type="button" onClick={() => {
-              const list = document.getElementById('personal-matches');
-              list?.focus({ preventScroll: true });
-              list?.scrollIntoView({ block: 'start' });
-            }}>
-              <Icon name="frames" />
-              {hits.length === 1 ? 'See the matching moment' : 'See ' + hits.length + ' matching moments'}
-            </button>
-          )}
-          {state.memory && (page === 'discoveries' || (!prepared && state.memory.modes.length > 0)) && (
-            <MemoryFinder
-              key={revision + state.memory.modes.join() + !!state.memory.paused}
-              status={state.memory}
-              busy={busy}
-              sample={!!prepared}
-              client={client}
-              recordings={recordings}
-              configure={(modes) => change('memory/settings', { modes })}
-              open={(item, ms) => {
-                setManual(null);
-                setResult(null);
-                setMessage('');
-                allow(undefined);
-                if (item.versionId === selected?.versionId) mark(ms);
-                else choose(item);
-                setTarget({ version: item.versionId, at: ms });
-              }}
-            />
-          )}
+          {!speechOnly && memoryFinder}
+          <div className={discovery ? 'discovery-layout' : undefined} data-searching={searchOpen}>
           {!selected ? (
             <div className="solo-start">
               <h2>{state.enabled ? 'Add two recordings of the same moment' : 'Find your other camera'}</h2>
@@ -648,6 +668,12 @@ export function Solo({
           ) : (
             <div className="solo-edit">
               <div>
+                {discovery && (
+                  <div className="solo-title">
+                    <h2><Icon name="camera" />{selected.perspectiveLabel}</h2>
+                    <span className="cs-tabular">{sec(at)} / {sec(duration)}</span>
+                  </div>
+                )}
                 <div className="cs-matte">
                   <video
                     key={selected.versionId}
@@ -741,7 +767,7 @@ export function Solo({
                           fill={i / feature.peaks.length < playhead / duration ? 'var(--blue)' : 'currentColor'} />
                       ))}
                     </svg>
-                  ) : <span className="cs-marker-range" />}
+                  ) : discovery ? <Filmstrip key={selected.versionId} item={selected} /> : <span className="cs-marker-range" />}
                   {valid && !selected.visualOnly && (
                     <span
                       className="cs-cut-range"
@@ -753,7 +779,7 @@ export function Solo({
                   )}
                   <span className="cs-marker-diamond" style={{ left: (at * 100) / duration + '%' }} />
                 </div>
-                <div className="solo-title">
+                {!discovery && <div className="solo-title">
                   <h2>{selected.perspectiveLabel}</h2>
                   {feature && (
                     <button className="cs-quiet" disabled={busy} onClick={() => {
@@ -763,9 +789,25 @@ export function Solo({
                   <span className="cs-tabular">
                     {feature ? 'Marked at ' + sec(at) : sec(at) + ' / ' + sec(duration)}
                   </span>
-                </div>
+                </div>}
+                {canSearch && (
+                  <div className="discovery-selection">
+                    <span><Icon name="clock" />{valid ? sec(startMs) + ' – ' + sec(endMs) : 'Check timing'}</span>
+                    <button type="button" ref={searchToggle} aria-expanded={editingSearch}
+                      className={editingSearch ? 'cs-quiet' : 'cs-button cs-button--primary'}
+                      disabled={busy || (broken && !editingSearch)}
+                      onClick={() => {
+                        source.current?.pause();
+                        if (editingSearch) allow(undefined);
+                        setEditingSearch(!editingSearch);
+                      }}>
+                      <Icon name={editingSearch ? 'close' : 'frames'} />
+                      {editingSearch ? 'Close search' : 'Find another angle'}
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="solo-panel" data-found={!!matchedFeature}>
+              {!singleIntro && (!canSearch || searchOpen) && <div className="solo-panel" data-found={!!matchedFeature}>
                 {selected.visualOnly ? (
                   <>
                     <h2>Watch without sound</h2>
@@ -774,20 +816,21 @@ export function Solo({
                     <a className="cs-button cs-button--secondary" href="#recordings">Open library</a>
                   </>
                 ) : !state.enabled ? (
-                  <>
-                    <h2>What else was filmed?</h2>
-                    {offer}
-                  </>
+                  introduction
                 ) : (
                   <>
-                    {!feature && <h2>
+                    {searchOpen && <>
+                      <h2>Find another angle</h2>
+                      <p>Pause on a sound both cameras caught.</p>
+                    </>}
+                    {prepared && !feature && <h2>
                       {searches === 0 && !busy
                         ? result?.match
                           ? 'Another angle found'
                           : 'Your discoveries'
                         : 'Find the other angle'}
                     </h2>}
-                    {!feature && searches !== 0 && (
+                    {prepared && !feature && searches !== 0 && (
                       <p>
                         {prepared && selected.perspectiveLabel === 'Before the countdown'
                           ? 'Someone started the countdown early. Can you spot them in another recording?'
@@ -803,13 +846,23 @@ export function Solo({
                       )
                     ) : (
                       <form
+                        onKeyDown={(e) => {
+                          if (canSearch && !busy && e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingSearch(false);
+                            allow(undefined);
+                            searchToggle.current?.focus();
+                          }
+                        }}
+                        ref={canSearch ? revealSearchForm : undefined}
                         aria-busy={busy}
                         onSubmit={(e) => {
                           e.preventDefault();
                           void search();
                         }}
                       >
-                        <label className="cs-field" htmlFor="solo-question">
+                        {(!discovery || canSearch) && <>
+                        <label className={discovery ? 'cs-sr-only' : 'cs-field'} htmlFor="solo-question">
                           {feature ? 'Your question' : 'Name your wish (optional)'}
                         </label>
                         <input
@@ -817,7 +870,7 @@ export function Solo({
                             className="cs-input"
                             value={question}
                             readOnly={busy}
-                            placeholder="A reminder for later"
+                            placeholder={discovery ? 'Name your wish (optional)' : 'A reminder for later'}
                             maxLength={280}
                             onChange={(e) => {
                               setQuestion(e.target.value);
@@ -825,9 +878,7 @@ export function Solo({
                             }}
                           />
                         <div className="window-summary">
-                          <strong>
-                            {sec(startMs)} – {sec(endMs)}
-                          </strong>
+                          <strong>{sec(startMs)} – {sec(endMs)}</strong>
                           <button
                             type="button"
                             className="cs-quiet"
@@ -868,12 +919,13 @@ export function Solo({
                         {!valid && (
                           <p role="alert">Include the marked instant in a selection of up to ten seconds.</p>
                         )}
+                        </>}
                         {!matchedFeature && state.planner &&
                           state.status !== 'interrupted' &&
                           state.status !== 'collection' &&
                           (feature || state.indexed >= withSound) && (
                             <PlanningConsent
-                              compact={!!feature}
+                              compact={!!feature || discovery}
                               busy={busy}
                               allowed={allowed === state.planner}
                               change={(v) => allow(v ? state.planner : undefined)}
@@ -936,28 +988,28 @@ export function Solo({
                       </button>
                     )}
                     {matchedFeature && result?.strategy && (
-                      <details className="sample-proof">
-                        <summary>How the search worked</summary>
+                      <ActivityDialog label="How the search worked" icon="info">
                         <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
                         <p>{matchedFeature.supportCount} sound landmarks agreed on a {sec(Math.abs(matchedFeature.offsetMs))} shift. Your question stays here.</p>
-                      </details>
+                      </ActivityDialog>
                     )}
                     {result?.wish && showWish(result.wish)}
                   </>
                 )}
-              </div>
+              </div>}
             </div>
           )}
+          <div className={discovery ? 'discovery-side' : undefined} hidden={searchOpen}>
+          {singleIntro && <div className="solo-panel">{introduction}</div>}
           {state.enabled && !feature && (selected || state.status === 'collection') && (
             <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches">
               <div className="row-title">
-                <h2>{home ? 'Found in your library' : 'Matching moments'}</h2>
-                <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>
+                <h2>Matching moments</h2>
+                {(!discovery || pending.length > 0) && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}
               </div>
               {state.status === 'collection' && !hits.length ? (
                 <>
                   <p>We’ll look for new angles once your library is up to date.</p>
-                  {home && <a className="solo-incoming" href="#recordings">Check Box in Library <Icon name="arrow" /></a>}
                 </>
               ) : state.status === 'indexing' ? (
                 <p role="status">Looking for other angles in your library…</p>
@@ -970,10 +1022,15 @@ export function Solo({
                     : 'No clear overlap yet. Try marking a sound you remember.'}
                 </p>
               ) : (
-                hits.map((m) => {
+                <div className={discovery ? 'discovery-matches' : undefined}>
+                {hits.map((m) => {
                   const item = find(m.sourceVersionId);
                   const other = find(m.targetVersionId);
-                  return item && other ? (
+                  if (!item || !other) return null;
+                  return discovery ? (
+                    <MatchPreview key={[m.sourceId, m.targetId, m.startMs].join('/')}
+                      source={item} target={other} match={m} watch={watch} />
+                  ) : (
                     <article className="solo-line" key={[m.sourceId, m.targetId, m.startMs].join('/')}>
                       <video
                         muted
@@ -990,22 +1047,24 @@ export function Solo({
                         Show both sides
                       </button>
                     </article>
-                  ) : null;
-                })
+                  );
+                })}
+                </div>
               )}
             </section>
           )}
           {!feature && recordings.length > 1 && (
             <section className="solo-find">
               <div className="row-title">
-                <h2>Choose a recording</h2>
-                <a href="#recordings">Library</a>
+                <h2>{discovery ? 'Recordings' : 'Choose a recording'}</h2>
+                {!discovery && <a href="#recordings">Library</a>}
               </div>
               <div className="solo-strip">
                 {recordings.map((item) => (
                   <button
                     key={item.versionId}
                     aria-pressed={item === selected}
+                    disabled={discovery && busy}
                     onClick={() => {
                       setTarget(undefined);
                       choose(item);
@@ -1019,12 +1078,16 @@ export function Solo({
                       aria-hidden="true"
                       src={media(item) + '#t=0.2'}
                     />
-                    {item.perspectiveLabel}
+                    {discovery ? <>
+                      <span>{item.perspectiveLabel}<small aria-hidden="true">{clipTime(item.durationMs)}</small></span>
+                      {item === selected && <Icon name="check" />}
+                    </> : item.perspectiveLabel}
                   </button>
                 ))}
               </div>
             </section>
           )}
+          {speechOnly && memoryFinder}
           {state.enabled && !home && !prepared && (
             <div className="solo-privacy">
               {confirm ? (
@@ -1052,6 +1115,8 @@ export function Solo({
               )}
             </div>
           )}
+          </div>
+          </div>
         </>
       )}
       {play ? (

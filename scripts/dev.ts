@@ -7,12 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { startLocalCluster } from '../server/local-cluster.js';
 import { createWorkspaces } from '../server/workspaces.js';
-import { hostedPlanner } from '../server/agent/hosted.js';
+import { devPlanner } from './dev-planner.js';
+import { startDevDemo } from './dev-demo.js';
 
-const planner=hostedPlanner(process.env.COUNTERSHOT_PLANNER_URL,process.env.COUNTERSHOT_PLANNER_TOKEN);
+const planner = devPlanner(process.env, fs.existsSync('.env.local') ? fs.readFileSync('.env.local', 'utf8') : '');
 delete process.env.COUNTERSHOT_PLANNER_TOKEN;
 delete process.env.AI_API_KEY;
-await planner.verify();
+if (planner.verify) await planner.verify();
+else console.log('Local development: rule-based search planning, separate accounts, no cloud planner calls.');
 
 const baseRoot =
   process.env.COUNTERSHOT_DATA_ROOT?.trim() || path.join(os.tmpdir(), `countershot-dev-${Date.now()}`);
@@ -21,16 +23,17 @@ fs.mkdirSync(baseRoot, { recursive: true });
 
 void startLocalCluster({
   dataRoot: baseRoot,
-  model:planner.setup,
+  model: planner.setup,
   aPort: 4101,
   bPort: 4102,
 })
-  .then((cluster) => {
+  .then(async (cluster) => {
     const workspaceOrigin = 'http://127.0.0.1:4100';
+    const demo = await startDevDemo(baseRoot, workspaceOrigin);
     const workspace = createWorkspaces(
-      process.env.COUNTERSHOT_WORKSPACES ?? path.join(os.homedir(), '.countershot', 'workspaces'),
+      planner.workspaceRoot,
       workspaceOrigin,
-      undefined, undefined, undefined, planner.setup,
+      undefined, undefined, undefined, planner.setup, demo.origin,
     );
     const workspaceServer = workspace.app.listen(4100, '127.0.0.1');
     workspaceServer.on('error', () =>
@@ -56,6 +59,7 @@ void startLocalCluster({
       JSON.stringify({
         event: 'dev_cluster_ready',
         workspaceUrl: workspaceOrigin,
+        demoUrl: demo.origin,
         aUrl: cluster.aUrl,
         bUrl: cluster.bUrl,
         sampleUrl: 'http://127.0.0.1:4104/sample/',
@@ -109,7 +113,7 @@ void startLocalCluster({
       clearTimeout(timer);
       sample.kill();
       workspaceServer.close();
-      void Promise.all([cluster.stop(), workspace.stop()])
+      void Promise.all([cluster.stop(), workspace.stop(), demo.stop()])
         .finally(closeDefaultAnalysisWorkerPool)
         .then(() => process.exit(0));
     };

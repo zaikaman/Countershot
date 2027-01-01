@@ -6,9 +6,7 @@
 .box-picker footer,
 .box-path,
 .box-entry,
-.box-entry label,
-.box-mode,
-.box-mode label {
+.box-entry label {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -85,11 +83,6 @@
 .box-entry {
   border-bottom: 1px solid var(--line);
 }
-.box-mode {
-  gap: 0 1.2rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.65rem;
-}
 .box-picker label {
   cursor: pointer;
   min-height: 44px;
@@ -131,9 +124,6 @@
   .box-picker p,
   .box-picker p.cs-hint {
     margin-block: 0.5rem;
-  }
-  .box-mode {
-    margin-bottom: 0.25rem;
   }
   .box-picker footer {
     row-gap: 0.4rem;

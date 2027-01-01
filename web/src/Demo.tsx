@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ClientApiError, CountershotClient, type RequestOptions } from './client';
 import { WorkspaceLink, WorkspaceNav } from './WorkspaceNav';
 import { Icon, Wordmark } from './Identity';
+import { ActivityDialog } from './ActivityDialog';
 import { People } from './workspace';
 import type { RecordingItem } from './Library';
 import type { CaptionCue } from './Captions';
@@ -412,31 +413,35 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
   const remaining = data.choices.filter(c => !checks.some(job => job.choice === c.id));
   const suggestion = !sentToReview && !inProgress && remaining.length === 1 ? remaining[0]?.label : undefined;
   const timeline = checks.length > 0 && (
-    <details className="demo-history">
-      <summary>How the search is going</summary>
+    <ActivityDialog label="How the search is going">
       <p>{data.live ? 'Countershot searches Pinecone for similar sound, then checks the timing.'
         : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</p>
-      {checks.map((c, i) => (
-        <div key={i}>
-          <p>{data.choices.find((choice) => choice.id === c.choice)?.label ?? 'Recording'} · Queued {time(c.queued)}</p>
-          {c.started && <p>New recording check started {time(c.started)}</p>}
-          {!ask && c.arrived && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
-          {c.checked && (
-            <p>
-              Check finished {time(c.checked)} ·{' '}
-              {c.outcome === 'review'
-                ? 'Matching sound sent for private review'
-                : c.uncertain ? 'Several timings fit. Still looking.'
-                : c.outcome === 'waiting'
-                  ? 'Still looking'
-                  : 'No open wish'}
-            </p>
-          )}
-          {c.retry && c.attempt > 0 && <p>Check interrupted. Retry due {time(c.retry)}</p>}
-          {c.status === 'paused' && <p>Check paused. Jo can retry.</p>}
-        </div>
-      ))}
-    </details>
+      <ol className="cs-history">
+        {checks.map((c, i) => (
+          <li key={i}>
+            <div>
+              <strong>{data.choices.find((choice) => choice.id === c.choice)?.label ?? 'Recording'}</strong>
+              <time dateTime={new Date(c.queued).toISOString()}>Queued {time(c.queued)}</time>
+            </div>
+            {c.started && <p>New recording check started {time(c.started)}</p>}
+            {!ask && c.arrived && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
+            {c.checked && (
+              <p>
+                Check finished {time(c.checked)} ·{' '}
+                {c.outcome === 'review'
+                  ? 'Matching sound sent for private review'
+                  : c.uncertain ? 'Several timings fit. Still looking.'
+                  : c.outcome === 'waiting'
+                    ? 'Still looking'
+                    : 'No open wish'}
+              </p>
+            )}
+            {c.retry && c.attempt > 0 && <p>Check interrupted. Retry due {time(c.retry)}</p>}
+            {c.status === 'paused' && <p>Check paused. Jo can retry.</p>}
+          </li>
+        ))}
+      </ol>
+    </ActivityDialog>
   );
   const arrivals = (
     <section className="demo-arrivals">
@@ -767,7 +772,7 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
               {returning && continuation.state === 'seen' && nextMemory}
               <Solo prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
                 afterPlayback={nextMemory} onViewed={continuation.viewed}
-                client={client} page="home" name={person} inbox={0}>
+                client={client} page="home" name={person}>
                 {!returning && continuation.state === 'seen' && nextMemory}
               </Solo>
             </>
@@ -821,7 +826,6 @@ function Visit({ data, client, writing }: { data: Sample; client: CountershotCli
                 client={client}
                 page={page}
                 name={person}
-                inbox={0}
               />
             </>
           )}

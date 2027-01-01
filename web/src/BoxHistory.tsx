@@ -3,6 +3,7 @@ import type { ApiClient } from './client';
 import { date, seconds } from './useEvents';
 import type { FilmState } from '@shared/event-films';
 import './box-films.css';
+import { ActivityDialog } from './ActivityDialog';
 
 type Receipt = {
   id: string;
@@ -52,49 +53,50 @@ export function BoxHistory({ client }: { client: ApiClient }) {
   }
   if (!rows.length && !issue) return null;
   return (
-    <details className="ev-receipts">
-      <summary>
-        Box save history{rows.some((r) => r.state === 'checking' || r.warning) ? ' · Needs attention' : ''}
-      </summary>
-      <p>
-        Up to 50 recent saves in <strong>Countershot exports</strong>. Withdrawing playback doesn’t remove a
-        delivered file. Manage copies in Box.
-      </p>
-      {issue && (
-        <p role="alert">
-          {issue}{' '}
-          <button className="cs-quiet" onClick={() => refresh((n) => n + 1)}>
-            Refresh
-          </button>
+    <ActivityDialog icon="folder" title="Box save history"
+      label={issue || rows.some((r) => r.state === 'checking' || r.warning)
+        ? 'Box save history · Needs attention' : 'Box save history'}>
+      <div className="ev-receipts">
+        <p>
+          Up to 50 recent saves in <strong>Countershot exports</strong>. Withdrawing playback doesn’t remove a
+          delivered file. Manage copies in Box.
         </p>
-      )}
-      {rows.map((r) => (
-        <article className="ev-copy" key={r.id}>
-          <div>
-            <strong>
-              {r.combined ? 'Both angles' : 'Your clip'} · {seconds(r.duration)}
-            </strong>
-            <p>
-              {r.state === 'verified'
-                ? 'Verified on delivery'
-                : r.state === 'checking'
-                  ? 'Delivery uncertain'
-                  : 'Save stopped'}{' '}
-              · {date(r.at)}
-            </p>
-            {r.warning && <p>Box didn’t confirm revocation. Remove the export app in Box settings.</p>}
-          </div>
-          {r.state === 'checking' && (
-            <button
-              className="cs-button cs-button--secondary"
-              disabled={!!busy}
-              onClick={() => void check(r)}
-            >
-              {busy === r.id ? 'Checking…' : 'Check without resending'}
+        {issue && (
+          <p role="alert">
+            {issue}{' '}
+            <button className="cs-quiet" onClick={() => refresh((n) => n + 1)}>
+              Refresh
             </button>
-          )}
-        </article>
-      ))}
-    </details>
+          </p>
+        )}
+        {rows.map((r) => (
+          <article className="ev-copy" key={r.id}>
+            <div>
+              <strong>
+                {r.combined ? 'Both angles' : 'Your clip'} · {seconds(r.duration)}
+              </strong>
+              <p>
+                {r.state === 'verified'
+                  ? 'Verified on delivery'
+                  : r.state === 'checking'
+                    ? 'Delivery uncertain'
+                    : 'Save stopped'}{' '}
+                · {date(r.at)}
+              </p>
+              {r.warning && <p>Box didn’t confirm revocation. Remove the export app in Box settings.</p>}
+            </div>
+            {r.state === 'checking' && (
+              <button
+                className="cs-button cs-button--secondary"
+                disabled={!!busy}
+                onClick={() => void check(r)}
+              >
+                {busy === r.id ? 'Checking…' : 'Check without resending'}
+              </button>
+            )}
+          </article>
+        ))}
+      </div>
+    </ActivityDialog>
   );
 }

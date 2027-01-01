@@ -1,4 +1,6 @@
 import { Inbox } from './Inbox';
+import { groupMoments } from '@shared/moments';
+import { Home } from './Home';
 import { useInbox } from './useInbox';
 import './inbox.css';
 import { Collection } from './Collection';
@@ -67,7 +69,12 @@ function Workspace({
   const [announcement, announce] = useState('');
   const [pair, setPair] = useState<PairState>({ status: 'unpaired' });
   const [tracks, setTracks] = useState<Record<string, CaptionCue[]>>({});
-  const [recordings, setRecordings] = useState<RecordingItem[]>([]);
+  const [library, setLibrary] = useState<RecordingItem[] | null>();
+  const recordings = library ?? [];
+  const receiveRecordings = useCallback((items: RecordingItem[] | null) => {
+    // Keep the current selection on a failed refresh. A failed first read is not an empty library.
+    setLibrary(current => items ?? current ?? null);
+  }, []);
   const [wishes, setWishes] = useState<WishSummary[]>([]);
   const [reviews, setReviews] = useState(0);
   const [latestWish, setLatestWish] = useState<WishSummary | null>(null);
@@ -280,10 +287,25 @@ function Workspace({
           {local && page==='events' && <div id="view-events" tabIndex={-1}><Events boxFilms={boxFilms} guest={guest?session.displayLabel:undefined} key={route} route={route} client={client} feed={events} recordings={recordings.filter(r=>!r.visualOnly)} tracks={tracks}/></div>}
           {local && ['home','discoveries','wishes'].includes(page) && (
             <div id={'view-'+page} tabIndex={-1}>
-              {!!shared.eventCount && <a className="solo-incoming" href="#events"><Icon name="events"/>{shared.eventCount === 1 ? 'Review an event clip' : shared.eventCount+' event clips to review'} <Icon name="arrow"/></a>}
+              {page !== 'home' && !!shared.eventCount && (
+                <a className="solo-incoming" href="#events">
+                  <Icon name="events" />
+                  {shared.eventCount === 1 ? 'Review an event clip' : shared.eventCount + ' event clips to review'}
+                  <Icon name="arrow" />
+                </a>
+              )}
               <Solo client={client} page={page}
                 name={session.displayLabel} recordings={recordings} tracks={tracks} selected={selected}
-                inbox={shared.reviews + shared.wishes.filter(w=>w.release).length}
+                overview={{
+                  View: Home,
+                  activity: {
+                    guest,
+                    libraryStatus: library === undefined ? 'loading' : library === null ? 'failed' : 'ready',
+                    reviews: guest ? 0 : shared.reviews,
+                    replies: guest ? 0 : groupMoments(shared.wishes.filter(w => w.release)).size,
+                    eventReviews: shared.eventCount,
+                  },
+                }}
                 choose={item=>setSelection({versionId:item.versionId,position:undefined})} />
             </div>
           )}
@@ -401,7 +423,7 @@ function Workspace({
                 selectedId={selected?.recordingId ?? null}
                 onSelect={select}
                 onCuesChange={handleCues}
-                onRecordingsChange={setRecordings}
+                onRecordingsChange={receiveRecordings}
                 onAnnounce={announce}
               />
             </div>

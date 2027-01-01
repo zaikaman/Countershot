@@ -134,8 +134,7 @@
 .events legend {
   font-weight: 650;
 }
-.events input:not([type='checkbox'], [type='range']),
-.events select {
+.events input:not([type='checkbox'], [type='range'], [type='radio']) {
   display: block;
   margin-top: 0.45rem;
   width: 100%;
@@ -267,10 +266,8 @@ a.ev-row,
   padding: 0;
   min-width: 0;
 }
-.events details p {
-  margin-block: 0.6rem;
-}
-.events summary,
+.events .activity-body > p { margin-bottom: .8rem; }
+.events .activity-body [role=alert] { color: #ae2f1d; }
 .ev-danger {
   width: fit-content;
   font-weight: 620;
@@ -278,16 +275,26 @@ a.ev-row,
   padding-block: 0.75rem;
   min-height: 44px;
 }
-.events summary {
-  color: #434343;
-}
 .ev-members {
-  border-block: 1px solid var(--line);
-  padding: 0.2rem 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: .5rem;
 }
-.ev-entry details {
-  margin-block: 0.4rem;
+.ev-members > span { font-weight: 600; }
+.ev-roster { list-style: none; padding: 0; margin: 1rem 0; }
+.ev-roster li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .2rem .6rem;
+  border-top: 1px solid var(--line);
+  padding: .8rem 0;
 }
+.ev-roster span { color: var(--muted); }
+.ev-roster small { margin-left: auto; font-weight: 600; }
 .ev-danger {
   color: #ae2f1d;
   text-decoration: underline;
@@ -414,7 +421,6 @@ a.ev-row,
 }
 
 .ev-history { margin-top:2rem; max-width:65ch; }
-.ev-history summary { padding:.85rem 0; cursor:pointer; font-weight:650; }
 .ev-history ol { padding:0; }
 .ev-history li { display:grid; gap:.3rem; padding:.85rem 0; border-bottom:1px solid var(--line); }
 .ev-history span { color:var(--muted); }

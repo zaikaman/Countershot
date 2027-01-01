@@ -1,5 +1,35 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Local recording and option pickers
+
+Replaced five dropdowns and the Box scope radios. Speech and event pickers show visible recordings with muted previews. Keyboard selection, event mark reset, speech opt-in, pairing consent reset and the sample review lock were checked through the controls.
+
+Affected verification passed builds, lint, web types and 93 of 96 Chrome cases. Two discovery checks counted hidden preview players and one phone check lost keyboard focus. Mounted videos only for visible tiles and moved focus before changing views. Rebuilt the account, visitor and sample and passed 10 focused cases including all three failures. Reviewed desktop and emulated phone layouts including speech at 320 pixels. Local fixtures and provider doubles only. No hosted or physical phone checks.
+
+## Local speech search and activity dialogs
+
+Replaced ten native disclosures and the saved wish history toggle. Speech search pauses the previous player and keeps the draft and recording selection when switching views. Histories, explanations and permissions open over the page. Closing returns focus and cancels pending removal confirmations. The visitor cut editor preserves timing and label edits when switching controls.
+
+Affected verification passed all 94 local Chrome cases across desktop and emulated phone. After refining the single-recording layout and history alignment, rebuilt the account, visitor and sample and passed 12 focused cases. Web types and changed-file lint passed. Inspected 1280 and 390 pixel layouts plus the speech draft at 320 pixels. Local fixtures and provider doubles only. No physical phone or hosted checks.
+
+## Local Discoveries layout
+
+Signed-in Discoveries shows both matched frames, recording choices and the selected interval together. Find another angle opens the search beside the video on desktop and below it on phones. Escape kept the draft, returned focus and cleared consent. Invalid timing, planner failure and retry, private discovery cancellation, silent playback, keyboard replay, camera switching and V8 speech return passed. The local filmstrip uses the recording itself up to 32 MiB and keeps the ruler for larger files.
+
+Affected analysis selected all 13 browser files. All 14 focused Chrome cases passed across desktop and emulated phone, including two isolated visitor cases. Reviewed widths from 320 to 1536 pixels, including the tablet adjustment at 768 and 1024. Web and demo builds, web types and changed-file lint passed. Local fixtures and provider doubles only. No hosted or physical phone verification.
+
+## Local judge entry
+
+The development launcher now supplies a separate loopback visitor origin to the landing page. Tested the built launcher on alternate ports with temporary accounts to leave the existing development session running. The button was visible at 1280, 390 and 320 pixels. Tapping it opened The big reveal and a reload resumed the visit. The old server without a configured origin showed the disabled action.
+
+Affected analysis selected all 13 browser files. The six focused demo checks and two landing checks passed on desktop and emulated phone in Chrome, including retry after an outage, signup-free entry, consent, synchronized playback, session separation and reset. Build, type checks, changed-file lint and three planner contracts passed. Local rules and simulated Box and Pinecone only. No hosted or physical phone checks.
+
+## Local account Home
+
+Home showed an active wish, then the two cleared recordings at its saved mark. Opening the pair with Enter preserved the 11-second mark and search explanation. Escape returned focus. Removing the wish left the automatic match without the saved question. Choosing a recent recording opened that video in Discoveries. A failed initial library read offered recovery before showing first-use actions. Owner requests and guest event reviews opened their respective queues.
+
+Affected analysis selected all 13 browser files. Ran 16 focused account and guest cases plus two isolated Try Countershot cases in local Chrome on desktop and emulated phone. All passed. Inspected Home at 1280, 390 and 320 pixels wide. Web, demo and sample web builds, web types and changed-file lint passed. Local test services only. No physical device or hosted verification.
+
 ## Local WorkOS setup
 
 A verified first sign-in without a connection or invitation now returns to setup with no session, email, state or code in the redirect. Password sign-in opens Account. Connecting requires a fresh WorkOS verification. Replay, missing browser proof and unverified email still failed. A linked owner returned to the same account through the sign-in button.

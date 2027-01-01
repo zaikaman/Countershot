@@ -57,8 +57,9 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     await check.click();
     await again.getByRole('button', { name: 'View history' }).press('Space');
     await expect(again.getByText('Manual check').first()).toBeVisible();
-    await again.locator('.cs-wish-list').screenshot({ path: info.outputPath('saved.png') });
-    await again.getByRole('button', { name: 'Hide history' }).press('Enter');
+    await again.screenshot({ path: info.outputPath('saved.png'), animations: 'disabled', scale: 'css' });
+    await again.getByRole('dialog', { name: 'Search history' }).getByRole('button', { name: 'Close' }).press('Enter');
+    await expect(again.getByRole('button', { name: 'View history' })).toBeFocused();
     await expect(again.getByText('Manual check').first()).toBeHidden();
     box.failure = 503;
     await check.click();
@@ -156,7 +157,12 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     ] as const) {
       await page.getByLabel(/invitation/i).fill(c.invitations[role]);
       if (role === 'b') {
-        await page.getByLabel('Collection label').selectOption('countershot-input');
+        await expect(page.getByRole('radio', { name: 'My local recordings' })).toBeChecked();
+        await page.getByLabel(/allow sound pattern comparison/i).check();
+        await page.getByRole('radio', { name: /Box · countershot-input/ }).check();
+        await page.getByRole('radiogroup', { name: 'Collection' }).screenshot({
+          path: info.outputPath('collection.jpg'), scale: 'css', animations: 'disabled',
+        });
         await expect(page.getByText(/changes between checks/i)).toBeVisible();
         await expect(page.getByText(/Account-wide read and write access, even though/)).toBeVisible();
         expect(box.pages).toBe(0);
@@ -218,6 +224,7 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
     await a.getByRole('button', { name: /saved wishes/i }).click();
     await a.getByText('View history').click();
     await expect(a.getByText(/Scheduled check/)).toBeVisible();
+    await a.keyboard.press('Escape');
     const btn = (name: string) => b.getByRole('button', { name, exact: true });
     await expect(b.getByRole('region', { name: 'Collection checks' })).toContainText('Searchable');
     await b
@@ -392,9 +399,23 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       server.on('request', demo.app);
     }
     page = await open();
+    const progress = page.getByRole('button', { name: 'How the search is going' });
+    await progress.click();
+    await expect(page.getByRole('dialog').getByText(/Check finished/)).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(progress).toBeFocused();
     await page.getByRole('link', { name: 'Open inbox' }).click();
     await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
     await page.getByRole('button', { name: 'Inspect privately' }).click();
+    const cutStart = page.getByLabel('Cut start (s)');
+    await cutStart.fill('4');
+    await page.getByRole('button', { name: 'Label and access' }).click();
+    await expect(cutStart).toBeHidden();
+    await expect(page.getByLabel('Access ends (local time)')).toBeVisible();
+    await page.getByLabel('Shared label').fill('Garden');
+    await page.getByRole('button', { name: 'Trim clip' }).click();
+    await expect(cutStart).toHaveValue('4');
+    await page.screenshot({ path: info.outputPath('trim.png'), scale: 'css' });
     if (rightFirst) {
       const stale = await open();
       await visit(stale, 'Inbox');
@@ -407,12 +428,14 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       expect([403, 404, 409, 410]).toContain((await response).status());
       await stale.close();
     } else {
-      await page.getByLabel('Cut start (s)').fill('4');
       await page.getByLabel('Cut end (s)').fill('10');
       await page.getByRole('button', { name: 'Preview cut' }).click();
       // The confirmation only mounts once the exact cut has finished rendering.
       const preview = page.getByRole('button', { name: 'Play preview with sound' });
       await preview.waitFor();
+      await page.getByRole('button', { name: 'Label and access' }).click();
+      await expect(page.getByLabel('Shared label')).toHaveValue('Garden');
+      await page.getByRole('button', { name: 'Trim clip' }).click();
       await expect(page.getByLabel(/I reviewed the picture/)).toBeDisabled();
       await preview.click();
       await page.getByLabel(/I reviewed the picture/).check();
@@ -442,6 +465,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     await expect(page.locator('.cs-history')).toContainText('New recording check');
     if (!rightFirst) await expect(page.locator('.cs-history')).toContainText('No clear match');
     await expect(page.locator('.cs-history time').first()).toHaveAttribute('datetime', /T/);
+    await page.keyboard.press('Escape');
     await expect(page.locator('.cs-wish-list')).toContainText('Marked at 5.2 s');
     await expect(page.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('return.png'), fullPage: true, scale: 'css' });
@@ -543,6 +567,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await expect(a.locator('.cs-recording-item')).toHaveCount(1, { timeout: 15000 });
     if (interruptRun) {
       await btn(a, 'Turn on private discovery').click();
+      await btn(a, 'Find another angle').click();
       await a.getByLabel('Name your wish (optional)').fill('My other view of the drawing');
       await a.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
       await btn(a, 'Search my library').click();
@@ -656,25 +681,31 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await signIn(returning, 'alice', 'local disposable password');
     if (interruptRun) {
       await visit(returning, 'Wishes');
-      await returning.locator('.solo-history summary').click();
-      const history = returning.locator('.solo-history');
+      await btn(returning, 'Search history').click();
+      const history = returning.getByRole('dialog', { name: 'Search history' });
       await expect(history).toContainText('Scheduled check');
       await expect(history).toContainText('No new recordings to compare.');
       await expect(btn(returning, 'Show both sides')).toHaveCount(0);
       await returning.screenshot({
         path: info.outputPath('private-history.png'),
         scale: 'css',
-        fullPage: true,
+        animations: 'disabled',
       });
+      await returning.keyboard.press('Escape');
       await btn(returning, 'Cancel wish').click();
       await expect(btn(returning, 'Cancel wish')).toHaveCount(0);
     }
     await visit(returning, 'Events');
     await returning.getByRole('link', { name: /Drawing workshop/ }).click();
-    await returning.getByText('Search history and settings').click();
-    await expect(returning.getByText(/Scheduled check/).first()).toBeVisible();
-    await expect(returning.getByText('Who caught the drawing?')).toBeVisible();
-    await returning.screenshot({ path: info.outputPath('scheduled.png'), scale: 'css', fullPage: true });
+    await btn(returning, 'Search history and settings').click();
+    const schedule = returning.getByRole('dialog', { name: 'Search history and settings' });
+    await expect(schedule.getByText(/Scheduled check/).first()).toBeVisible();
+    await expect(schedule.getByText('Who caught the drawing?')).toBeVisible();
+    await returning.screenshot({ path: info.outputPath('scheduled.png'), scale: 'css', animations: 'disabled' });
+    await schedule.getByRole('button', { name: 'Remove search' }).click();
+    await expect(schedule.getByRole('button', { name: 'Yes, remove search' })).toBeVisible();
+    await returning.keyboard.press('Escape');
+    await expect(btn(returning, 'Search history and settings')).toBeFocused();
     const owner = await contexts[1]!.newPage();
     await owner.goto(origin);
     await signIn(owner, 'jon', 'local disposable password');
@@ -885,6 +916,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await page.getByRole('button', { name: 'View history' }).press('Enter');
     await expect(page.locator('.cs-history')).toBeVisible();
     await expect(page.locator('.cs-history')).toContainText('Scheduled check');
+    await page.keyboard.press('Escape');
     await expect(page.locator('.cs-wish-list')).toContainText('Marked at 5.2 s');
     await page.screenshot({ path: info.outputPath('scheduled-visitor.png'), scale: 'css', fullPage: true });
     await expect(page.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);

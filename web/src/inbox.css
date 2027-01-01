@@ -142,6 +142,9 @@
   color: var(--blue);
   margin-bottom: 0.8rem;
 }
+.inbox-empty > .cs-hint {
+  margin-inline: auto;
+}
 .inbox-editor .cs-section-head {
   justify-content: space-between;
   margin-bottom: 1.6rem;

@@ -65,16 +65,6 @@
     width: 100%;
   }
 }
-.ev-receipts {
-  margin: 1rem 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.ev-receipts summary {
-  font-weight: 600;
-  cursor: pointer;
-  padding-block: 0.75rem;
-}
 .ev-receipts > p {
   color: #55534e;
   margin: 0 0 1rem;

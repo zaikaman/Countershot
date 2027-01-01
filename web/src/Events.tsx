@@ -7,6 +7,8 @@ import type { CaptionCue } from './Captions';
 import type { RecordingItem } from './Library';
 import type { ApiClient } from './client';
 import { Icon } from './Identity';
+import { ActivityDialog } from './ActivityDialog';
+import { RecordingChoices } from './RecordingChoices';
 import { date, seconds, eventError, mediaPath, type EventFeed } from './useEvents';
 import { EventReviewEditor } from './EventReviewEditor';
 import { EventFilm } from './EventFilm';
@@ -443,23 +445,12 @@ function Ask({ client, event: g, recordings, feed, sample }: Detail) {
           />
         </label>
         {error && <p role="alert">Couldn’t load this video. Check your connection or choose another.</p>}
-        <label>
-          Recording
-          <select
-            value={item.recordingId}
-            onChange={(e) => {
-              setId(e.target.value);
-              setMs(0);
-              setError(false);
-            }}
-          >
-            {recordings.map((v) => (
-              <option key={v.recordingId} value={v.recordingId}>
-                {v.perspectiveLabel}
-              </option>
-            ))}
-          </select>
-        </label>
+        <RecordingChoices recordings={recordings} client={client} item={item}
+          onChange={(next) => {
+            setId(next.recordingId);
+            setMs(0);
+            setError(false);
+          }} />
       </div>
       <div className="solo-panel">
         <h2>Find another angle</h2>
@@ -548,61 +539,62 @@ function Wish({ w, event: g, feed, recordings, client }: Detail & { w: EventWish
             Offer my angle
           </button>
         )}
-      </div>
-      <details>
-        <summary>Search history and settings</summary>
-        {w.nextCheck !== null && w.nextCheck < w.expiry && w.status !== 'searching' && (
+        <ActivityDialog label="Search history and settings" onClose={() => ask(false)}>
+          <p><strong>{w.question || item?.perspectiveLabel || 'Your moment'}</strong> · {seconds(w.instantMs)}</p>
+          {w.nextCheck !== null && w.nextCheck < w.expiry && w.status !== 'searching' && (
+            <p>
+              {w.status === 'interrupted' ? 'Retry' : 'Next check'} due {date(w.nextCheck)}. It may start later
+              if the service is busy.
+            </p>
+          )}
+          {w.status === 'interrupted' && w.nextCheck === null && (
+            <p>Automatic checks paused. Choose Check again to retry.</p>
+          )}
+          <ol className="cs-history">
+            {[...w.history].reverse().map((h, i) => (
+              <li key={i}>
+                <div>
+                  <strong>
+                    {h.trigger === 'scheduled'
+                      ? 'Scheduled check'
+                      : h.trigger === 'immediate'
+                        ? 'Immediate check'
+                        : h.trigger === 'retry'
+                          ? 'Automatic retry'
+                          : h.trigger === 'manual'
+                            ? 'Your request'
+                            : 'Search update'}
+                  </strong>
+                  <time dateTime={new Date(h.at).toISOString()}>{new Date(h.at).toLocaleString()}</time>
+                </div>
+                {h.message}
+              </li>
+            ))}
+          </ol>
           <p>
-            {w.status === 'interrupted' ? 'Retry' : 'Next check'} due {date(w.nextCheck)}. It may start later
-            if the service is busy.
+            Only you see this search. {w.automatic ? 'New recordings trigger another check. ' : ''}Expires{' '}
+            {date(w.expiry)}.
           </p>
-        )}
-        {w.status === 'interrupted' && w.nextCheck === null && (
-          <p>Automatic checks paused. Choose Check again to retry.</p>
-        )}
-        <ol className="cs-history">
-          {[...w.history].reverse().map((h, i) => (
-            <li key={i}>
-              <div>
-                <strong>
-                  {h.trigger === 'scheduled'
-                    ? 'Scheduled check'
-                    : h.trigger === 'immediate'
-                      ? 'Immediate check'
-                      : h.trigger === 'retry'
-                        ? 'Automatic retry'
-                        : h.trigger === 'manual'
-                          ? 'Your request'
-                          : 'Search update'}
-                </strong>
-                <time dateTime={new Date(h.at).toISOString()}>{new Date(h.at).toLocaleString()}</time>
+          {confirm ? (
+            <>
+              <p>Remove this search and end playback of all clips shared for this moment?</p>
+              <div className="ev-actions">
+                <button className={secondary} disabled={!!feed.busy} onClick={() => act('cancel')}>
+                  Yes, remove search
+                </button>
+                <button className="cs-quiet" onClick={() => ask(false)}>
+                  Keep search
+                </button>
               </div>
-              {h.message}
-            </li>
-          ))}
-        </ol>
-        <p>
-          Only you see this search. {w.automatic ? 'New recordings trigger another check. ' : ''}Expires{' '}
-          {date(w.expiry)}.
-        </p>
-        {confirm ? (
-          <>
-            <p>Remove this search and end playback of all clips shared for this moment?</p>
-            <div className="ev-actions">
-              <button className={secondary} disabled={!!feed.busy} onClick={() => act('cancel')}>
-                Yes, remove search
-              </button>
-              <button className="cs-quiet" onClick={() => ask(false)}>
-                Keep search
-              </button>
-            </div>
-          </>
-        ) : (
-          <button className="ev-danger" onClick={() => ask(true)}>
-            Remove search
-          </button>
-        )}
-      </details>
+            </>
+          ) : (
+            <button className="ev-danger" onClick={() => ask(true)}>
+              Remove search
+            </button>
+          )}
+          {feed.error && <p role="alert">{feed.error}</p>}
+        </ActivityDialog>
+      </div>
     </article>
   );
 }
@@ -632,7 +624,7 @@ function DetailPage(props: Detail) {
   const review = g.reviews.find((r) => r.id === clipId);
   const [confirm, ask] = useState(false);
   const [viewing, setViewing] = useState<string>();
-  const members = useRef<HTMLElement>(null);
+  const members = useRef<HTMLButtonElement>(null);
   const shared = g.moments.filter(
     (m) => m.angles.some((a) => a.owner.username !== me) || (!m.source && m.angles.length > 1),
   );
@@ -725,53 +717,57 @@ function DetailPage(props: Detail) {
         )
       ) : (
         <>
-          <details className="ev-members">
-            <summary ref={members}>
-              {g.members.length === 1 ? 'Just you' : g.members.length + ' members'} · Search permissions
-            </summary>
-            <p>
-              Everyone here allows automatic comparisons across current and future Library videos with sound.
-              Original videos stay private. Owners choose who can play each clip.
-            </p>
-            {g.members.map((p) => (
-              <p key={p.username}>
-                <strong>{p.name}</strong>
-                {!props.sample && ' @' + p.username}
-                {p.username === g.host.username ? ' · Host' : ''}
+          <div className="ev-members">
+            <span>{g.members.length === 1 ? 'Just you' : g.members.length + ' members'}</span>
+            <ActivityDialog label="Search permissions" title="Members and permissions"
+              icon="partner" triggerRef={members} onClose={() => ask(false)}>
+              <p>
+                Everyone here allows automatic comparisons across current and future Library videos with sound.
+                Original videos stay private. Owners choose who can play each clip.
               </p>
-            ))}
-            {props.sample ? (
-              <p>Sample membership is fixed for this visit.</p>
-            ) : confirm ? (
-              <>
-                <p>
-                  {host
-                    ? 'This ends access to the event and all its clips for everyone.'
-                    : 'Leaving stops searches and removes your event clips and requests.'}{' '}
-                  Your Library videos stay private.
-                </p>
-                <div className="ev-actions">
-                  <button
-                    disabled={!!feed.busy}
-                    className={secondary}
-                    onClick={async () => {
-                      if (await feed.act({ action: 'leave', eventId: g.id, revision: g.revision }))
-                        location.replace('#events');
-                    }}
-                  >
-                    {host ? 'Yes, close event' : 'Yes, leave event'}
-                  </button>
-                  <button className="cs-quiet" onClick={() => ask(false)}>
-                    Cancel
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button className="ev-danger" onClick={() => ask(true)}>
-                {host ? 'Close event' : 'Leave event'}
-              </button>
-            )}
-          </details>
+              <ul className="ev-roster">
+                {g.members.map((p) => (
+                  <li key={p.username}>
+                    <strong>{p.name}</strong>
+                    {!props.sample && <span>@{p.username}</span>}
+                    {p.username === g.host.username && <small>Host</small>}
+                  </li>
+                ))}
+              </ul>
+              {props.sample ? (
+                <p>Sample membership is fixed for this visit.</p>
+              ) : confirm ? (
+                <>
+                  <p>
+                    {host
+                      ? 'This ends access to the event and all its clips for everyone.'
+                      : 'Leaving stops searches and removes your event clips and requests.'}{' '}
+                    Your Library videos stay private.
+                  </p>
+                  <div className="ev-actions">
+                    <button
+                      disabled={!!feed.busy}
+                      className={secondary}
+                      onClick={async () => {
+                        if (await feed.act({ action: 'leave', eventId: g.id, revision: g.revision }))
+                          location.replace('#events');
+                      }}
+                    >
+                      {host ? 'Yes, close event' : 'Yes, leave event'}
+                    </button>
+                    <button className="cs-quiet" onClick={() => ask(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button className="ev-danger" onClick={() => ask(true)}>
+                  {host ? 'Close event' : 'Leave event'}
+                </button>
+              )}
+              {feed.error && <p role="alert">{feed.error}</p>}
+            </ActivityDialog>
+          </div>
           {!props.sample && g.discoveryStatus === 'scanning' && (
             <p role="status" className="cs-hint">
               Checking event videos for matching sound automatically…
@@ -892,18 +888,19 @@ export function Events(props: Props) {
         <Index {...props} />
       )}
       {!props.sample && !!home?.decisions?.length && !route.startsWith('event=') && (
-        <details className="ev-history">
-          <summary>Your sharing history</summary>
-          <p>Only you see this history. Access changes immediately, even if WorkOS is offline.</p>
-          <ol>{home.decisions.map(d=><li key={d.cut+d.revision}>
-            <strong>{d.action==='cut.approved'?'Approved':'Withdrew access'} · {date(d.occurred)}</strong>
-            <span>Cut {d.cut.slice(0,8)} · Revision {d.revision}</span>
-            <span className="audit-delivery" data-delivery={d.delivery}>
-              {d.delivery === 'delivered' && <Icon name="check" />}
-              {{local:'Saved here only',pending:'Waiting for WorkOS',delivered:'Delivered to WorkOS',unconfirmed:'WorkOS delivery unconfirmed'}[d.delivery]}
-            </span>
-          </li>)}</ol>
-        </details>
+        <div className="ev-history">
+          <ActivityDialog label="Your sharing history">
+            <p>Only you see this history. Access changes immediately, even if WorkOS is offline.</p>
+            <ol>{home.decisions.map(d=><li key={d.cut+d.revision}>
+              <strong>{d.action==='cut.approved'?'Approved':'Withdrew access'} · {date(d.occurred)}</strong>
+              <span>Cut {d.cut.slice(0,8)} · Revision {d.revision}</span>
+              <span className="audit-delivery" data-delivery={d.delivery}>
+                {d.delivery === 'delivered' && <Icon name="check" />}
+                {{local:'Saved here only',pending:'Waiting for WorkOS',delivered:'Delivered to WorkOS',unconfirmed:'WorkOS delivery unconfirmed'}[d.delivery]}
+              </span>
+            </li>)}</ol>
+          </ActivityDialog>
+        </div>
       )}
     </section>
   );

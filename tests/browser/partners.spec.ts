@@ -18,9 +18,18 @@ async function snap(p: Page, info: TestInfo, name: string) {
   await p.screenshot({
     path: info.outputPath(name + '.jpg'),
     scale: 'css',
-    fullPage: true,
+    fullPage: !(await p.getByRole('dialog').first().isVisible()),
     animations: 'disabled',
   });
+}
+
+async function expectRecordingFrames(page: Page) {
+  const frames = page.getByRole('radiogroup', { name: 'Recording' }).locator('video');
+  await expect(frames).toHaveCount(2);
+  await expect.poll(() => frames.evaluateAll(videos => videos.filter(v => {
+    const frame = v as HTMLVideoElement;
+    return frame.readyState >= 2 && frame.currentTime > 0 && !frame.seeking;
+  }).length)).toBe(2);
 }
 
 async function visit(p: Page, name: string) {
@@ -288,14 +297,51 @@ test('WorkOS setup keeps new account creation separate from connecting', async (
   }
 });
 
-test('V8 account without providers keeps password entry and manual search', async ({ page }) => {
+test('V8 account without providers keeps password entry and manual search', async ({ page }, info) => {
   const service = await boot(false);
   try {
     await signup(page, service.origin, 'Jo', 'basic-jo');
     await uploadClip(page, 'seat-01');
+    await uploadClip(page, 'room-01');
     await visit(page, 'Discoveries');
-    await page.getByText('Search spoken words by language').click();
+    const speech = button(page, 'Search spoken words by language');
+    await speech.press('Enter');
+    const recording = page.getByRole('radiogroup', { name: 'Recording' });
+    const cameras = recording.getByRole('radio');
+    await expect(cameras).toHaveCount(2);
+    await expect(cameras.first()).toBeChecked();
+    await page.keyboard.press('Tab');
+    await expect(cameras.first()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(cameras.last()).toBeChecked();
+    await expect(cameras.last()).toBeFocused();
+    await expectRecordingFrames(page);
+    await snap(page, info, 'recordings');
     await expect(page.getByText(/Deepgram is unavailable/)).toBeVisible();
+    await expect(page.locator('.solo-edit')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(speech).toBeFocused();
+    await expect(page.locator('.speech-tools .cs-choice-frame video')).toHaveCount(0);
+    await expect(page.locator('.solo-edit')).toBeVisible();
+    await speech.click();
+    await expect(cameras.last()).toBeChecked();
+    await button(page, 'Back to camera matching').click();
+    await visit(page, 'Events');
+    await page.getByRole('link', { name: 'Create event' }).last().click();
+    await page.getByLabel('Event name').fill('Two cameras');
+    await page.getByLabel(/Allow automatic sound comparisons/).check();
+    await button(page, 'Create event').click();
+    await page.getByRole('link', { name: 'Open event' }).click();
+    await page.getByRole('link', { name: 'Find another angle' }).click();
+    const mark = page.getByRole('slider', { name: /Marked instant/ });
+    await mark.press('PageUp');
+    await expect(mark).not.toHaveValue('0');
+    const player = page.getByLabel('Your event recording');
+    const original = await player.getAttribute('src');
+    await cameras.last().check();
+    await expect(mark).toHaveValue('0');
+    await expect(player).not.toHaveAttribute('src', original!);
+    await snap(page, info, 'event-picker');
     await button(page, 'Sign out').first().click();
     await expect(button(page, 'Sign in')).toBeVisible();
     await expect(button(page, 'Sign in with WorkOS')).toHaveCount(0);
@@ -305,6 +351,32 @@ test('V8 account without providers keeps password entry and manual search', asyn
     await visit(page, 'Library');
     await expect(page.locator('main')).toContainText('seat-01');
     expect(service.calls).toEqual({ auth: 0, speech: 0, audit: [] });
+  } finally {
+    await service.stop();
+  }
+});
+
+test('V8 changing recording and language alone sends no audio', async ({ page }, info) => {
+  const service = await boot();
+  try {
+    await signup(page, service.origin, 'Jo', 'picker-jo');
+    await uploadClip(page, 'seat-01');
+    await uploadClip(page, 'room-01');
+    await visit(page, 'Discoveries');
+    await button(page, 'Search spoken words by language').click();
+    await page.getByRole('radio', { name: /seat-01/ }).check();
+    await page.getByRole('radio', { name: 'English' }).check();
+    await expect(page.getByRole('radio', { name: 'English' })).toBeChecked();
+    await expectRecordingFrames(page);
+    await snap(page, info, 'spoken-words');
+    if (info.project.use.isMobile) {
+      await page.setViewportSize({ width: 320, height: 700 });
+      await expectRecordingFrames(page);
+      await snap(page, info, 'spoken-small');
+    }
+    await page.getByRole('radio', { name: /room-01/ }).check();
+    await expect(page.getByRole('radio', { name: 'Spanish' })).toBeChecked();
+    expect(service.calls.speech).toBe(0);
   } finally {
     await service.stop();
   }
@@ -366,15 +438,23 @@ test('V8 verified return, private Spanish draft, review, playback and withdrawal
     await expect(jo.getByText('Captions saved privately.')).toBeVisible();
     await jo.keyboard.press('Escape');
     await visit(jo, 'Discoveries');
-    await jo.getByText('Search spoken words by language').click();
-    if (synthetic) {
-      const option = jo.locator('.speech-tools option').filter({ hasText: /v8/ });
-      await jo
-        .locator('.speech-tools select')
-        .first()
-        .selectOption((await option.getAttribute('value')) ?? '');
+    const speech = button(jo, 'Search spoken words by language');
+    await speech.scrollIntoViewIfNeeded();
+    await snap(jo, info, 'camera-search');
+    await speech.click();
+    await expect(jo.getByRole('heading', { name: 'Spoken words' })).toBeVisible();
+    if (!synthetic) {
+      await expect(jo.locator('.speech-tools .cs-source')).toContainText('seat-01');
+      await expect(jo.getByRole('radiogroup', { name: 'Recording' })).toHaveCount(0);
     }
-    await jo.getByLabel('Spoken language').selectOption('es');
+    if (synthetic) {
+      await jo.getByRole('radio', { name: /v8/ }).check();
+    }
+    const languages = jo.getByRole('radiogroup', { name: 'Spoken language' });
+    await expect(languages.getByRole('radio')).toHaveCount(4);
+    await languages.getByRole('radio', { name: 'French' }).check();
+    await languages.getByRole('radio', { name: 'Spanish' }).check();
+    await snap(jo, info, 'languages');
     expect(service.calls.speech).toBe(0);
     await button(jo, 'Send audio to Deepgram').click();
     await expect(jo.getByText(/Deepgram is unavailable/)).toBeVisible();
@@ -392,12 +472,21 @@ test('V8 verified return, private Spanish draft, review, playback and withdrawal
     await expect(jo.locator('.solo-edit')).toBeHidden();
     await expect(jo.locator('.speech-line')).toHaveText('Hola mundo');
     await snap(jo, info, 'draft');
+    if (info.project.use.isMobile) {
+      const viewport = jo.viewportSize()!;
+      await jo.setViewportSize({ width: 320, height: 700 });
+      await snap(jo, info, 'draft-small');
+      await jo.setViewportSize(viewport);
+    }
     await video.press('Space');
     await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(1.2);
     await button(jo, 'Back to camera matching').click();
     await expect(video).toHaveJSProperty('paused', true);
     await expect(jo.locator('.solo-edit')).toBeVisible();
-    await jo.getByText('Search spoken words by language').click();
+    await expect(speech).toBeFocused();
+    await speech.click();
+    await expect(jo.getByLabel('Spoken phrase')).toHaveValue('hola mundo');
+    await expect(video).toHaveJSProperty('paused', true);
     await button(jo, 'Withdraw and erase speech').click();
     await expect(jo.getByText(/Speech withdrawn/)).toBeVisible();
     await expect(video).toHaveCount(0);
@@ -430,7 +519,8 @@ test('V8 verified return, private Spanish draft, review, playback and withdrawal
     await button(jo, 'Yes, withdraw').click();
     await expect(player).toBeHidden({ timeout: 2000 });
     expect(Date.now() - start).toBeLessThan(2000);
-    await jo.getByText('Your sharing history').click();
+    await button(jo, 'Your sharing history').click();
+    await expect(jo.getByRole('dialog', { name: 'Your sharing history' })).toBeVisible();
     await expect(jo.getByText('Delivered to WorkOS')).toHaveCount(2, { timeout: 10000 });
     await snap(jo, info, 'decisions');
     expect(service.calls.auth).toBe(2);

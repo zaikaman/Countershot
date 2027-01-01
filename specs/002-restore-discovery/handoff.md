@@ -1,5 +1,15 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Local picker update on main.** [Recording and option checks](evidence.md#local-recording-and-option-pickers) cover speech, events, pairing, Box and the legacy sample. At the next authorized release, check recording previews and keyboard selection on the account host and the moment picker in the separate sample.
+
+**Local interaction update on main.** [Speech search and activity checks](evidence.md#local-speech-search-and-activity-dialogs) cover the replacement of expanding arrow controls. At the next authorized release, check the account search and event dialogs and the visitor clip editor separately.
+
+**Local Discoveries follow-up on main.** [Account layout checks](evidence.md#local-discoveries-layout) cover the filmstrip, paired previews and search controls. On an authorized release, check these on the signed-in account host and a physical phone.
+
+**Local judge entry on main.** Restart `npm run dev` to pick up the [signup-free demo](evidence.md#local-judge-entry) at the workspace landing page. The visitor runs on a separate local origin. Hosted admission and provider settings are unchanged.
+
+**Local Home follow-up on main.** [Account Home checks](evidence.md#local-account-home) cover the dashboard, playback and return to Discoveries. If release is authorized, check the signed-in Home and Discoveries paths on the clean candidate and account host.
+
 **Local WorkOS follow-up on main.** [First sign-in checks](evidence.md#local-workos-setup) cover setup and connected return. After an authorized release, verify the first-time redirect and explicit connection separately on the account host.
 
 **Local sidebar follow-up on main.** [Workspace navigation checks](evidence.md#local-workspace-navigation) cover the grouped account menu and short windows. If release is authorized, verify the signed-in sidebar on the clean candidate.

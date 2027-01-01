@@ -2,6 +2,7 @@ import { usePeople } from './workspace';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ClientApiError, type CountershotClient } from './client';
 import { Icon } from './Identity';
+import { Choices } from './Choices';
 
 export interface PairState {
   status: 'unpaired' | 'pending' | 'active' | 'withdrawn' | 'expired';
@@ -378,32 +379,34 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
                     />
                   </div>
                   <div className="cs-field">
-                    <label htmlFor="cs-collection" className="cs-label">
-                      Collection label
-                    </label>
                     {role === 'b' ? (
-                      <select
-                        id="cs-collection"
-                        className="cs-input"
+                      <Choices
+                        label="Collection"
+                        layout="rows"
                         value={collectionAlias}
-                        onChange={(e) => {
-                          setCollectionAlias(e.target.value);
+                        onChange={(next) => {
+                          setCollectionAlias(next);
                           setOptIn(false);
                         }}
-                      >
-                        <option value="jo-local">My local recordings</option>
-                        {consent?.boxAvailable ? (
-                          <option value={consent.inputFolderAlias}>Box · {consent.inputFolderAlias}</option>
-                        ) : null}
-                      </select>
-                    ) : (
-                      <input
-                        id="cs-collection"
-                        maxLength={64}
-                        className="cs-input"
-                        value={collectionAlias}
-                        onChange={(e) => setCollectionAlias(e.target.value)}
+                        options={[
+                          { value: 'jo-local', label: <><Icon name="library" /> My local recordings</> },
+                          ...(consent?.boxAvailable && consent.inputFolderAlias ? [{
+                            value: consent.inputFolderAlias,
+                            label: <><Icon name="folder" /> Box · {consent.inputFolderAlias}</>,
+                          }] : []),
+                        ]}
                       />
+                    ) : (
+                      <>
+                        <label htmlFor="cs-collection" className="cs-label">Collection label</label>
+                        <input
+                          id="cs-collection"
+                          maxLength={64}
+                          className="cs-input"
+                          value={collectionAlias}
+                          onChange={(e) => setCollectionAlias(e.target.value)}
+                        />
+                      </>
                     )}
                   </div>
                 </div>

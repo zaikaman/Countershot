@@ -177,15 +177,20 @@ export function Landing({
           </span></h1>
           <p>Match videos by sound and watch the same moment from two angles, in sync.</p>
           <div className="cover-actions">
-            {demoOrigin && (available || canResume) && (
+            {demoOrigin && (available || canResume) ? (
               <a className="cs-button ts-button" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
                 Try Countershot <Icon name="arrow" />
               </a>
+            ) : (
+              <button className="cs-button ts-button" disabled aria-describedby="sample-status">
+                Try Countershot <Icon name="arrow" />
+              </button>
             )}
             <a className="sample-example" href="#example"><Icon name="play" /> Watch example</a>
           </div>
-          {demoOrigin && <div className="sample-note" role="status">
-            {available ? 'No sign-up or uploads needed.' :
+          <div className="sample-note" id="sample-status" role="status">
+            {!demoOrigin ? 'The sample is unavailable.' :
+              available ? 'No sign-up or uploads needed.' :
               availability === 'checking' ? 'Checking for an open sample…' : (
                 <>
                   {canResume ? (
@@ -198,7 +203,7 @@ export function Landing({
                   {' '}<button onClick={() => { setAvailability('checking'); retry(attempt + 1); }}>Check again</button>
                 </>
               )}
-          </div>}
+          </div>
         </div>
       </Cover>
       <main>

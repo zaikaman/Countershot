@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../../server/workspaces.js';
+import { startDevDemo } from '../../scripts/dev-demo.js';
 import { demoApplication } from '../../server/demo/service.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { testFolder } from '../support/demo-box.js';
@@ -116,19 +117,16 @@ test('Try Countershot opens a separate populated visit and resumes without passi
 }, info) => {
   test.setTimeout(80000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-entry-'));
-  const front = createServer(),
-    sample = createServer();
-  const bind = async (server: ReturnType<typeof createServer>) => {
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const addr = server.address();
-    if (!addr || typeof addr === 'string') throw Error('No address');
-    return addr.port;
-  };
-  const ownerOrigin = 'http://127.0.0.1:' + (await bind(front));
-  const sampleOrigin = 'http://localhost:' + (await bind(sample));
+  const front = createServer();
+  await new Promise<void>((resolve) => front.listen(0, '127.0.0.1', resolve));
+  const addr = front.address();
+  if (!addr || typeof addr === 'string') throw Error('No address');
+  const ownerOrigin = 'http://127.0.0.1:' + addr.port;
   let app: ReturnType<typeof createWorkspaces> | undefined;
-  let demo: Awaited<ReturnType<typeof demoApplication>> | undefined;
+  let demo: Awaited<ReturnType<typeof startDevDemo>> | undefined;
   try {
+    demo = await startDevDemo(root, ownerOrigin, 1);
+    const sampleOrigin = demo.origin;
     let partnerCalls=0;
     const forbidden = async () => { partnerCalls++; throw Error('Unexpected partner call'); };
     page.context().on('request',r=>{
@@ -147,29 +145,19 @@ test('Try Countershot opens a separate populated visit and resumes without passi
         audit:{key:'unit',organization:'org_test',send:forbidden},
       },
     );
-    demo = await demoApplication(
-      path.join(root, 'demo'),
-      sampleOrigin,
-      { boxes: [testFolder().box], index: fakeIndex().index },
-      Date.now() + 3600000,
-      Date.now,
-      undefined,
-      testPlanner,
-      undefined,
-      undefined,
-      ownerOrigin,
-    );
     front.on('request', app.app);
-    sample.on('request', demo.app);
     await page.route('**/demo-status', (route) => route.abort());
     await page.goto(ownerOrigin);
     await expect(page.locator('.cover').getByRole('status')).toContainText('sample is unavailable');
     await expect(page.getByRole('link', { name: 'Try Countershot' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try Countershot' })).toBeDisabled();
     await page.unroute('**/demo-status');
     await page.getByRole('button', { name: 'Check again' }).click();
     const signup = page.locator('.cover').getByRole('link', { name: 'Create account' });
     await expect(signup).toHaveAttribute('href', '/signup');
     const entry = page.getByRole('link', { name: 'Try Countershot' });
+    await expect(entry).toBeInViewport();
+    await expect(entry).toHaveAttribute('href', sampleOrigin);
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await entry.press('Enter');
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
@@ -204,6 +192,11 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     const show = page.getByRole('button', { name: 'Show both sides' });
     await expect(show).toBeVisible();
     await expect(page.locator('video')).toHaveCount(1);
+    const proof = page.getByRole('button', { name: 'How the search worked' });
+    await proof.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'How the search worked' })).toContainText('sound landmarks');
+    await page.keyboard.press('Escape');
+    await expect(proof).toBeFocused();
     await show.press('Enter');
     const reveal = page.getByRole('dialog', { name: 'Both sides' });
     await expect(reveal.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -432,10 +425,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await fresh.close();
     expect(partnerCalls).toBe(0);
   } finally {
-    for (const server of [front, sample]) {
-      server.closeAllConnections();
-      server.close();
-    }
+    front.closeAllConnections();
+    front.close();
     await demo?.stop();
     await app?.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });

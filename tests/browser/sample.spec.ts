@@ -125,13 +125,18 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     expect((await a.request.get(origin + src)).status()).toBe(404);
     await b.reload();
     await expect(b.getByText('Request closed')).toBeVisible();
-    await a.getByLabel('Choose a moment').selectOption({ index: 2 });
+    const moments = a.getByRole('radiogroup', { name: 'Choose a moment' }).getByRole('radio');
+    await moments.nth(2).check();
+    await expect.poll(() => a.locator('.sample-stage .cs-video')
+      .evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+    await a.screenshot({ path: info.outputPath('moments.jpg'), scale: 'css', fullPage: true, animations: 'disabled' });
     expect(await search(a)).toBe('needs_input');
     await expect(a.getByText('Try a different moment')).toBeVisible();
     await expect(a.getByText('No matching view')).toHaveCount(0);
-    await a.getByLabel('Choose a moment').selectOption({ index: 1 });
+    await moments.nth(1).check();
     await search(a);
     await expect(a.getByText('Waiting for Jo')).toBeVisible();
+    await expect(moments.first()).toBeDisabled();
     await press(a, 'Switch to Jo');
     await press(a, 'Inspect privately');
     await press(a, 'Subject absent');
