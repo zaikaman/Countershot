@@ -341,7 +341,7 @@ jobs:
       name: production
       url: https://countershot.fly.dev
     env:
-      SYNC_VISITOR: ${{ vars.COUNTERSHOT_SYNC_VISITOR }}
+      SYNC_VISITOR: 'false' # Temporarily bypassed while visitor Sprite is busy; restore ${{ vars.COUNTERSHOT_SYNC_VISITOR }}
       VISITOR_PIN: ${{ needs.checks.outputs.visitor-pin }}
       VISITOR_ARCHIVE_SHA256: ${{ needs.checks.outputs.visitor-archive }}
       BASE_IMAGE: ${{ needs.checks.outputs.base-image }}
