@@ -23,6 +23,8 @@ if (hosted && (process.env.COUNTERSHOT_MEMORY_MODELS || process.env.COUNTERSHOT_
 }
 const partners = partnerConfig(process.env, origin);
 delete process.env.DEEPGRAM_API_KEY;
+delete process.env.DEEPGRAM_SPRITE_TOKEN;
+delete process.env.DEEPGRAM_SIGNING_KEY;
 delete process.env.WORKOS_API_KEY;
 const wakeToken = process.env.COUNTERSHOT_WAKE_TOKEN;
 delete process.env.COUNTERSHOT_WAKE_TOKEN;

@@ -23,7 +23,7 @@ test('T155 opposite visitor decisions, captions, keyboard, reset, miss and wrong
     cb = await browser.newContext(options);
   let partnerCalls=0;
   for (const context of [ca,cb]) context.on('request',r=>{
-    if (/api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
+    if (/countershot-account-adapter|api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
   });
   const a = await ca.newPage(),
     b = await cb.newPage();

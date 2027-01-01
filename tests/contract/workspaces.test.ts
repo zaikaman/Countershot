@@ -486,12 +486,31 @@ test('production requires speech, Magic Auth and audit credentials before servin
   };
   const partners = partnerConfig(env, origin);
   assert.ok(partners.auth && partners.audit && partners.speech);
+  assert.equal(partners.speech.transport, 'direct');
+  assert.deepEqual(partnerConfig({ ...env, DEEPGRAM_TRANSPORT: 'direct' }, origin), partners);
+  const sprite = {
+    ...env, DEEPGRAM_API_KEY: undefined, DEEPGRAM_TRANSPORT: 'sprite',
+    DEEPGRAM_SPRITE_URL: 'https://countershot-account-adapter-2qpm.sprites.app',
+    DEEPGRAM_SPRITE_TOKEN: 'fm2_' + randomUUID(), DEEPGRAM_SIGNING_KEY: 'a'.repeat(64),
+  };
+  assert.equal(partnerConfig(sprite, origin).speech?.transport, 'sprite');
+  for (const override of [
+    { DEEPGRAM_TRANSPORT: 'proxy' }, { DEEPGRAM_TRANSPORT: undefined },
+    { DEEPGRAM_ENABLED: 'false' }, { DEEPGRAM_APPROVED_SECONDS: '36001' },
+    { DEEPGRAM_API_KEY: env.DEEPGRAM_API_KEY }, { DEEPGRAM_SIGNING_KEY: 'short' },
+    { DEEPGRAM_SPRITE_TOKEN: '' }, { DEEPGRAM_RETENTION_VERIFIED: 'false' },
+    { DEEPGRAM_SPRITE_URL: sprite.DEEPGRAM_SPRITE_URL + '/other' },
+    { DEEPGRAM_SPRITE_URL: 'https://countershot-demo-2qpm.sprites.app' },
+    { WORKOS_AUTH_ENABLED: 'false' },
+  ]) assert.throws(() => partnerConfig({ ...sprite, ...override }, origin), /invalid production/);
   for (const key of Object.keys(env).filter((k) => k !== 'NODE_ENV')) {
     assert.throws(() => partnerConfig({ ...env, [key]: undefined }, origin), /invalid production/);
   }
   for (const override of [
     { WORKOS_API_KEY: 'sk_test_' + randomUUID() },
     { DEEPGRAM_API_KEY: ' ' },
+    { DEEPGRAM_SPRITE_TOKEN: sprite.DEEPGRAM_SPRITE_TOKEN },
+    { DEEPGRAM_TRANSPORT: 'automatic' },
     { WORKOS_REDIRECT_URI: origin + '/other' },
     { DEEPGRAM_APPROVED_SECONDS: '0' },
   ]) assert.throws(() => partnerConfig({ ...env, ...override }, origin), /invalid production/);

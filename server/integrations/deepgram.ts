@@ -7,6 +7,8 @@ import { speechCues, type CaptionCue } from '../media/captions.js';
 import { phraseTimes } from '../memory-rank.js';
 import { ApiError } from '../http/errors.js';
 import type { Partners } from './partners.js';
+import { transcribe } from './speech-transport.js';
+import { maxPcm, readSpeechBody } from './speech-wire.js';
 
 const changed = () => new ApiError('conflict', 'Speech access changed.', 'Refresh your recordings.');
 const unavailable = () =>
@@ -19,17 +21,15 @@ const invalid = () =>
   );
 
 async function parse(response: Response, duration: number) {
-  if (!response.ok || !response.body) throw unavailable();
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const part of response.body) {
-    if ((size += part.length) > 3_000_000) throw invalid();
-    chunks.push(Buffer.from(part));
+  if (response.status !== 200 || response.redirected) {
+    await response.body?.cancel();
+    throw unavailable();
   }
-  const channels = JSON.parse(Buffer.concat(chunks).toString()).results?.channels;
+  const channels = JSON.parse((await readSpeechBody(response)).toString()).results?.channels;
   const alt = channels?.[0]?.alternatives?.[0];
   if (
-    channels?.length !== 1 ||
+    !Array.isArray(channels) || channels.length !== 1 ||
+    !Array.isArray(channels[0].alternatives) || channels[0].alternatives.length !== 1 ||
     !Array.isArray(alt?.words) ||
     !alt.words.length ||
     alt.words.length > 12000 ||
@@ -42,6 +42,7 @@ async function parse(response: Response, duration: number) {
       typeof text !== 'string' ||
       typeof w.start !== 'number' ||
       typeof w.end !== 'number' ||
+      !Number.isFinite(w.start) || !Number.isFinite(w.end) ||
       w.start < 0 ||
       w.end <= w.start
     )
@@ -132,6 +133,7 @@ export function speechDrafts(
     authorize();
     const revision = randomUUID();
     const controller = new AbortController();
+    const deadline = Date.now() + 90000;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
     db.prepare(
       `INSERT OR REPLACE INTO private_speech(version_id,revision,language,state,consent_at)
@@ -150,7 +152,7 @@ export function speechDrafts(
           binary: 'ffmpeg',
           inputPaths: [v.privatePath],
           signal,
-          maxStdoutBytes: 19_200_000,
+          maxStdoutBytes: maxPcm,
           args: [
             '-nostdin',
             '-v',
@@ -185,24 +187,7 @@ export function speechDrafts(
             .run(seconds, seconds, config.seconds).changes
         )
           throw unavailable();
-        const url = new URL('https://api.deepgram.com/v1/listen');
-        url.search = new URLSearchParams({
-          model: 'nova-3',
-          language: lang,
-          encoding: 'linear16',
-          channels: '1',
-          sample_rate: '16000',
-          punctuate: 'true',
-          utterances: 'true',
-          mip_opt_out: 'true',
-        }).toString();
-        const response = await (config.send ?? fetch)(url, {
-          method: 'POST',
-          redirect: 'error',
-          signal,
-          headers: { Authorization: 'Token ' + config.key, 'Content-Type': 'application/octet-stream' },
-          body: new Uint8Array(stdout),
-        });
+        const response = await transcribe(config, stdout, lang, signal, randomUUID(), deadline);
         const words = await parse(response, v.durationMs);
         await check();
         if (

@@ -130,7 +130,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     let partnerCalls=0;
     const forbidden = async () => { partnerCalls++; throw Error('Unexpected partner call'); };
     page.context().on('request',r=>{
-      if (/api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
+      if (/countershot-account-adapter|api\.(deepgram|workos)\.com|\/api\/(authkit|solo\/memory\/speech)/.test(r.url())) partnerCalls++;
     });
     app = createWorkspaces(
       path.join(root, 'owner'),

@@ -68,6 +68,10 @@ const SUITE_FILTERS: Record<string, { dirs: string[]; names?: string[] }> = {
     dirs: ['dist/tests/contract', 'dist/tests/integration'],
     names: ['saves.test.js', 'keepsake.test.js'],
   },
+  speech: {
+    dirs: ['dist/tests/contract', 'dist/tests/integration'],
+    names: ['workspaces.test.js', 'speech-transport.test.js', 'memory.test.js', 'solo.test.js'],
+  },
 };
 
 const ASSET_COPIES: Array<{ src: string; dest: string }> = [

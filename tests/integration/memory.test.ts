@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { speechDrafts } from '../../server/integrations/deepgram.js';
+import { adapterOrigin } from '../../server/integrations/speech-transport.js';
 import { speechCues } from '../../server/media/captions.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -426,6 +427,46 @@ test('only current owner consent sends mono PCM, publishes searchable timed draf
   assert.equal(db.prepare('SELECT cues_json FROM caption_tracks').get()!.cues_json, authored);
   db.exec('DELETE FROM personal_videos');
   assert.equal(db.prepare('SELECT count(*) n FROM private_speech').get()!.n, 0);
+});
+
+test('private route keeps reservations, rejects late or invalid words and never tries direct', async t => {
+  const db = library();
+  const ids = new Set<string>();
+  let calls = 0;
+  const speech = speechDrafts(db, {
+    transport: 'sprite', origin: adapterOrigin, signingKey: 'f'.repeat(64), token: 'proxy', seconds: 80,
+    send: async (url, init) => {
+      calls++;
+      assert.equal(url, adapterOrigin + '/speech');
+      assert.equal(db.prepare('SELECT seconds FROM speech_usage').get()!.seconds, calls * 20);
+      const headers = new Headers(init!.headers);
+      assert.equal(headers.get('x-speech-language'), 'fr');
+      ids.add(headers.get('x-speech-operation')!);
+      assert.doesNotMatch(JSON.stringify([...headers]), /room-01|one|fixtures|bonjour/);
+      if (calls === 1) throw Error('lost response');
+      if (calls === 3) await new Promise<void>(resolve => init!.signal!.addEventListener('abort', () => resolve()));
+      return Response.json({ results: { channels: [{ alternatives: [{
+        transcript: 'bonjour', words: [{ word: 'bonjour', start: 1, end: calls === 2 ? 21 : 2 }],
+      }] }] } });
+    },
+  }, () => true);
+  t.after(async () => { await speech.stop(); db.close(); });
+  const revision = () => speech.status('one').items[0]?.revision ?? '';
+  const act = () => speech.analyze('one', 'one', revision(), 'fr', () => {});
+  await assert.rejects(act(), /unavailable/);
+  assert.equal(calls, 1);
+  await assert.rejects(act(), /complete timed draft/);
+  const pending = assert.rejects(act());
+  await until(() => calls === 3);
+  speech.remove('one', 'one', revision());
+  await pending;
+  assert.equal(db.prepare('SELECT words FROM private_speech').get()!.words, null);
+  await act();
+  assert.deepEqual(speech.read('one', 'one', revision(), 'bonjour').hits, [1000]);
+  speech.remove('one', 'one', revision());
+  await assert.rejects(act(), /unavailable/);
+  assert.equal(calls, 4);
+  assert.equal(ids.size, 4);
 });
 
 test('configured local speech still finds a mark without a cloud draft', async t => {

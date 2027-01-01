@@ -1,5 +1,17 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Private account speech transport
+
+1 January 2027 UTC, sponsor phase 2 on main after `ef8124d`. Baseline Fly v39 `git-cefeb6b20f47591169ae43891c14e0fbd8508e9c-53102166375-1`, direct Deepgram. Matched rollback credential, 12/36,000 account seconds reserved, zero working drafts. Visitor health, readiness and admission agreed with Machine pin `789d331e64fab986083f2c2857e28f920fc77328bb0a4f976008b1cae06dd737`. No visitor rollout. Fly reported $1.41 before credits across December and January to date, subject to lag. Preserved planner reservations, $10 event ceiling and adapter limit $0.05/month.
+
+Private adapter manifest `6cf476783dc8759784139d79d7230d2a834a25dd9091145aa744402cec3404c7`. Verified archive and all three files on the dedicated account Sprite. URL auth remained private, zero inbound service grants, outbound rule `countershot.invalid`. Discovery showed exactly one allowed native connection for the account-adapter prefix and role, only Deepgram listen. Projects denied 403. Visitor lacked the required label. The service-only proxy token expires **1 February 2027 at 07:24:06 UTC**. [Operations and rollback](../../docs/operations.md#private-account-speech).
+
+At 07:25:23 UTC a separately reserved three-second excerpt of the pinned V8 synthesized Spanish MP4 went through the signed transport via the production Machine. Missing proxy, unsigned, unrelated operation, unsupported language and mismatched bytes returned 401, 403, 404, 400 and 403 respectively. One accepted request, two timed words. Redacted Sprite receipt 200 in 518 ms. Deepgram console confirmed 3 seconds, $0.00022, Nova-3 es, mono 16 kHz linear16, punctuation, utterances and MIP opt-out true. This was an operator preflight, separate from the owner journey and account ledger.
+
+Focused speech suite passed 28 tests. Local denial coverage includes duplicate dispatch across listener recreation, changed grants, timeout, disconnect, concurrent jobs, malformed timing, oversized bodies, late withdrawal and exhausted quota. No fallback. The first affected run linted a historical downloaded bundle under ignored private receipts. Excluded that directory and reran on the outgoing diff.
+
+07:29 UTC. Affected verification expanded to full coverage across 25 files. Cached builds, lint and web types passed with 71 unit, 19 infrastructure, 82 contract, 134 integration and 104 Chrome checks. No browser flakes or skips. Inspected the controlled desktop and emulated phone journey including the long line at 320 px and focused mark at 390 px. Both sample suites denied any account speech or adapter call. No physical handset. Account activation and the owner trial follow the compatible Fly release. Record those results per the [handoff rule](../../docs/hackmas-sponsor-plan.md#production-checks-by-phase).
+
 ## Selected phrase to camera mark
 
 1 January 2027 UTC, local account on main from `cefeb6b`. In Chrome at 1280×800 and emulated 390×844, the owner switched from seat-01 to a room-01 speech draft, picked the second hit at 10.9 s and played past 12 s. **Use this instant** paused the draft and focused the room-01 mark at 10.9 s. Checked reduced motion, keyboard adjustment to 11 s, long text at 320 px and a second transfer at 0 s. The local speech double supplied the words and times. No search or planning call ran on transfer.

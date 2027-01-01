@@ -7,6 +7,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**',
+      'receipts/**',
       'build/**',
       '**/*.min.js',
       'node_modules/**',

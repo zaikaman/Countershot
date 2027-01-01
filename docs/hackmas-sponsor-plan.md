@@ -2,11 +2,11 @@
 
 **Feature 002 · Engineering plan for main · 1 January 2027**
 
-Start with the speech-to-camera handoff. It gives an owner a new capability using the existing account API. Then make the Deepgram transport replaceable, improve the Sprite’s return state and connect Pinecone retrieval evidence to that state. Box and WorkOS changes can ship independently.
+**Ship each phase to production before handing off.** One agent owns implementation, verification, the push to `main`, rollout and production checks for its phase. Phase 7 verifies the combined result and ships any necessary fixes.
 
 ## Implementation order
 
-Each row is a proposed, separately testable change. The numbers below are local to this plan.
+These numbers refer to this follow-up. The original [competition passes](../specs/002-restore-discovery/tasks.md#hackathon-mode) are complete. The user has requested these six changes and final QA as the next scope. Keep T089–T093 and larger benchmarks deferred.
 
 | Order | Change | Main boundary | Dependency |
 | --- | --- | --- | --- |
@@ -16,11 +16,36 @@ Each row is a proposed, separately testable change. The numbers below are local 
 | 4 | Summarize Pinecone retrieval and timing decisions | Search attempt evidence and authorized check details | Step 3 for the role-filtered API |
 | 5 | Explain Box import exclusions and avoid reprocessing saved exports | Owner inventory, receipts and library | Independent of speech and visitor work |
 | 6 | Make WorkOS audit retries safe across worker restarts | Account outbox, delivery and event history | Existing approval and withdrawal transactions |
-| 7 | Verify changes across boundaries | Focused regressions and affected checks | Apply to each increment |
+| 7 | Verify the combined release and ship fixes | Clean candidate, release suite and production checks | Check the actual releases from phases 1–6 |
 
-**Scope.** The [active task ranges](../specs/002-restore-discovery/tasks.md) record four completed competition passes. Apply only confirmed journey defects, regressions, privacy or consent failures and release blockers under the current rules. Treat the remaining enhancements as proposed work for the next authorized scope. Keep T089–T093 and larger benchmarks after the competition. No operational permission follows from this plan.
+**Starting point.** At the plan update, phase 1 was committed locally as `ef8124d` on top of remote `cefeb6b`. [Local evidence](../specs/002-restore-discovery/evidence.md#selected-phrase-to-camera-mark) covers 18 integration and 104 browser cases with controlled speech and planning. Check the current branch, remote and deployed revision first. Reuse this work if unchanged. The first agent should release it and include the reviewed plan update in the same push. If already deployed, verify the serving build and close any missing checks.
 
-Work sequentially on `main` with PowerShell. Check the branch, working tree and [handoff](../specs/002-restore-discovery/handoff.md) before editing. Preserve any work already in progress, particularly changes to visitor admission and slot cleanup. Follow the [architecture](../specs/002-restore-discovery/plan.md), [partner contract](../specs/002-restore-discovery/contracts/partners.md) and [V1–V8 scenarios](../specs/002-restore-discovery/quickstart.md). Use Taste and the [project design system](../web/DESIGN.md) for UI work.
+## Production workflow for every phase
+
+When assigned a phase with the production prompt, proceed through commit, push, deployment and verification of that phase without another routine approval request. This supersedes earlier local-only instructions for the assigned work. Preserve existing authorizations for media, provider access, account use, spending and visitor admission. Keep README, demo video and contest submission out of scope.
+
+1. **Establish the baseline.** Follow [AGENTS.md](../AGENTS.md). Use PowerShell, full command names and one writer on `main`. Check `git branch --show-current`, `git status --short --branch`, `git fetch origin main` and `git log --oneline origin/main..HEAD`. Review all outgoing commits, working changes and untracked inputs. Preserve unrelated work. Read the latest [handoff](../specs/002-restore-discovery/handoff.md), [architecture](../specs/002-restore-discovery/plan.md), relevant [partner contract](../specs/002-restore-discovery/contracts/partners.md) and [scenarios](../specs/002-restore-discovery/quickstart.md). Capture the current Fly image, serving visitor manifest and matching account pin, active speech route and compatible rollback targets.
+2. **Implement and verify.** Use Taste and the [UI guide](../web/DESIGN.md) for UI work. Apply section 7 to the actual phase diff. Include successful and denied paths, verify changed boundaries and fix phase regressions. Reuse equivalent evidence for unchanged inputs. Preserve explicit consent, isolation, revocation and cleanup. Keep Try signup-free and both samples free of WorkOS and Deepgram.
+3. **Prepare the release.** Check [operations](operations.md) and the [release audit](release-audit.md#public-visitor-service). Verify applicable provider permissions, available capacity, the USD 10 event ceiling before credits, existing reservations and cleanup. Include new local results and scope in the existing evidence and handoff. Stage explicit files or hunks, review `git diff --cached` and `git diff --cached --check`, then commit the phase on `main`. Check the entire outgoing diff against current remote main. Do not push unrelated commits, private captures or credentials. If remote main advanced, reconcile and recheck changed inputs before a normal fast-forward push.
+4. **Push and follow CI.** Record `git rev-parse HEAD` and run `git push origin main`. Follow the [GitHub Actions workflow](../.github/workflows/ci-cd.yml) for that exact SHA through checks, contract, integration and browser jobs and **Fly production**. Verify the rollout step actually ran. The workflow skips rollout if main moves. Inspect failures, fix and retest narrowly, then push the corrective commit and follow its run. Never force-push or bypass failed checks.
+5. **Verify every affected service.** The workflow deploys the account Machine. Check its running image against the intended SHA, public health and served frontend against the tested artifact. Apply the service-specific steps below. Exercise the changed behavior on the actual hosted route with approved test data. Reuse prior proofs for unchanged services. A green CI run alone cannot verify a separate Sprite or a provider operation.
+6. **Recover and hand off.** If production breaks, stop further rollouts, restore the last compatible application and matching pin or repair forward when rollback would invalidate data or grants. Follow [rollback guidance](operations.md#production-and-rollback). Recheck health and the broken path. Preserve all sessions, revocations, ledgers and approved data. Never reset a volume or force-push history to recover.
+
+### Production checks by phase
+
+| Phase | Required rollout and observable result |
+| --- | --- |
+| 1 · Speech selection | Verify the account app serves the new control. On an approved account draft, choose a later hit, play past it and transfer. The correct recording and selected time open with fresh consent required. Transfer alone issues no camera search or new transcription. |
+| 2 · Speech transport | Ship the compatible account build. Package and deploy the private adapter separately where authorized. Confirm the exact grant, private authentication, opt-out, bounds and denials before switching. Check the active route with an approved end-to-end request. If activation is blocked, keep the existing direct setting and report **account code deployed, connector pending**. Never silently retry a failed operation through another route. |
+| 3 · Visitor recovery | Roll out the visitor package and matching account pin. Verify return through Try, correct role, a real pending or completed result, isolation across two sessions and loss of access on withdrawal. |
+| 4 · Pinecone evidence | Roll out the visitor package and pin again for this revision. Verify the contributor sees measured counts only for a uniquely linked attempt. Inspect requester and stale-session responses for leaks. Check approved test data is retired. |
+| 5 · Box imports | Verify the hosted owner library shows reconciled counts and handles denied downloads. Check approved existing records first. Use controlled coverage for any write or export without a current grant and identify the unverified live case. |
+| 6 · WorkOS delivery | Ship the regression and any justified fix. Verify the serving account build and owner history. Test retry races with controlled clocks locally. Verify authorized delivery and withdrawal without intentionally disrupting production. |
+| 7 · Combined QA | Verify the final clean revision and the actual account image, visitor manifest and speech route together. Ship and verify any fixes under this same workflow. If nothing changed, verify the existing deployment without an empty commit. |
+
+**Visitor rollout.** For phases 3 and 4 and any other change affecting the deployed visitor, use the [packer](../infra/pack-demo.mjs), [rehearsal](../infra/rehearse-demo.ps1) and [previous rollout](../specs/002-restore-discovery/evidence.md#candidate-and-rollout). Build from the tested revision and verify the manifest and archive. Retain the previous package and pin. Coordinate the account pin with the Fly rollout, drain active work before swapping, and preserve the ledger, grants, visitor state and cleanup jobs. Verify Sprite health, readiness, account admission and served assets agree. Restore the compatible pair on failure. Keep existing access restrictions in effect.
+
+**Handoff rule.** Give the next session the commit, CI run URL, actual Fly image or release, relevant Sprite manifest, active route, verified behavior, cleanup and any gaps. Record post-deploy results in the chat handoff and carry them into the next phase’s existing evidence update. A documentation-only push also triggers deployment. Avoid a second release solely to record the first. If the rollout fails or is skipped, resolve it before moving on. An independent provider check can remain pending when the deployed route is safe and accurately identified.
 
 ## 1. Deepgram · Carry a selected phrase into camera matching
 
@@ -65,7 +90,7 @@ Owner selects one version and consents
 
 **Test before switching.** Add a transport contract suite and register it with the repository test runner. Extend [memory integration](../tests/integration/memory.test.ts) and [workspace configuration tests](../tests/contract/workspaces.test.ts). Cover disabled, direct and connector modes, malformed configuration, forged or expired requests, replay, 403, 429, timeout, oversized input, invalid word times, withdrawal during processing and quota exhaustion. Confirm one upstream dispatch and no secret or payload logging.
 
-**Hosted acceptance.** With separate authorization, use a short synthetic non-English clip through the account controls. Verify the adapter receipt and actual native connector route, timestamp jump, muted preview, erasure and cost reconciliation. Confirm denial of unrelated endpoints and visitor access. A standalone gateway probe cannot close this step. Retire temporary grants and inputs. Roll back by pausing new transcription requests, resolving outstanding attempts and explicitly restoring the last approved configuration. If that route is unavailable, leave cloud speech unavailable.
+**Hosted acceptance.** Within the approved audio and spending scope, use a short synthetic non-English clip through the account controls. Verify the adapter receipt and actual native connector route, timestamp jump, muted preview, erasure and cost reconciliation. Confirm denial of unrelated endpoints and visitor access. A standalone gateway probe cannot close this step. Retire temporary grants and inputs. Roll back by pausing new transcription requests, resolving outstanding attempts and explicitly restoring the last approved configuration. If that route is unavailable, leave cloud speech unavailable.
 
 ## 3. Fly.io · Resume a background check safely
 
@@ -140,4 +165,4 @@ npm run verify:affected -- --files web/src/Captions.tsx,web/src/MemoryFinder.tsx
 
 During development, if affected verification expands to the full suite, run the relevant suites directly and record coverage. Reuse equivalent browser coverage. Identify emulation explicitly. Windows limits are six integration, eight contract and six browser workers in total. Follow [test performance](test-performance.md).
 
-Agent 7 owns the final clean candidate and `npm run verify:release`. Keep production provider trials separate from local tests. Before any separately authorized live check, confirm media rights, the USD 10 total limit before credits, planner reservations, speech allowance and cleanup capacity against [operations](operations.md). Preserve all meters and private evidence. A local pass does not authorize a push or deployment.
+Phases 1–6 use affected verification followed by the normal CI deployment and production checks above. Agent 7 runs `npm run verify:release` once on the final clean candidate. Repeat it only after failure or changed release inputs. Commit any necessary fixes before verifying the final candidate and deploy that tested SHA. Report each phase’s production status with unresolved provider checks listed separately.
