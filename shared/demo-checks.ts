@@ -13,6 +13,7 @@ export interface DemoCheck {
 export interface ContributorCheck extends DemoCheck {
   choice: string;
   arrived: string | null;
+  comparedRecordings?: number;
 }
 
 export type DemoProgress = {

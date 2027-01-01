@@ -461,6 +461,10 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     await expect(page.getByText(/Local test with simulated storage/)).toBeVisible();
     const history = page.getByRole('button', { name: 'How the search is going' });
     await history.press('Enter');
+    const explanation = page.getByText('Checked the timing of 1 recording.');
+    await expect(explanation).toBeVisible();
+    await page.screenshot({ path: info.outputPath('comparison.jpg'), scale: 'css' });
+    expect(await page.getByRole('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
     await page.keyboard.press('Escape');
     await expect(history).toBeFocused();
     await page.screenshot({ path: info.outputPath('ambiguous.jpg'), fullPage: true, scale: 'css' });
@@ -480,6 +484,7 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     release.resolve();
     await expect(sibling.getByText('Local test · Alex')).toBeVisible();
     await expect(page.locator('.demo-arrivals')).toHaveCount(0);
+    await expect(explanation).toHaveCount(0);
     await sibling.close();
     await page.clock.install();
     await page.reload();

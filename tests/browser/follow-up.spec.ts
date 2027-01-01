@@ -402,6 +402,10 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     const progress = page.getByRole('button', { name: 'How the search is going' });
     await progress.click();
     await expect(page.getByRole('dialog').getByText(/Check finished/)).toHaveCount(2);
+    await expect(page.locator('.cs-history').getByText(/Checked the timing/)).toHaveText(
+      rightFirst ? 'Checked the timing of 1 recording.' : 'Checked the timing of 2 recordings.',
+    );
+    await page.screenshot({ path: info.outputPath('compared.jpg'), scale: 'css', animations: 'disabled' });
     await page.keyboard.press('Escape');
     await expect(progress).toBeFocused();
     await page.getByRole('link', { name: 'Open inbox' }).click();
@@ -485,6 +489,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     await page.getByRole('button', { name: 'View history' }).press('Enter');
     await expect(page.locator('.cs-history')).toBeVisible();
     await expect(page.locator('.cs-history')).toContainText('New recording check');
+    await expect(page.locator('.cs-history')).not.toContainText('Checked the timing');
     if (!rightFirst) await expect(page.locator('.cs-history')).toContainText('No clear match');
     await expect(page.locator('.cs-history time').first()).toHaveAttribute('datetime', /T/);
     await page.keyboard.press('Escape');

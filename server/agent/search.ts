@@ -60,6 +60,7 @@ export async function executeSearchOnB(
     recipientLabel: string;
     saved: boolean;
     corpus?: number;
+    scan?: string;
     guard?: () => void;
     onReview?: () => void;
     attempt: number;
@@ -208,6 +209,7 @@ export async function executeSearchOnB(
       input.queryAlias,
       dismissed,
       verify,
+      input.scan,
     );
     retrieval.guard();
   } catch (error) {
@@ -316,7 +318,9 @@ export async function executeSearchOnB(
   const thresholds = loadThresholds();
   const merged = mergeCandidateBatches(batchResults, thresholds, dismissed);
   try {
-    if (!(await retrieval.finish(merged, new Set(indexed.map(r => r.versionId)).size)))
+    // Overlapping comparison pages can return the same recording more than once.
+    const compared = new Set(batchResults.flatMap(batch => batch.results.map(r => r.candidateAlias)));
+    if (!(await retrieval.finish(merged, compared.size)))
       return { state: 'incomplete', reasonCode: 'unretrieved_contender' };
   } catch (error) {
     if (input.corpus) throw error;

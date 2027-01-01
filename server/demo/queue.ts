@@ -12,7 +12,8 @@ import {
   resumeJob,
 } from '../store/jobs.js';
 import { currentScan, interval, queueScan } from '../store/scans.js';
-import { getCurrentPair } from '../store/pairs.js';
+import { getCurrentPair, type PairRecord } from '../store/pairs.js';
+import { getWishOnA } from '../store/wishes.js';
 import { BoxFailure } from '../integrations/box.js';
 import type { DemoInputs } from './inputs.js';
 
@@ -58,7 +59,43 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
       return job.id;
     });
   }
-  const statuses = (): ContributorCheck[] => {
+  function comparisonCount(pair: PairRecord, scan: string, effect: ReturnType<typeof finishedEffects>[number]) {
+    if (typeof effect.wish !== 'string' || typeof effect.corpus !== 'number') return;
+    const wish = getWishOnA(cluster.stores.a.db, effect.wish);
+    if (!wish || wish.state === 'closed' || wish.pairAlias !== pair.pairAlias ||
+        wish.pairRevision !== pair.scopeRevision || wish.scopeRevision !== effect.revision ||
+        wish.attemptsUsed !== effect.attempt || Date.parse(wish.deadlineAt) <= clock()) return;
+
+    // A scan can reuse an earlier effect without running retrieval. Never credit
+    // it with that work, or pick a winner among multiple terminal receipts.
+    const row = db.prepare(`
+      SELECT a.outcome, a.evidence,
+        count(*) FILTER (WHERE a.outcome NOT IN ('ranked','empty')) OVER () terminals
+      FROM retrieval_attempts a
+      JOIN search_generations g ON g.id=a.generation
+      JOIN wish_instructions i ON i.wish_alias=a.wish
+      WHERE a.wish=? AND a.revision=? AND a.attempt=? AND a.corpus=?
+        AND g.pair=? AND g.revision=? AND g.collection=? AND g.corpus=a.corpus
+        AND g.retired_at IS NULL AND g.state='searchable'
+        AND i.saved=1 AND i.state!='closed' AND i.deadline_at=?
+      ORDER BY a.id DESC LIMIT 1`).get(wish.wishId, wish.scopeRevision, wish.attemptsUsed, effect.corpus,
+        pair.pairAlias, pair.scopeRevision, pair.bCollectionAlias, wish.deadlineAt);
+    if (row?.terminals !== 1) return;
+    const matches = (effect.outcome === 'review' && row.outcome === 'matched') ||
+      (effect.outcome === 'incomplete' && row.outcome === 'ambiguous') ||
+      (effect.outcome === 'waiting' && (row.outcome === 'miss' || row.outcome === 'weak'));
+    if (!matches) return;
+    try {
+      const evidence = JSON.parse(String(row.evidence));
+      const count: unknown = evidence?.summary?.comparedVersions;
+      if (evidence?.scan === scan && evidence.pairRevision === pair.scopeRevision &&
+          evidence.deadline === wish.deadlineAt && evidence.complete === true && evidence.summary?.version === 1 &&
+          typeof count === 'number' && Number.isSafeInteger(count) && count > 0 && count === evidence.compared) return count;
+    } catch {
+      // Unreadable historical evidence must not break the rest of the visit.
+    }
+  }
+  const statuses = (includeComparisons = false): ContributorCheck[] => {
     const pair = current();
     type Row = Omit<ContributorCheck, 'uncertain' | 'reason'> & { scan: string | null };
     const rows = db.prepare(
@@ -72,11 +109,16 @@ export function arrivalQueue(cluster: LocalCluster, inputs: DemoInputs, live: Li
       if (job.status === 'paused' || job.status === 'failed_permanent' ||
           (job.status === 'queued' && job.attempt > 0))
         return { ...job, uncertain: 0, reason: 'interrupted' };
-      if (scan && job.status === 'completed' && job.checked && job.outcome === 'waiting') {
+      if (scan && job.status === 'completed' && job.checked &&
+          (job.outcome === 'waiting' || (includeComparisons && job.outcome === 'review'))) {
         const effects = finishedEffects(db, scan, pair.pairAlias, pair.scopeRevision);
-        if (effects.length === 1) {
-          if (effects[0]!.outcome === 'incomplete') return { ...job, uncertain: 1, reason: 'ambiguous' };
-          if (effects[0]!.outcome === 'waiting') return { ...job, uncertain: 0, reason: 'no_match' };
+        const effect = effects.length === 1 ? effects[0] : undefined;
+        if (effect?.outcome && (effect.outcome === 'review' ? 'review' : 'waiting') === job.outcome) {
+          const count = includeComparisons && comparisonCount(pair, scan, effect);
+          const receipt = count ? { ...job, comparedRecordings: count } : job;
+          if (effect.outcome === 'incomplete') return { ...receipt, uncertain: 1, reason: 'ambiguous' };
+          if (effect.outcome === 'waiting') return { ...receipt, uncertain: 0, reason: 'no_match' };
+          return { ...receipt, uncertain: 0 };
         }
       }
       return { ...job, uncertain: 0 };

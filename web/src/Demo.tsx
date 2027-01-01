@@ -472,6 +472,10 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
             </div>
             {c.started && <p>New recording check started {time(c.started)}</p>}
             {'arrived' in c && typeof c.arrived === 'string' && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
+            {privateChecks[i]?.comparedRecordings && (
+              <p>Checked the timing of {privateChecks[i].comparedRecordings}{' '}
+                {privateChecks[i].comparedRecordings === 1 ? 'recording' : 'recordings'}.</p>
+            )}
             {c.checked && (
               <p>
                 Check finished {time(c.checked)} ·{' '}

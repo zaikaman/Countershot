@@ -204,18 +204,48 @@ for (const first of ['seat-02', 'seat-01'])
       if (choice === 'seat-02' && flags.uploads === 1) {
         assert.equal(read.state, 'incomplete');
         const db = cluster.stores.b.db;
-        const receipt = () => queue.statuses()[0]!;
+        const receipt = () => queue.statuses(true)[0]!;
+        assert.equal(receipt().comparedRecordings, 1);
+        assert.equal(queue.statuses()[0]?.comparedRecordings, undefined);
         assert.equal(receipt().reason, 'ambiguous');
         assert.equal(receipt().uncertain, 1);
         const changes = db.prepare('SELECT total_changes() n').get()!.n;
         assert.deepEqual(receipt(), receipt());
         assert.equal(db.prepare('SELECT total_changes() n').get()!.n, changes);
         db.exec('SAVEPOINT ambiguous');
-        db.exec("UPDATE search_effects SET outcome='waiting'");
+        const copy = db.prepare(`INSERT INTO retrieval_attempts
+          SELECT NULL,wish,revision,attempt,corpus,generation,ranking,first_hits,expanded,expanded_hits,?,outcome,at
+          FROM retrieval_attempts WHERE outcome='ambiguous'`);
+        const original = JSON.parse(String(db.prepare("SELECT evidence FROM retrieval_attempts WHERE outcome='ambiguous'").get()?.evidence));
+        copy.run(JSON.stringify(original));
+        assert.equal(receipt().comparedRecordings, undefined);
+        for (const invalid of ['{', '{}', JSON.stringify({ ...original, summary: undefined }),
+          JSON.stringify({ ...original, scan: 'another' }), JSON.stringify({ ...original, complete: false })]) {
+          db.exec('ROLLBACK TO ambiguous');
+          copy.run(invalid);
+          db.exec("DELETE FROM retrieval_attempts WHERE outcome='ambiguous' AND id < (SELECT max(id) FROM retrieval_attempts)");
+          assert.equal(receipt().comparedRecordings, undefined);
+        }
+        for (const sql of [
+          "DELETE FROM retrieval_attempts WHERE outcome='ambiguous'",
+          "UPDATE search_generations SET state='retired'",
+          'UPDATE search_generations SET corpus=corpus+1',
+          'UPDATE search_generations SET revision=revision+1',
+          "UPDATE wish_instructions SET state='closed'",
+          'UPDATE wish_instructions SET attempt=attempt+1',
+          "UPDATE scans SET finished=NULL WHERE id IN (SELECT scan FROM demo_checks)",
+        ]) {
+          db.exec('ROLLBACK TO ambiguous');
+          db.exec(sql);
+          assert.equal(receipt().comparedRecordings, undefined, sql);
+        }
+        db.exec("ROLLBACK TO ambiguous; UPDATE search_effects SET outcome='waiting'");
+        assert.equal(receipt().comparedRecordings, undefined);
         assert.equal(receipt().reason, 'no_match');
         db.exec("INSERT INTO search_effects SELECT wish,revision,attempt+1,corpus,'incomplete' FROM search_effects");
         assert.equal(receipt().reason, undefined);
         assert.equal(receipt().uncertain, 0);
+        assert.equal(receipt().comparedRecordings, undefined);
         db.exec('ROLLBACK TO ambiguous; UPDATE wish_instructions SET wish_revision=wish_revision+1');
         assert.equal(receipt().reason, undefined);
         db.exec('ROLLBACK TO ambiguous; UPDATE scans SET finished=NULL WHERE id IN (SELECT scan FROM demo_checks)');
@@ -333,6 +363,7 @@ test('restart and explicit retry resume the same paused scan and verified arriva
     assert.equal(await owner.queue.run(), true);
     const receipt = owner.queue.statuses()[0]!;
     assert.equal(receipt.reason, 'interrupted');
+    assert.equal(owner.queue.statuses(true)[0]?.comparedRecordings, undefined);
     assert.equal(receipt.status, delay ? 'queued' : 'paused');
     assert.equal(receipt.checked, null);
     now += delay;
@@ -358,6 +389,7 @@ test('restart and explicit retry resume the same paused scan and verified arriva
   assert.equal(await owner.queue.run(), true);
   assert.equal(owner.queue.statuses()[0]!.outcome, 'review');
   assert.equal(flags.uploads, 1);
+  assert.equal(owner.queue.statuses(true)[0]?.comparedRecordings, 1);
   const afterCrash = owner.cluster.stores.b.db;
   assert.equal(afterCrash.prepare('SELECT trigger FROM scans WHERE id=?').get(linked!)!.trigger, 'arrival');
   assert.equal(afterCrash.prepare('SELECT count(*) n FROM reviews').get()!.n, 1);

@@ -252,6 +252,7 @@ export async function runScan(
           ...w,
           instantMs: w.instantRelMs,
           corpus,
+          scan: id,
           guard: valid,
           onReview: () => record('review'),
         });

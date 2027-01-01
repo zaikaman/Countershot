@@ -1,5 +1,17 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Measuring retrieval for a visitor check
+
+1 January 2027 UTC, sponsor phase 4. The [phase 3 deployment](https://github.com/zaikaman/Countershot/actions/runs/53111629547) passed all 17 jobs. Rollback pair verified on entry is Fly v44 `git-30a33ba3a5b5977599116b3b8e4f483b98819415-53111629547-1` with visitor manifest and admission pin `68731e2e9da4ee607bda2917bcfe89fed928d70ddf697fe708f9e081a4665514`. Account speech still uses its dedicated Sprite. Phase 3 returned two independent visits through Try after both tabs closed, with one arrival proposal each. Both approved 4–10 seconds, played the pair with one soundtrack, revoked and reset. Desktop withdrawal left phone access intact. No physical phone test.
+
+At phase 4 preflight five slots and private folders were free, Trash empty, zero records across 25 Pinecone namespaces, 84/460 planner receipts with no holds or unknown charges. Fly estimated $1.41 before credits for December through January 1, subject to lag. No changes to grants, schedules, spending limits or the $10 event ceiling.
+
+Local controlled checks used the existing cleared media and simulated providers. The first and terminal rows record distinct eligible windows and versions, filtered first hits, expansion and the deduplicated union. A tie with four windows from two recordings returned two then four hits, four unique, two compared. A missing rival after expansion withheld review. Interrupted expansion retained only the first pass. Ordinary and expanded winners took one and two fused calls respectively and produced one review. The explanation exposes no vectors or retrieval IDs. Only Jo gets the comparison count for one completed scan and matching attempt in the current corpus. Legacy, duplicate, stale, interrupted and withdrawn results omit it. Verified isolated sessions, role rotation, restart and cleanup.
+
+Focused Pinecone, discovery, arrivals and visitor service checks passed 35 tests. Four Chrome cases used the actual history dialog on desktop and emulated Pixel 7, including keyboard focus return, reduced motion and a 320 px viewport. Checked both arrival orders, singular and plural copy, the requester history and a delayed response across a role change.
+
+Affected verification over the 15 changed files passed builds, lint, web typechecking, 71 unit, 82 contract, 137 integration and 106 Chrome checks with no browser skips or flakes. The network-disabled Linux rehearsal passed seven queries, secure admission, reset and retirement. Verified all 179 manifest entries against the tested build, archive `4e0b2bc9f18bd05ae0951f9a12059c9cfd4d43168962be7478ba0741f8d63f9d`, staged Sprite manifest `edd2d3e6c24f1a03ff9597ba4e6fed1dd8afa8472dd1ae227cec4c309e2093d1`, runtime and query startup. See the [production handoff rule](../../docs/hackmas-sponsor-plan.md#production-checks-by-phase) for the rollout receipt.
+
 ## Visitor return after a background check
 
 1 January 2027 UTC, sponsor phase 3. The previous [phase 2 run](https://github.com/zaikaman/Countershot/actions/runs/53107083021) deployed `3fac892`. The hosted owner transferred the Spanish hit at 1,040 ms after playback advanced, with one six-second opt-out call through the private adapter. Withdrawal, deletion and sign-out left 18/36,000 seconds reserved and zero drafts. The v42 rotation supersedes the February renewal below. The replacement service-only speech proxy is valid until revoked. The previous token was revoked. Verified the Machine still selects `sprite`.

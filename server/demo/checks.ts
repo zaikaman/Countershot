@@ -36,8 +36,8 @@ function currentAction({ cluster }: Owners, now: number): DemoProgress['current'
 }
 
 export function visibleChecks(owner: Owners, visit: Visit, now: number, searches?: number): DemoProgress {
-  const checks = owner.queue.statuses();
   const common = { current: currentAction(owner, now), revision: visit.revision, searches };
+  const checks = owner.queue.statuses(visit.role === 'b' && common.current !== 'closed');
   if (visit.role === 'b') return { ...common, role: 'b', checks };
   return {
     ...common,

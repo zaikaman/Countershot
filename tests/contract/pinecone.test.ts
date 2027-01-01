@@ -56,7 +56,15 @@ test('T199 an exact sound match in another scope cannot displace or leak into a 
   await index.verify();
   await index.upsert(other, [decoy]);
   const lsn = await index.upsert(ns, [local]);
-  assert.deepEqual(await index.search(ns, q, 20, 'fused', lsn), [local._id]);
+  for (const limit of [20, 80])
+    assert.deepEqual(await index.search(ns, q, limit, 'fused', lsn), [local._id]);
+  const queries = state.calls.filter(c => c.body.fusion);
+  assert.deepEqual(queries.map(c => [c.ns, c.body.top_k]), [[ns, 20], [ns, 80]]);
+  for (const { body } of queries) {
+    assert.deepEqual(body.fusion, { type: 'rrf', rank_constant: 60 });
+    assert.deepEqual((body.score_by as { type: string }[]).map(v => v.type), ['sparse_vector', 'dense_vector']);
+    assert.doesNotMatch(JSON.stringify(body), /summary|compared|attempt|eligible|retrievalMs/);
+  }
   assert.equal((await index.fetch(ns, [decoy._id])).size, 0);
   await index.remove(ns, [local._id]);
   assert.equal(state.docs.size, 1);

@@ -22,44 +22,80 @@ test('T199 a fixture cannot take over a provider generation or skip a new consen
   assert.equal(state.calls.length, 0);
 });
 
-test('T199 two eligible originals tie even when the first shortlist hides one', async (t) => {
-  const { index, state } = fakeIndex();
-  const { box, save, check, db } = await follow(t, undefined, index);
-  await save();
-  box.version = '1';
-  const request = box.request;
-  box.request = async (url, init) => {
-    const response = await request(url.replace('/files/556', '/files/555'), init);
-    if (url.includes('/items?')) {
-      const { entries } = (await response.json()) as { entries: Record<string, unknown>[] };
-      return Response.json({ entries: [...entries, { ...entries[0], id: '556' }], next_marker: null });
+for (const expansion of ['overlap', 'omitted rival', 'interrupted'])
+  test('T199 two eligible originals with a hidden rival, expansion ' + expansion, async (t) => {
+    const { index, state } = fakeIndex();
+    const { box, save, check, db } = await follow(t, undefined, index);
+    await save();
+    box.version = '1';
+    const request = box.request;
+    box.request = async (url, init) => {
+      const response = await request(url.replace('/files/556', '/files/555'), init);
+      if (url.includes('/items?')) {
+        const { entries } = (await response.json()) as { entries: Record<string, unknown>[] };
+        return Response.json({ entries: [...entries, { ...entries[0], id: '556' }], next_marker: null });
+      }
+      if (url.includes('/files/556?')) return Response.json({ ...((await response.json()) as object), id: '556' });
+      return response;
+    };
+    const rank = index.search.bind(index);
+    index.search = async (...args) => {
+      const ids = await rank(...args);
+      if (args[3] !== 'fused') return ids;
+      if (args[2] === 20 || expansion === 'omitted rival') return ids.slice(0, 2);
+      if (expansion === 'interrupted') throw Error('Interrupted expansion');
+      return ids;
+    };
+    assert.equal((await check()).state, 'incomplete');
+    assert.equal(box.downloads, 2);
+    assert.equal(state.docs.size, 4);
+    const rows = db.prepare("SELECT outcome,evidence FROM retrieval_attempts WHERE outcome!='empty' ORDER BY id").all();
+    const initial = JSON.parse(String(rows[0]?.evidence));
+    assert.equal(rows[0]?.outcome, 'ranked');
+    assert.equal(initial.complete, false);
+    assert.deepEqual(initial.summary, {
+      version: 1, eligibleWindows: 4, eligibleVersions: 2, firstHits: 2, firstVersions: 1,
+      expandedHits: null, uniqueHits: 2, shortlistedVersions: 1, comparedVersions: 0,
+    });
+    assert.deepEqual(state.calls.filter(c => c.body.fusion).map(c => c.body.top_k), [20, 80]);
+    assert.equal(db.prepare('SELECT count(*) n FROM reviews').get()?.n, 0);
+    if (expansion === 'interrupted') {
+      assert.equal(rows.length, 1);
+      assert.ok(db.prepare('SELECT 1 FROM scans WHERE finished IS NULL').get());
+      return;
     }
-    if (url.includes('/files/556?')) return Response.json({ ...((await response.json()) as object), id: '556' });
-    return response;
-  };
-  const rank = index.search.bind(index);
-  index.search = async (...args) => {
-    const ids = await rank(...args);
-    return args[3] === 'fused' && args[2] === 20 ? ids.slice(0, 1) : ids;
-  };
-  assert.equal((await check()).state, 'incomplete');
-  assert.equal(box.downloads, 2);
-  assert.equal(state.docs.size, 4);
-  assert.equal(db.prepare('SELECT count(*) n FROM scans WHERE finished IS NULL').get()?.n, 0);
-  assert.equal((await check()).state, 'incomplete');
-  assert.equal(box.downloads, 2);
-  assert.equal(
-    db.prepare("SELECT count(*) n FROM retrieval_attempts WHERE expanded=1 AND outcome='ambiguous'").get()?.n,
-    1,
-  );
-  assert.equal(db.prepare('SELECT count(*) n FROM reviews').get()?.n, 0);
-});
+    assert.equal(rows.length, 2);
+    const final = JSON.parse(String(rows[1]?.evidence));
+    const omitted = expansion === 'omitted rival';
+    assert.equal(rows[1]?.outcome, omitted ? 'omitted' : 'ambiguous');
+    assert.equal(final.complete, !omitted);
+    assert.ok(final.retrievalMs >= 0 && final.comparisonMs >= 0);
+    assert.deepEqual(final.summary, {
+      ...initial.summary, expandedHits: omitted ? 2 : 4, uniqueHits: omitted ? 2 : 4,
+      shortlistedVersions: omitted ? 1 : 2, comparedVersions: 2,
+    });
+    if (omitted) return;
+    assert.equal(db.prepare('SELECT count(*) n FROM scans WHERE finished IS NULL').get()?.n, 0);
+    assert.equal((await check()).state, 'incomplete');
+    assert.equal(box.downloads, 2);
+    assert.equal(
+      db.prepare("SELECT count(*) n FROM retrieval_attempts WHERE expanded=1 AND outcome='ambiguous'").get()?.n,
+      1,
+    );
+    assert.equal(db.prepare('SELECT count(*) n FROM reviews').get()?.n, 0);
+  });
 
 for (const fault of ['omitted', 'expand', 'decoy', 'stale', 'partial', 'page', 'ok'])
   test('T199 scoped search ' + fault, async (t) => {
     const { index, state } = fakeIndex();
     const { box, save, check, db, b, a, advance, read, pair } = await follow(t, undefined, index);
     assert.equal(state.calls.length, 0);
+    const empty = JSON.parse(String(db.prepare("SELECT evidence FROM retrieval_attempts WHERE outcome='empty'").get()?.evidence));
+    assert.equal(empty.complete, false);
+    assert.deepEqual(empty.summary, {
+      version: 1, eligibleWindows: 0, eligibleVersions: 0, firstHits: 0, firstVersions: 0,
+      expandedHits: null, uniqueHits: 0, shortlistedVersions: 0, comparedVersions: 0,
+    });
     await save();
     box.version = '1';
     state.omit = fault === 'expand' ? 20 : fault === 'omitted' ? 80 : 0;
@@ -73,6 +109,20 @@ for (const fault of ['omitted', 'expand', 'decoy', 'stale', 'partial', 'page', '
     const status = await ok<{ state: string }>(b('collection/search'));
     assert.doesNotMatch(JSON.stringify(status), /gateway|namespace|90210|sparse|dense|555/);
     assert.equal(state.calls.filter((c) => c.name === 'upsert').length, 1);
+    if (fault === 'ok' || fault === 'expand') {
+      const receipt = db.prepare("SELECT evidence FROM retrieval_attempts WHERE outcome='matched'").get()!;
+      const evidence = JSON.parse(String(receipt.evidence));
+      assert.equal(evidence.complete, true);
+      assert.deepEqual(evidence.summary, {
+        version: 1, eligibleWindows: 2, eligibleVersions: 1, firstHits: state.omit ? 0 : 2,
+        firstVersions: state.omit ? 0 : 1, expandedHits: state.omit ? 2 : null, uniqueHits: 2,
+        shortlistedVersions: 1, comparedVersions: 1,
+      });
+      assert.equal(db.prepare('SELECT version_id FROM candidates').get()?.version_id,
+        db.prepare('SELECT version FROM search_windows').get()?.version);
+      assert.equal(db.prepare('SELECT count(*) n FROM reviews').get()?.n, 1);
+      assert.equal(state.calls.filter(c => c.body.fusion).length, state.omit ? 2 : 1);
+    }
     if (state.omit) {
       assert.deepEqual(
         state.calls.filter((c) => c.body.fusion).map((c) => c.body.top_k),
@@ -110,6 +160,7 @@ for (const fault of ['omitted', 'expand', 'decoy', 'stale', 'partial', 'page', '
     }
     await b('pairs/' + pair.pairAlias, 'DELETE', undefined, 1);
     assert.equal(state.docs.size, 0);
+    assert.equal(db.prepare('SELECT count(*) n FROM retrieval_attempts').get()?.n, 0);
     assert.equal(db.prepare("SELECT count(*) n FROM search_windows WHERE state='visible'").get()?.n, 0);
   });
 test('T199 retirement races a write, deletion outage stays overdue until verified', async (t) => {

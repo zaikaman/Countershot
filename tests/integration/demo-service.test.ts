@@ -268,6 +268,9 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   const wrong = await add('seat-02');
   assert.equal(wrong.status, 'completed');
   assert.equal(wrong.outcome, 'waiting');
+  const first = await start(next.cookie);
+  assert.equal(first.role, 'b');
+  assert.equal(first.checks[0]?.comparedRecordings, 1);
   const right = await add('seat-01');
   assert.equal(right.status, 'completed');
   assert.equal(right.outcome, 'review');
@@ -276,6 +279,9 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal(reopened.current, 'review');
   assert.equal(reopened.checks[0]?.reason, 'ambiguous');
   assert.ok(reopened.checks.every(c => c.arrived));
+  assert.deepEqual(reopened.checks.map(c => c.comparedRecordings), [undefined, 2]);
+  assert.doesNotMatch(JSON.stringify(reopened.checks), /generation|expanded|retrieval|winner|score|rival|comparisonMs|firstHits/i);
+  const calls = state.calls.filter(c => c.body.fusion).length;
   const progress = async (v: typeof next) =>
     (await (await call('demo/status', v.cookie, v.csrf)).json()) as DemoProgress;
   assert.deepEqual((await progress(reopened)).checks, reopened.checks);
@@ -283,6 +289,7 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/add', reopened.cookie, reopened.csrf, { choice: 'seat-01' })).status, 202);
   await service.tick();
   assert.deepEqual((await progress(reopened)).checks, reopened.checks);
+  assert.equal(state.calls.filter(c => c.body.fusion).length, calls);
   assert.equal(reopened.checks.find((c) => c.choice === 'seat-01')?.outcome, 'review');
   assert.equal(reopened.checks.find((c) => c.choice === 'seat-02')?.outcome, 'waiting');
   assert.equal(
