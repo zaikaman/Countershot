@@ -557,6 +557,54 @@ test('public members invite multiple friends, keep one library and choose access
   }
 });
 
+test('Box explains skipped videos and updates reasons without starting another check', async ({page}, info) => {
+  const service = await boot(exportBox());
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(service.origin);
+    await page.getByRole('link', { name: 'Create account' }).last().click();
+    await signup(page, 'Jamie');
+    await page.clock.install();
+    let reasons: Record<string, number> = { unsupported: 1, size: 1, exports: 2, unknown: 1 };
+    let writes = 0;
+    page.on('request', request => {
+      if (request.url().includes('/api/box') && request.method() !== 'GET') writes++;
+    });
+    await page.route('**/api/box', route => route.fulfill({ json: {
+      status: 'ready', phase: 'skipped', grant: 'root_readonly', revision: 'one', checked: 1798793100000,
+      selection: { roots: ['0'], exclude: [] }, total: 8, imported: 0, skipped: 8, duplicates: 2, removed: 1,
+      ...reasons,
+    }}));
+    await page.route('**/api/box/folders?*', route => route.fulfill({json: {items: [], cursor: null}}));
+    await button(page, 'Add my videos').click();
+    const status = page.locator('.box-line').getByRole('status');
+    await expect(status).toContainText('2 duplicates, 1 removed here, 2 saved exports, 1 unsupported video');
+    await expect(status).toContainText('1 invalid file size, 1 skipped for an unknown reason');
+    await expect(status).toContainText('H.264 MP4s under 30 MiB');
+    await snap(page, info, 'box-reasons');
+    if (info.project.use.isMobile) {
+      await page.setViewportSize({width: 320, height: 740});
+      await snap(page, info, 'box-narrow');
+    }
+    const manage = button(page, 'Manage');
+    await manage.focus();
+    await manage.press('Enter');
+    await expect(button(page, 'Close Box settings')).toBeFocused();
+    reasons = { unsupported: 2, size: 1, exports: 1, unknown: 1 };
+    // Close triggers its own refresh. Wait for it before advancing the poll clock.
+    await page.keyboard.press('Escape');
+    await expect(status).toContainText('1 saved export, 2 unsupported videos');
+    await expect(manage).toBeFocused();
+    reasons = {};
+    await page.clock.fastForward(31000);
+    await expect(status).toContainText('5 skipped');
+    await expect(status).not.toContainText('H.264');
+    expect(writes).toBe(0);
+  } finally {
+    await service.stop();
+  }
+});
+
 test('Box selections survive stale tabs and independently selected copies survive removal', async ({page}, info) => {
   test.setTimeout(90000);
   const box = exportBox();
@@ -608,7 +656,8 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await button(page, 'Continue to Box').click();
     await page.getByLabel('All videos I own').check();
     await button(page, 'Add to library').click();
-    await expect(page.getByText(/1 video · 1 duplicate/)).toBeVisible({timeout: 15000});
+    const summary = page.locator('.box-line').getByRole('status');
+    await expect(summary).toContainText(/Imported 1 video .*1 duplicate/, {timeout: 15000});
     await expect(page.locator('.cs-recording-item')).toHaveCount(1);
     await expect(page.locator('.cs-recording-item')).toContainText('The first laugh');
     await service.restart();
@@ -636,7 +685,7 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await button(page, 'Manage').click();
     await page.getByLabel('Drawing night', {exact:true}).check();
     await button(page, 'Save selection').click();
-    await expect(page.getByText(/1 video · 1 duplicate/)).toBeVisible({timeout: 15000});
+    await expect(summary).toContainText(/Imported 1 video .*1 duplicate/, {timeout: 15000});
     // A stale disconnect before the next poll also fails without changing access.
     const rejected = other.waitForResponse(r => r.url().endsWith('/api/box/disconnect'));
     await button(other, 'Disconnect Box').click();
@@ -645,10 +694,10 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await button(page, 'Delete video').click();
     await expect(page.getByText(/Your original stays in Box/)).toBeVisible();
     await button(page, 'Delete permanently').click();
-    await expect(page.getByText(/1 deleted here/)).toBeVisible();
+    await expect(summary).toContainText('1 removed here');
     await button(page, 'Manage').click();
     await button(page, 'Check now').click();
-    await expect(page.getByText(/1 deleted here/)).toBeVisible({timeout:10000});
+    await expect(summary).toContainText('1 removed here', {timeout:10000});
     await expect(page.locator('.cs-recording-item')).toHaveCount(0);
     expect(downloads).toEqual(['17','18','18','17']);
     await latest.click();

@@ -15,6 +15,10 @@ type State = {
   skipped: number;
   duplicates: number;
   removed: number;
+  unsupported?: number;
+  size?: number;
+  exports?: number;
+  unknown?: number;
   total: number | null;
   checked: number | null;
 };
@@ -30,31 +34,43 @@ function summary(s: State) {
   if (s.status === 'off') return 'Bring in videos from your folders.';
   if (s.phase === 'choose') return 'Choose which videos to bring in.';
   if (s.phase === 'quota') return 'Your library is full. Free up space to continue.';
-  if (s.phase === 'download_denied')
-    return 'Box blocked a download. Exclude the video or retry the check to resume searches.';
   if (s.phase === 'retry') return 'Check interrupted. We’ll try again.';
   if (s.phase === 'checking')
     return s.total === null
       ? 'Checking folders…'
       : 'Checking videos · ' + (s.imported + s.skipped) + ' of ' + s.total;
-  const other = s.skipped - s.duplicates - s.removed;
-  return [
-    s.imported === 1 ? '1 video' : s.imported + ' videos',
-    s.duplicates ? s.duplicates + (s.duplicates === 1 ? ' duplicate' : ' duplicates') : '',
-    s.removed ? s.removed + ' deleted here' : '',
-    other ? other + ' skipped' : '',
-    s.checked
-      ? 'Checked ' +
-        new Date(s.checked).toLocaleString(undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const { unsupported = 0, size = 0, exports = 0, unknown = 0 } = s;
+  // Older servers only explain duplicates and local deletions.
+  const other = s.skipped - s.duplicates - s.removed - unsupported - size - exports - unknown;
+  const skipped = [
+    s.duplicates && (s.duplicates === 1 ? '1 duplicate' : s.duplicates + ' duplicates'),
+    s.removed && s.removed + ' removed here',
+    exports && (exports === 1 ? '1 saved export' : exports + ' saved exports'),
+    unsupported && (unsupported === 1 ? '1 unsupported video' : unsupported + ' unsupported videos'),
+    size && (size === 1 ? '1 invalid file size' : size + ' invalid file sizes'),
+    unknown && unknown + ' skipped for an unknown reason',
+    other > 0 && other + ' skipped',
+  ].filter((reason): reason is string => typeof reason === 'string');
+  const denied = s.phase === 'download_denied';
+  return (
+    <>
+      Imported {s.imported === 1 ? '1 video' : s.imported + ' videos'}
+      {!denied && !!s.checked && (
+        <> · <time>Checked {new Date(s.checked).toLocaleString(undefined, {
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        })}</time></>
+      )}
+      {!!skipped.length && (
+        <span>{skipped.map((reason, i) => (
+          <span key={reason}>{reason}{i < skipped.length - 1 && ', '}</span>
+        ))}</span>
+      )}
+      {denied && <span>Box blocked a download. Check access in Box or use Manage to exclude the video.</span>}
+      {(unsupported > 0 || size > 0) && (
+        <span>Replace the affected files with H.264 MP4s under 30 MiB with AAC for sound, or exclude them in Manage.</span>
+      )}
+    </>
+  );
 }
 export function BoxCollection({ client, count, changed }: { client: CountershotClient; count: number; changed: () => void }) {
   const [state, set] = useState<State>(),
@@ -92,7 +108,10 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
       try {
         const { data } = await client.request<State>('/api/box', { background: true });
         if (done) return;
-        const sig = [data.status, data.checked, data.imported, data.revision].join('/');
+        const sig = [
+          data.status, data.phase, data.checked, data.revision, data.imported, data.skipped,
+          data.duplicates, data.removed, data.unsupported, data.size, data.exports, data.unknown,
+        ].join('/');
         if (signature.current && signature.current !== sig) update.current();
         signature.current = sig;
         set(data);

@@ -24,6 +24,21 @@
 .box-line .cs-hint {
   margin: 0;
 }
+.box-line > div {
+  flex: 1 1 19rem;
+  min-width: 0;
+}
+.box-line .cs-hint > span {
+  display: block;
+  margin-top: 0.25rem;
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+.box-line .cs-hint time,
+.box-line .cs-hint span span {
+  display: inline-block;
+  white-space: pre-wrap;
+}
 .box-picker {
   background: var(--paper);
   color: var(--ink);

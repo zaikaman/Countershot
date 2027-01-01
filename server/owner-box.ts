@@ -21,6 +21,21 @@ function ensure(value: unknown): asserts value {
 type Library = ReturnType<typeof personalLibrary>;
 type Snapshot = ReturnType<ReturnType<typeof ownerBoxCatalog>['snapshot']>;
 type Receipt = { item: string; version: string; local: string | null; outcome: string };
+
+function importCounts(rows: Receipt[]) {
+  const counts = { imported: 0, duplicates: 0, removed: 0, unsupported: 0, size: 0, exports: 0, unknown: 0 };
+  for (const row of rows) {
+    if (row.local !== null) counts.imported++;
+    else if (row.outcome === 'duplicate') counts.duplicates++;
+    else if (row.outcome === 'imported') counts.removed++;
+    else if (row.outcome === 'format') counts.unsupported++;
+    else if (row.outcome === 'size') counts.size++;
+    else if (row.outcome === 'export') counts.exports++;
+    else counts.unknown++;
+  }
+  return { ...counts, skipped: rows.length - counts.imported };
+}
+
 export function ownerBox(
   db: DatabaseSync,
   origin: string,
@@ -106,10 +121,7 @@ export function ownerBox(
       selection: current ? JSON.parse(current.selection) : null,
       revision: revisionOf(user),
       checked: current?.completed ?? null,
-      imported: rows.filter((r) => r.local).length,
-      skipped: rows.filter((r) => !r.local).length,
-      duplicates: rows.filter((r) => r.outcome === 'duplicate').length,
-      removed: rows.filter((r) => r.outcome === 'imported' && !r.local).length,
+      ...importCounts(rows),
       total:
         !current || current.phase === 'scanning'
           ? null

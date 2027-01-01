@@ -218,13 +218,12 @@ async function connectedWorkspace(t: TestContext) {
   });
   let workspace = open();
   server.on('request', workspace.app);
-  async function upgrade() {
+  async function restart(edit?: (db: DatabaseSync) => void) {
     server.off('request', workspace.app);
     await workspace.stop();
-    // Reproduce the previous schema on this disposable database only.
     const db = new DatabaseSync(path.join(root, 'accounts.sqlite'));
     try {
-      db.exec('DROP TABLE box_duplicates');
+      edit?.(db);
     } finally {
       db.close();
     }
@@ -261,8 +260,74 @@ async function connectedWorkspace(t: TestContext) {
     headers: { ...headers, 'content-type': 'video/mp4', 'idempotency-key': randomUUID(), 'x-perspective-label': name },
     body: fs.readFileSync('fixtures/cleared/' + name + '.mp4'),
   });
-  return { first, call, p, controls, video, plans: () => plans, upgrade, upload };
+  const upgrade = () => restart(db => db.exec('DROP TABLE box_duplicates'));
+  return { first, call, p, controls, video, plans: () => plans, upgrade, restart, upload, site };
 }
+
+type ImportStatus = {
+  status: string; phase: string; selection: unknown; revision: string;
+  imported: number; duplicates: number; removed: number; unsupported: number;
+  size: number; exports: number; unknown: number; skipped: number;
+};
+test('owner receipt totals reconcile across restart, including legacy outcomes, and stay private', async t => {
+  const { first, call, controls, restart, site } = await connectedWorkspace(t);
+  controls.duplicate = true;
+  await call('box/scope', { revision: first.revision, roots: ['10'], exclude: [] });
+  const status = async () => (await call('box')).json() as Promise<ImportStatus>;
+  for (let i = 0; i < 120 && (await status()).phase === 'checking'; i++) await delay(40);
+  assert.equal((await status()).phase, 'current');
+  await restart(db => {
+    // A retained local reference wins even over an inconsistent older label.
+    db.exec("UPDATE box_imports SET outcome='duplicate' WHERE local IS NOT NULL");
+    const add = db.prepare("INSERT INTO box_imports VALUES('jamie',?,'100',NULL,?)");
+    for (const [i, reason] of ['imported','format','format','size','export','legacy'].entries())
+      add.run(String(i + 50), reason);
+  });
+  const counts = (s: ImportStatus) => {
+    const { imported, duplicates, removed, unsupported, size, exports, unknown, skipped } = s;
+    return { imported, duplicates, removed, unsupported, size, exports, unknown, skipped };
+  };
+  const expected = { imported: 1, duplicates: 1, removed: 1, unsupported: 2, size: 1, exports: 1, unknown: 1, skipped: 7 };
+  assert.deepEqual(counts(await status()), expected);
+  const second = await fetch(site + '/api/register', {
+    method: 'POST', headers: { origin: site, 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'otherowner', name: 'Other', password: randomUUID() }),
+  });
+  const isolated = await fetch(site + '/api/box', { headers: { cookie: second.headers.get('set-cookie')!.split(';')[0]! } });
+  assert.equal(isolated.status, 200);
+  assert.deepEqual(counts(await isolated.json() as ImportStatus), {
+    imported: 0, duplicates: 0, removed: 0, unsupported: 0, size: 0, exports: 0, unknown: 0, skipped: 0,
+  });
+  assert.equal((await fetch(site + '/api/box')).status, 401);
+  await restart();
+  assert.deepEqual(counts(await status()), expected);
+});
+
+test('disconnect during an unfinished Box page cannot publish late imports', async t => {
+  const { first, call, controls, restart } = await connectedWorkspace(t);
+  const status = async () => (await call('box')).json() as Promise<ImportStatus>;
+  let release!: () => void;
+  controls.stall = new Promise<void>(resolve => { release = resolve; });
+  const selected = await call('box/scope', { revision: first.revision, roots: ['10'], exclude: [] });
+  const { revision } = await selected.json() as ImportStatus;
+  const disconnect = call('box/disconnect', { revision });
+  try {
+    for (let i = 0; i < 100; i++) {
+      if ((await status()).phase === 'removing') break;
+      await delay(20);
+    }
+    assert.equal((await status()).phase, 'removing');
+  } finally {
+    release();
+  }
+  assert.equal((await disconnect).status, 200);
+  await restart();
+  const state = await status();
+  assert.equal(state.status, 'off');
+  assert.equal(state.selection, null);
+  assert.equal(state.imported + state.skipped, 0);
+  assert.equal(controls.downloads, 0);
+});
 test('Box reauthorization pauses only affected personal playback and preserves a saved result', async (t) => {
   const { first, call, controls, plans, upload } = await connectedWorkspace(t);
   const initial = await upload('room-01');
@@ -584,14 +649,53 @@ test('narrowing supersedes an unfinished inventory, erases excluded metadata and
   assert.deepEqual((await items()).map(i => !!i.fromBox), [false]);
 });
 
+test('signed delivery distinguishes a denied download from a verified unreadable file and a size limit', async t => {
+  const { call, first, p, video } = await connectedWorkspace(t);
+  const request = p.cfg.request;
+  const bytes = Buffer.alloc(64);
+  video.size = bytes.length;
+  video.sha1 = createHash('sha1').update(bytes).digest('hex');
+  let denied = true;
+  p.cfg.request = async (url, options) => {
+    if (new URL(String(url)).hostname !== 'dl.boxcloud.com') return request(url, options);
+    return denied ? new Response(null, { status: 403 }) : new Response(bytes);
+  };
+  async function settled() {
+    for (let i = 0; i < 120; i++) {
+      const result = await (await call('box')).json() as ImportStatus;
+      if (result.phase !== 'checking') return result;
+      await delay(40);
+    }
+    assert.fail('Box check did not finish');
+  }
+  await call('box/scope', { revision: first.revision, roots: ['10'], exclude: [] });
+  const blocked = await settled();
+  assert.equal(blocked.phase, 'download_denied');
+  assert.equal(blocked.skipped, 0);
+  denied = false;
+  await call('box/check', { revision: blocked.revision });
+  const unreadable = await settled();
+  assert.equal(unreadable.phase, 'skipped');
+  assert.equal(unreadable.unsupported, 1);
+  video.file_version.id = '323';
+  video.size = 30 * 1024 * 1024;
+  await call('box/check', { revision: blocked.revision });
+  const large = await settled();
+  assert.equal(large.size, 1);
+  assert.equal(large.unsupported, 0);
+  assert.equal(large.skipped, 1);
+});
+
 test('a read-only Box download denial explains how to recover without claiming a miss', async t => {
   const { call, first, controls } = await connectedWorkspace(t);
   controls.downloadDenied = true;
   await call('box/scope', { revision: first.revision, roots: ['10'], exclude: [] });
   const status = async () => await (await call('box')).json() as { phase: string; revision: string };
   for (let n = 0; n < 100 && (await status()).phase === 'checking'; n++) await delay(30);
-  const { phase, revision } = await status();
+  const { phase, revision, unsupported, skipped } = await (await call('box')).json() as ImportStatus;
   assert.equal(phase, 'download_denied');
+  assert.equal(unsupported, 0);
+  assert.equal(skipped, 0);
   assert.equal(controls.downloads, 0);
   assert.equal((await (await call('solo/settings', { enabled: true })).json() as SoloState).status, 'collection');
   assert.equal((await call('box/scope', { revision, roots: ['10'], exclude: ['file:17'] })).status, 200);

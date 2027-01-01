@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createServer } from 'node:http';
@@ -13,8 +13,9 @@ import { exportBox } from '../support/export-box.js';
 import type { EventHome } from '../../shared/events.js';
 import type { EventCopies, EventCopy } from '../../shared/event-films.js';
 import { inspectFilm } from '../../server/media/keepsake.js';
+import { nextWake } from '../../server/reconciliation.js';
 
-test('event exports bind separate decisions to one private folder, exact bytes and a single dispatch', async (t) => {
+test('scheduled Box arrival answers a saved wish and independently approved exports stay out of discovery', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-films-'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -22,7 +23,49 @@ test('event exports bind separate decisions to one private folder, exact bytes a
   assert.ok(address && typeof address !== 'string');
   const origin = 'http://127.0.0.1:' + address.port;
   const box = exportBox();
-  const open = () => createWorkspaces(root, origin, undefined, undefined, box.config, testPlanner);
+  const token = randomBytes(32).toString('hex');
+  let now = nextWake(Date.now()) - 60000;
+  t.mock.method(Date, 'now', () => now);
+  const open = () => createWorkspaces(root, origin, undefined, undefined, box.config, testPlanner,
+    undefined, undefined, token);
+  const wake = async (runId = randomUUID()) => {
+    const response = await fetch(origin + '/internal/reconcile', {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ runId, limit: 12 }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const input = new Map<string, { bytes: Buffer; version: string }>();
+  const downloadVersions: string[] = [];
+  const request = box.config.request;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  box.config.request = async (url, options) => {
+    const path = new URL(String(url)).pathname;
+    const entries = [...input].map(([id, { bytes, version }]) => ({
+      id, file_version: { id: version }, type: 'file', name: 'Camera ' + id + '.mp4',
+      parent: { id: '0' }, owned_by: { id: '101' }, item_status: 'active', is_externally_owned: false,
+      size: bytes.length, sha1: createHash('sha1').update(bytes).digest('hex'),
+    }));
+    if (path === '/2.0/folders/0/items' && entries.length) {
+      const listing = await (await request(url, options)).json() as { entries: unknown[] };
+      return Response.json({ entries: [...listing.entries, ...entries], next_marker: null });
+    }
+    const entry = entries.find(e => path === '/2.0/files/' + e.id || path === '/2.0/files/' + e.id + '/content');
+    if (entry) {
+      if (!path.endsWith('/content')) return Response.json(entry);
+      const version = new URL(String(url)).searchParams.get('version');
+      assert.equal(version, entry.file_version.id);
+      downloadVersions.push(version);
+      return new Response(Buffer.from(input.get(entry.id)!.bytes));
+    }
+    if (path === '/api/2.0/files/content' && box.flags.dropped) {
+      // The write reaches Box before its response is lost.
+      try { return await request(url, options); } finally { await delayed; }
+    }
+    return request(url, options);
+  };
   let service = open();
   server.on('request', service.app);
   t.after(async () => {
@@ -30,7 +73,7 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     await service.stop();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   });
-  async function account(username: string, clip: string) {
+  async function account(username: string, clip?: string) {
     const response = await fetch(origin + '/api/register', {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -56,18 +99,21 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     async function event(body?: unknown) {
       return (await (await call('events', body)).json()) as EventHome;
     }
-    const uploaded = await fetch(origin + '/api/recordings', {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'video/mp4',
-        'Idempotency-Key': randomUUID(),
-        'X-Perspective-Label': clip,
-      },
-      body: fs.readFileSync('fixtures/cleared/' + clip + '.mp4'),
-    });
-    assert.equal(uploaded.status, 201);
-    const recordingId = ((await uploaded.json()) as { recordingId: string }).recordingId;
+    async function upload(clip: string) {
+      const uploaded = await fetch(origin + '/api/recordings', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'video/mp4',
+          'Idempotency-Key': randomUUID(),
+          'X-Perspective-Label': clip,
+        },
+        body: fs.readFileSync('fixtures/cleared/' + clip + '.mp4'),
+      });
+      assert.equal(uploaded.status, 201);
+      return ((await uploaded.json()) as { recordingId: string }).recordingId;
+    }
+    const recordingId = clip ? await upload(clip) : undefined;
     const read = async () => (await event()).events[0]!;
     async function approve(startMs: number, endMs: number, viewer: string) {
       let r = (await read()).reviews.find((x) => x.origin === 'wish');
@@ -110,7 +156,25 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     return { call, event, read, approve, decision, preview, recordingId };
   }
   const a = await account('owneralex', 'room-01'),
-    b = await account('ownerjo', 'seat-01');
+    b = await account('ownerjo');
+  const connection = (await (await b.call('box/connect', { grant: 'root_readonly' })).json()) as { url: string };
+  const callback = (url: string) => 'callback?code=test&state=' + new URL(url).searchParams.get('state');
+  assert.equal(new URL(connection.url).searchParams.get('scope'), 'root_readonly');
+  await b.call('box/' + callback(connection.url), undefined, 303);
+  const inventory = async () => (await b.call('box')).json() as Promise<{
+    phase: string; revision: string; imported: number; skipped: number; exports: number;
+  }>;
+  const settled = async () => {
+    for (let i = 0; i < 120; i++) {
+      const state = await inventory();
+      if (state.phase === 'current') return state;
+      await wait(50);
+    }
+    assert.fail('Expected a complete Box inventory');
+  };
+  await b.call('box/scope', { roots: ['0'], exclude: [], revision: (await inventory()).revision });
+  const { revision, imported } = await settled();
+  assert.equal(imported, 0);
   const g = (await a.event({ action: 'create', name: 'Monday', consent: true })).events[0]!;
   const eventId = g.id;
   const invite = (await a.event({ action: 'invite', eventId, revision: g.revision })).invite!;
@@ -123,14 +187,42 @@ test('event exports bind separate decisions to one private folder, exact bytes a
     question: 'Drawing',
     modelConsent: plannerConsentId(testPlanner.provider),
   });
+  const waitForWish = async (status: string) => {
+    for (let i = 0; i < 120; i++) {
+      const w = (await a.read()).wishes[0]!;
+      if (w.status === status) return w;
+      await wait(100);
+    }
+    assert.fail('Expected wish ' + status);
+  };
+  const miss = await waitForWish('miss');
+  await a.event({ action: 'keep', wishId: miss.id, revision: miss.revision });
+  await waitForWish('waiting');
+  assert.deepEqual((await b.read()).reviews, []);
+  // No browser traffic between saving the wish and scheduled completion.
+  server.off('request', service.app);
+  await service.stop();
+  input.set('42', { bytes: fs.readFileSync('fixtures/cleared/seat-01.mp4'), version: '420' });
+  now = nextWake(now);
+  service = open();
+  server.on('request', service.app);
+  const run = randomUUID();
+  assert.deepEqual(await wake(run), await wake(run));
+  await wake();
+  const proposals = (await b.read()).reviews;
+  const forWish = proposals.filter(r => r.momentId === miss.id);
+  assert.equal(forWish.length, 1);
+  assert.equal(forWish[0]!.state, 'pending');
+  assert.deepEqual(forWish[0]!.viewers, []);
+  const returned = await a.read();
+  assert.ok(returned.wishes[0]!.history.some(h => h.trigger === 'scheduled'));
+  assert.equal(returned.moments.length, 0);
+  assert.equal((await inventory()).imported, 1);
+  assert.deepEqual(downloadVersions, ['420']);
   const cut = await b.approve(10000, 16000, 'owneralex');
   const wish = (await a.read()).wishes[0]!;
   await a.event({ action: 'offer', wishId: wish.id, revision: wish.revision });
   const source = await a.approve(8000, 14000, 'ownerjo');
-  const connection = (await (await b.call('box/connect', { grant: 'root_readonly' })).json()) as { url: string };
-  const callback = (url: string) => 'callback?code=test&state=' + new URL(url).searchParams.get('state');
-  assert.equal(new URL(connection.url).searchParams.get('scope'), 'root_readonly');
-  await b.call('box/' + callback(connection.url), undefined, 303);
   const list = async () =>
     ((await (await b.call('box/films/?event=' + eventId)).json()) as EventCopies).items;
   const latest = async () => (await list())[0]!;
@@ -149,7 +241,10 @@ test('event exports bind separate decisions to one private folder, exact bytes a
       )
     ).json() as Promise<EventCopy>;
   box.flags.shared = true;
+  const shared = (await a.read()).moments;
+  assert.ok(shared.length);
   await prepare(false, 409);
+  assert.deepEqual((await a.read()).moments, shared);
   box.flags.shared = false;
   const own = await prepare(false);
   await a.preview(own, 409);
@@ -167,7 +262,26 @@ test('event exports bind separate decisions to one private folder, exact bytes a
   const second = await b.decision(fresh, 'save');
   box.flags.dropped = true;
   box.flags.corrupt = true;
-  await b.call('box/films/' + callback(second.url), undefined, 303);
+  const sending = b.call('box/films/' + callback(second.url), undefined, 303);
+  const checkCopy = async () => {
+    await b.call('box/check', { revision });
+    const state = await settled();
+    assert.equal(state.imported, 1);
+    assert.equal(state.exports, 1);
+    assert.equal(state.skipped, 1);
+    assert.deepEqual((await b.read()).reviews.map(r => r.id), proposals.map(r => r.id));
+  };
+  try {
+    for (let i = 0; !box.files.size && i < 100; i++) await wait(50);
+    assert.equal((await latest()).state, 'checking');
+    input.set('43', { bytes: [...box.files.values()][0]!, version: '430' });
+    await checkCopy();
+    await checkCopy();
+    assert.deepEqual(downloadVersions, ['420', '430']);
+  } finally {
+    release();
+    await sending;
+  }
   assert.equal((await latest()).state, 'checking');
   assert.equal(box.flags.uploads, 1);
   await b.call('box/films/' + callback(second.url), undefined, 303);
@@ -179,6 +293,12 @@ test('event exports bind separate decisions to one private folder, exact bytes a
   box.flags.corrupt = false;
   await b.decision(await latest(), 'check');
   assert.equal((await latest()).state, 'verified');
+  input.get('43')!.version = '431';
+  await checkCopy();
+  await wake();
+  assert.deepEqual((await b.read()).reviews.map(r => r.id), proposals.map(r => r.id));
+  assert.deepEqual(downloadVersions, ['420', '430', '431']);
+  assert.equal(box.flags.uploads, 1);
   assert.deepEqual([...box.files.values()][0], cut.bytes);
   await prepare(false, 409);
   const cancelled = await prepare(true);
@@ -223,18 +343,12 @@ test('event exports bind separate decisions to one private folder, exact bytes a
   // One saved file moves out of the excluded folder, and someone copies
   // the second under a new file ID and title. Neither can enter discovery.
   box.flags.moved = true;
-  const { revision } = (await (await b.call('box')).json()) as { revision: string };
-  await b.call('box/scope', { roots: ['0'], exclude: [], revision });
-  const inventory = async () =>
-    (await (await b.call('box')).json()) as { phase: string; imported: number; skipped: number };
-  let state = await inventory();
-  for (let i = 0; i < 60 && state.phase === 'checking'; i++) {
-    await wait(120);
-    state = await inventory();
-  }
-  assert.equal(state.phase, 'current');
+  input.clear();
+  await b.call('box/check', { revision });
+  const state = await settled();
   assert.equal(state.imported, 0);
   assert.equal(state.skipped, 2);
+  assert.equal(state.exports, 2);
   assert.equal(box.flags.movedDownloads, 1);
   assert.deepEqual(fs.readdirSync(path.join(root, 'event-films')), []);
 });
