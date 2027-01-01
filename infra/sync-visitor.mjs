@@ -101,11 +101,12 @@ async function main() {
     Object.keys(env).length === 2 && env.COUNTERSHOT_DEMO_URL === origin, 'Unexpected visitor configuration');
   const previous = env.COUNTERSHOT_DEMO_SHA256;
   const installer = fs.readFileSync('infra/visitor-install.mjs', 'utf8');
-  console.log('Visitor deployment', id, 'previous', previous, 'candidate', next);
+  const allowActiveVisitors = process.env.COUNTERSHOT_FORCE_VISITOR_SYNC === 'true';
+  console.log('Visitor deployment', id, 'previous', previous, 'candidate', next, allowActiveVisitors ? '(allow active)' : '');
   await synchronize(previous, next, {
     remote(action) {
       const args = action === 'check-new' ? ['check', next, previous] : [action, previous, next];
-      const code = installer + '\nawait install(...' + JSON.stringify([...args, archiveHash, id]) + ');';
+      const code = installer + '\nawait install(...' + JSON.stringify([...args, archiveHash, id, allowActiveVisitors]) + ');';
       fly('exec', ...sprite, '--dir', directory, '--', directory + '/bin/node', '--input-type=module', '-e', code);
     },
     upload: () => fly('file', 'push', ...sprite, archive, '/home/sprite/visitor-stage-' + id + '.tgz'),

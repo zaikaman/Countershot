@@ -9,15 +9,20 @@ import assert from 'node:assert/strict';
 // changes to service exposure or writes to the visitor and spending databases.
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-export function requireIdle(root, stopped) {
+export function requireIdle(root, stopped, allowActiveVisitors = false) {
   const entries = fs.readdirSync(path.join(root, 'visitors'));
   assert(!entries.includes('STOP'), 'Visitor shutdown is in effect');
-  assert(!entries.some(name => name.startsWith('visit-')), 'Visitor directories remain');
+  if (!allowActiveVisitors) {
+    assert(!entries.some(name => name.startsWith('visit-')), 'Visitor directories remain');
+  }
   if (stopped) assert(!entries.includes('worker.sock'), 'Worker is still running');
-  for (const [database, query] of [
-    ['visitors/sessions', 'SELECT COUNT(*) n FROM slots'],
-    ['ai-trial', 'SELECT (SELECT COUNT(*) FROM visit_holds) + (SELECT COUNT(*) FROM inference WHERE input IS NULL OR output IS NULL) n'],
-  ]) {
+  const checks = allowActiveVisitors
+    ? [['ai-trial', 'SELECT COUNT(*) n FROM inference WHERE input IS NULL OR output IS NULL']]
+    : [
+        ['visitors/sessions', 'SELECT COUNT(*) n FROM slots'],
+        ['ai-trial', 'SELECT (SELECT COUNT(*) FROM visit_holds) + (SELECT COUNT(*) FROM inference WHERE input IS NULL OR output IS NULL) n'],
+      ];
+  for (const [database, query] of checks) {
     const db = new DatabaseSync(path.join(root, database + '.sqlite'), { readOnly: true });
     try {
       assert.equal(db.prepare(query).get().n, 0, 'Unsettled visits or planner receipts');
@@ -53,7 +58,7 @@ export function swap(current, candidate, backup) {
   }
 }
 
-export async function install(action, previous, next, archiveHash, id) {
+export async function install(action, previous, next, archiveHash, id, allowActiveVisitors = false) {
   for (const hash of [previous, next, archiveHash]) assert.match(hash, /^[a-f0-9]{64}$/);
   assert.match(id, /^[0-9a-f-]{36}$/);
   const current = '/home/sprite/visitor-access';
@@ -65,12 +70,12 @@ export async function install(action, previous, next, archiveHash, id) {
   const root = '/home/sprite/.countershot-demo';
   if (action === 'rollback') {
     verifyDemoPackage(backup, previous);
-    requireIdle(root, true);
+    requireIdle(root, true, allowActiveVisitors);
     swap(current, backup, stage);
     return;
   }
   verifyDemoPackage(current, previous);
-  requireIdle(root, action === 'activate');
+  requireIdle(root, action === 'activate', allowActiveVisitors);
   if (action === 'check') return;
   if (action === 'stage') {
     assert.equal(digest('runtime.sha256'), '8a7b998728018940544c1a1e7094a1bbc1e207a507bc8ac8728ae7135efce08f');
@@ -91,7 +96,7 @@ export async function install(action, previous, next, archiveHash, id) {
     verifyDemoPackage(stage, next);
     const { verifyQueryFiles } = await import('./dist/server/demo/query.js');
     verifyQueryFiles(path.join(stage, 'query'), JSON.parse(fs.readFileSync('dist/linux/query-files.json')));
-    requireIdle(root, false);
+    requireIdle(root, false, allowActiveVisitors);
     return;
   }
   assert.equal(action, 'activate');

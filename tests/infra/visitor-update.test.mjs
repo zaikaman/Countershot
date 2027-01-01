@@ -91,6 +91,24 @@ test('operator shutdown, residual work, a running worker or unsettled charges pr
     assert.throws(() => requireIdle(root, false));
     meter.exec('UPDATE inference SET output=2');
     requireIdle(root, true);
+    // Opt-in restart allows existing visitor directories, slots and holds,
+    // while still blocking operator shutdown, a running worker or unsettled inference.
+    const active = path.join(visits, 'visit-live');
+    fs.mkdirSync(active);
+    sessions.prepare('INSERT INTO slots VALUES(?)').run('open');
+    meter.exec('INSERT INTO visit_holds VALUES(2)');
+    assert.throws(() => requireIdle(root, true, false));
+    requireIdle(root, true, true);
+    for (const name of ['STOP', 'worker.sock']) {
+      const item = path.join(visits, name);
+      fs.writeFileSync(item, '');
+      assert.throws(() => requireIdle(root, true, true));
+      fs.unlinkSync(item);
+    }
+    meter.exec('INSERT INTO inference VALUES(13,NULL)');
+    assert.throws(() => requireIdle(root, true, true));
+    meter.exec('UPDATE inference SET output=3 WHERE input=13');
+    requireIdle(root, true, true);
   } finally {
     sessions.close();
     meter.close();
