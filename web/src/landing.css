@@ -230,7 +230,8 @@
     .both-sides > :not(.still-pair) {
       animation: caption-rise linear both;
       animation-timeline: --jump;
-      animation-range: contain 59% contain 100%;
+      /* Finish before scrollIntoView rounds the section's fractional offset. */
+      animation-range: contain 59% contain 99%;
     }
     .jump-shot { animation-name: frame-jump; }
     .reaction-shot { animation-name: frame-friends; }

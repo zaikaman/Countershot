@@ -53,7 +53,7 @@ function Example() {
   return (
     <section className="example" id="example" aria-labelledby="example-title">
       <h2 id="example-title">Who started counting early?</h2>
-      <p>Watch the parents and the family in the same eight seconds before the reveal.</p>
+      <p>Example from the countdown. Watch the parents and the family in the same eight seconds before the reveal.</p>
       <div className="preview">
         <video
           playsInline
@@ -100,6 +100,7 @@ function Example() {
           <span className="cs-tabular">{time.toFixed(1)} / 8 s</span>
         </div>
       </div>
+      <p>In Try Countershot, mark the pop and search by sound. Then play both roles in a wedding wish. Alex waits for a recording and Jo chooses the exact seconds to share.</p>
     </section>
   );
 }
@@ -139,14 +140,30 @@ export function Landing({
   useEffect(() => {
     if (!demoOrigin) return;
     const controller = new AbortController();
-    fetch('/demo-status', { credentials: 'omit', redirect: 'error', signal: controller.signal })
-      .then(async (res) => {
+    let wake: number | undefined;
+    async function probe(first: boolean) {
+      try {
+        const res = await fetch('/demo-status', {
+          credentials: 'omit', redirect: 'error',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
+        });
         if (!res.ok) throw Error();
         const data = await res.json();
-        if (!controller.signal.aborted) setAvailability(data.availability);
-      })
-      .catch(() => { if (!controller.signal.aborted) setAvailability('unavailable'); });
-    return () => controller.abort();
+        if (controller.signal.aborted) return;
+        // A suspended visitor can briefly fail readiness. Recheck only the
+        // public probe, never an admission, upload or planning request.
+        if (first && data.availability === 'unavailable') {
+          wake = window.setTimeout(() => void probe(false), 1500);
+        } else setAvailability(data.availability);
+      } catch {
+        if (!controller.signal.aborted) setAvailability('unavailable');
+      }
+    }
+    void probe(true);
+    return () => {
+      controller.abort();
+      window.clearTimeout(wake);
+    };
   }, [attempt, demoOrigin]);
   const available = availability === 'available';
   const canResume = ['full', 'cleaning', 'limited'].includes(availability);
@@ -175,7 +192,7 @@ export function Landing({
           <h1>See what<br />you <span>missed.
             <Underline />
           </span></h1>
-          <p>Match videos by sound and watch the same moment from two angles, in sync.</p>
+          <p>Mark a moment. Countershot checks new videos for matching sound while you’re away. Watch both angles in sync.</p>
           <div className="cover-actions">
             {demoOrigin && (available || canResume) ? (
               <a className="cs-button ts-button" href={demoOrigin} rel="noreferrer" referrerPolicy="no-referrer">
@@ -197,7 +214,7 @@ export function Landing({
                     <>
                       {availability === 'full' ? 'All sample spaces are in use.' :
                         availability === 'cleaning' ? 'We’re clearing a sample space.' : 'New visits are paused.'}
-                      {' '}You can still reopen your visit.
+                      {' '}Reopen your visit in this browser or watch the example.
                     </>
                   ) : 'The sample is unavailable.'}
                   {' '}<button onClick={() => { setAvailability('checking'); retry(attempt + 1); }}>Check again</button>
@@ -224,7 +241,7 @@ export function Landing({
               ],
               [
                 'Choose a few seconds',
-                'Pause on a sound both cameras caught. Countershot lines up the recordings.',
+                'Mark a sound both cameras caught. Save a wish to check later recordings. Your question is a personal note.',
               ],
               [
                 'Watch together',

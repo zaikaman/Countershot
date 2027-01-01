@@ -379,6 +379,9 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
         .getByRole('button', { name: 'Add to Box' })
         .click();
       expect((await added).status()).toBe(202);
+      await expect(page.getByText(/The check can continue with this tab closed/)).toBeVisible();
+      await expect(page.locator('.demo-result time')).toHaveAttribute('datetime',
+        (await page.locator('.demo-expiry:visible time').getAttribute('datetime'))!);
       await page.close();
       expect(context.pages()).toHaveLength(0);
       const closed = Date.now();
@@ -417,6 +420,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     await page.screenshot({ path: info.outputPath('compared.jpg'), scale: 'css', animations: 'disabled' });
     await page.keyboard.press('Escape');
     await expect(progress).toBeFocused();
+    await expect(page.getByText(/The sound lined up. Only Jo/)).toBeVisible();
     await page.getByRole('link', { name: 'Open inbox' }).click();
     await expect(page.getByText('Private proposal for Alex')).toHaveCount(1);
     await page.getByRole('button', { name: 'Inspect privately' }).click();
@@ -456,7 +460,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       await page.getByRole('button', { name: 'Share 6 seconds with Alex' }).click();
       await expect(page.getByRole('button', { name: 'Revoke access' })).toBeVisible();
       await page.getByRole('button', { name: 'Watch as Alex' }).click();
-      await expect(page.getByText(/found the moment in the background.*6 seconds/)).toBeVisible();
+      await expect(page.getByText(/sound lined up when a recording arrived.*6 seconds/)).toBeVisible();
       await page.getByRole('button', { name: 'Show both sides' }).click();
       const player = page.getByRole('dialog', { name: 'Both sides' });
       await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();

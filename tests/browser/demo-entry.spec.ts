@@ -151,10 +151,14 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     front.on('request', app.app);
     await page.route('**/demo-status', (route) => route.abort());
     await page.goto(ownerOrigin);
+    await expect(page.locator('.cover-copy')).toContainText('checks new videos for matching sound while you’re away');
+    await expect(page.locator('.cover-copy')).toContainText('Watch both angles in sync.');
+    await expect(page.locator('.cover video')).toHaveCount(0);
     await expect(page.locator('.cover').getByRole('status')).toContainText('sample is unavailable');
     await expect(page.getByRole('link', { name: 'Try Countershot' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Try Countershot' })).toBeDisabled();
     await page.unroute('**/demo-status');
+    await page.route('**/demo-status', route => route.fulfill({ json: { availability: 'unavailable' } }), { times: 1 });
     await page.getByRole('button', { name: 'Check again' }).click();
     const signup = page.locator('.cover').getByRole('link', { name: 'Create account' });
     await expect(signup).toHaveAttribute('href', '/signup');
@@ -162,6 +166,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(entry).toBeInViewport();
     await expect(entry).toHaveAttribute('href', sampleOrigin);
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
+    await expect(page.locator('.sample-note')).toContainText('No sign-up or uploads needed');
     await entry.press('Enter');
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
@@ -252,6 +257,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect.poll(() => reveal.locator('video').evaluateAll(vs => vs.every(v => (v as HTMLVideoElement).muted))).toBe(true);
     await expect(reveal.getByText(/Balloon pops/)).toBeVisible({ timeout: 8000 });
     await expect(reveal.getByRole('link', { name: 'Open the wedding wish' })).toBeInViewport({ ratio: 1 });
+    await expect(reveal.getByRole('heading', { name: 'What if the other camera arrives later?' })).toBeVisible();
     if (info.project.use.isMobile) {
       const phone = page.viewportSize()!;
       await page.setViewportSize({ width: 360, height: 780 });
@@ -441,8 +447,9 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await switchRole.click();
     const addButtons = fresh.getByRole('button', { name: 'Add to Box' });
     await expect(addButtons).toHaveCount(2);
-    await expect(fresh.getByText(/You’re Jo now/)).toContainText('Garden camera');
-    await expect(fresh.getByRole('article', { name: 'Garden camera' }).getByRole('button')).toHaveClass(/\bcs-button--primary\b/);
+    await expect(fresh.getByText(/You’re Jo now/)).toContainText('Before the countdown');
+    await expect(fresh.getByRole('article', { name: 'Before the countdown' }).getByRole('button')).toHaveClass(/\bcs-button--primary\b/);
+    await expect(fresh.getByRole('article', { name: 'Garden camera' }).getByRole('button')).toHaveClass(/\bcs-button--secondary\b/);
     await expect(addButtons.nth(0)).toHaveClass(/\bcs-button--primary\b/);
     await expect(addButtons.nth(1)).toHaveClass(/\bcs-button--secondary\b/);
     await expect(addButtons.nth(1)).toBeEnabled();
@@ -470,8 +477,12 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       await expect(stranger.page.getByText(/All sample spaces are in use/)).toBeVisible();
       await expect(stranger.page.getByRole('button', { name: 'Check again' })).toBeVisible();
       await expect(stranger.page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+      await stranger.page.locator('.cover').getByRole('link', { name: 'Watch example' }).click();
+      await expect(stranger.page.getByRole('dialog')).toContainText('Example from the countdown');
+      await stranger.page.keyboard.press('Escape');
       await stranger.page.goto(sampleOrigin);
       await expect(stranger.page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(stranger.page.getByRole('status')).toContainText('Try again around');
     } finally {
       await stranger.close();
     }
@@ -510,6 +521,92 @@ test('Try Countershot opens a separate populated visit and resumes without passi
   }
 });
 
+test('the optional harder recording needs its own consent and keeps the original reveal', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-challenge-'));
+  const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 1);
+  const requests: string[] = [];
+  page.on('request', r => requests.push(new URL(r.url()).pathname));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const link = (name: string) => page.getByRole('link', { name, exact: true });
+  const consent = page.getByRole('checkbox', { name: /Allow a third-party/ });
+  const search = button('Search my library');
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(demo.origin);
+    await button('Skip tour').click();
+    await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
+    expect(requests.filter(p => p === '/api/demo/start')).toHaveLength(1);
+    expect(requests.filter(p => p === '/api/solo')).toHaveLength(1);
+    expect(requests).not.toContain('/api/events');
+    await button('Skip to search').click();
+    await page.getByLabel('Your question').fill('Who jumped first?');
+    await expect(consent).toBeVisible({ timeout: 20000 });
+    await consent.check();
+    await search.click();
+    await expect(page.locator('.sample-found')).toContainText(/\d+ sound landmarks/);
+    await button('Show both sides').click();
+    await button('Jump to chosen moment').click();
+    const harder = link('Try a harder recording');
+    await expect(harder).toBeVisible({ timeout: 10000 });
+    await page.route('**/api/recordings/*/media*', route => route.abort());
+    await harder.press('Enter');
+    await expect(page.getByLabel('Your recording, After the pop')).toBeVisible();
+    await expect(button('Retry video')).toBeVisible();
+    await page.unroute('**/api/recordings/*/media*');
+    await button('Retry video').click();
+    await expect(button('Retry video')).toHaveCount(0);
+    await expect(consent).not.toBeChecked();
+    await expect(page.getByRole('slider', { name: 'Mark an instant' })).toHaveValue('4300');
+    await expect(search).toBeDisabled();
+    await expect(page.locator('.discovery-side video')).toHaveCount(0);
+    expect(requests.filter(p => p === '/api/solo/search')).toHaveLength(1);
+    await page.route('**/api/solo/search', route => route.abort(), { times: 1 });
+    await consent.check();
+    await search.click();
+    await expect(page.locator('.solo-panel [role=alert]')).toBeVisible();
+    await expect(page.locator('.solo-panel [role=alert]')).toContainText('Connection interrupted');
+    await expect(button('Show both sides')).toHaveCount(0);
+    await expect(consent).not.toBeChecked();
+    await page.route('**/api/solo/search', route => route.fulfill({
+      status: 503, json: { code: 'service_unavailable', message: 'The search agent is unavailable.',
+        action: 'No comparison ran. Try again later.' },
+    }), { times: 1 });
+    await consent.check();
+    await search.click();
+    await expect(page.locator('.solo-panel [role=alert]')).toContainText('No comparison ran');
+    await expect(button('Show both sides')).toHaveCount(0);
+    await expect(consent).not.toBeChecked();
+    await consent.check();
+    const response = page.waitForResponse('**/api/solo/search');
+    await search.dblclick();
+    const checked = await response;
+    expect(checked.request().postDataJSON()).toMatchObject({ instantMs: 4300, startMs: 0, endMs: 8000 });
+    expect(await checked.json()).toMatchObject({ status: 'ambiguous', match: null });
+    await expect(page.getByText(/Countershot couldn’t verify which one was right/)).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 460 });
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await scale.evaluate(node => node.remove());
+    await page.emulateMedia({ forcedColors: 'none' });
+    await page.setViewportSize(info.project.use.viewport!);
+    await expect(button('Show both sides')).toHaveCount(0);
+    await expect(link('Open the wedding wish')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('challenge.png'), fullPage: true, scale: 'css' });
+    await link('Back to the reveal').click();
+    await expect(page.getByLabel('Your question')).toHaveValue('Who jumped first?');
+    await expect(button('Show both sides')).toBeVisible();
+    expect(requests.filter(p => p === '/api/solo/search')).toHaveLength(4);
+    await link('Open the wedding wish').click();
+    await expect(page.getByText(/You play both roles/)).toBeVisible();
+    await expect(button('Add recordings as Jo')).toBeVisible();
+  } finally {
+    await demo.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
 test('a late visitor poll cannot restore a previous role or an expired visit', async ({ page }, info) => {
   test.setTimeout(45000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-rotation-'));
@@ -536,6 +633,8 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
       .toBeVisible({ timeout: 15000 });
     await page.reload();
     await expect(page.getByText(/Latest check/)).toBeVisible();
+    await expect(page.locator('.demo-result')).toContainText('Before the countdown');
+    await expect(page.locator('.demo-result')).toContainText('Compared 1 recording');
     await expect(page.getByText(/Local test with simulated storage/)).toBeVisible();
     const history = page.getByRole('button', { name: 'How the search is going' });
     await history.press('Enter');

@@ -24,6 +24,7 @@ export async function preparedLibrary(
   const board = media.files.find((f) => path.basename(f.privatePath) === 'seat-02.mp4')!;
   const catalogFiles = [...media.files, ...media.visitor.files];
   const clue = media.visitor.files.find(f => path.basename(f.privatePath) === 'clue.mp4')!;
+  const later = media.visitor.files.find(f => path.basename(f.privatePath) === 'balloon.mp4')!;
   const { samples } = await extractPcmWindow(clue.privatePath, 0, clue.durationMs);
   const peaks = Array.from({ length: 120 }, (_, i) => {
     let high = 0;
@@ -153,7 +154,9 @@ export async function preparedLibrary(
       },
       catalog(user: string) {
         const all = list(user);
+        const challenge = user === 'a' && all.find(v => v.sha256 === later.sha256);
         return {
+          challenge: challenge ? { versionId: challenge.versionId, instantMs: later.selectedMs } : undefined,
           feature: user === 'a' ? {
             versionId: all.find((v) => v.sha256 === clue.sha256)!.versionId,
             question: 'Who jumped at the pop?',

@@ -31,7 +31,7 @@ Open [countershot.fly.dev](https://countershot.fly.dev/) and choose **Try Counte
 
 ![The big reveal in Alex’s workspace. A red mark sits under the parents’ recording and the prompt asks who jumped at the pop.](docs/readme/countdown.jpg)
 
-**Try to make it fail.** In **Library**, look for **After the pop**, open **Find another angle** and search that selection. It's the same celebration, but the timing evidence is ambiguous. You should get no playable second angle. The [media test](tests/integration/demo-service.test.ts) also checks that a second ID for the same file cannot count as another camera.
+**Try to make it fail.** Choose **Try a harder recording** after playback. Allow planning and search the first eight seconds of **After the pop**. Several timings can fit. The library’s midpoint selection has too little distinct sound. Neither result unlocks a second angle. Return to the reveal or open the wedding wish. The [media test](tests/integration/demo-service.test.ts) also checks that a second ID for the same file cannot count as another camera.
 
 The hosted demo has five spaces and each visit lasts an hour. Return in the same browser profile before the displayed expiry. If all spaces are busy, use the retry time, choose **Watch example** on the homepage for a short preview, or [run locally](#run-countershot-locally). Use **Reset sample** when you're done.
 

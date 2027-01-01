@@ -106,7 +106,12 @@ for (const fault of ['omitted', 'expand', 'decoy', 'stale', 'partial', 'page', '
     const result = await check();
     assert.equal(result.state, ['ok', 'expand'].includes(fault) ? 'review' : 'incomplete');
     assert.equal((await a('collection/search')).status, 404);
-    const status = await ok<{ state: string }>(b('collection/search'));
+    const { verifiedAt, ...status } = await ok<{ state: string; verifiedAt: string | null }>(b('collection/search'));
+    // Valid ISO milliseconds can equal the private fixture file ID (555).
+    if (verifiedAt !== null) {
+      assert.equal(verifiedAt, new Date(verifiedAt).toISOString());
+      assert.ok(db.prepare('SELECT 1 FROM search_generations WHERE verified_at=?').get(verifiedAt));
+    }
     assert.doesNotMatch(JSON.stringify(status), /gateway|namespace|90210|sparse|dense|555/);
     assert.equal(state.calls.filter((c) => c.name === 'upsert').length, 1);
     if (fault === 'ok' || fault === 'expand') {

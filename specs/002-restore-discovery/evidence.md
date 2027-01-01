@@ -1,5 +1,30 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Hack-mas judge journey follow-up
+
+1 January 2027 UTC, main based on `91580b5`. The X post would not load. Used the README stills and the current rendered journey, including the tour, countdown, family reveal and private wedding review. No changes to recordings, thresholds, providers, leases or admission limits. Chrome on Windows with desktop and emulated phone layouts, no physical handset. Redacted captures and timing records are outside the repository.
+
+Two local production-build passes with real media and simulated planning, Box and Pinecone. Each pair below is cold then warm in milliseconds, one observation per condition. Fresh Chrome context, then another visit with the browser cache retained. The cold entry includes dismissing the first tour. Each resume reloads the existing wish. Times include Playwright control waits. No human speed estimate.
+
+| From action to visible result | Before | Candidate |
+| --- | --- | --- |
+| Home to headline | 146 / 144 | 147 / 128 |
+| Try to usable countdown | 1588 / 1717 | 1649 / 1561 |
+| Try to playable frame | 1603 / 1732 | 1666 / 1573 |
+| Show both sides to both playing | 232 / 117 | 195 / 113 |
+| Open wedding wish to role action | 129 / 124 | 128 / 116 |
+| Reload to role action | 143 / 129 | 101 / 97 |
+
+Through the first frame, one start and one original media request in each run. Initial API calls fell from five to two by removing an immediate status read, a duplicate library read and the unrelated events request. Cold entry varied and was slightly slower in this pair. No general latency claim. Checked 320, 390, 768, 1024 and 1440 px. The two views fit their frames and one supplied sound. Forced colors, keyboard, reduced motion, short viewports and enlarged text covered in browser checks.
+
+At 16:52 UTC an automated walkthrough from Try through Alex’s wedding playback took 36.6 s including the optional challenge and a 4.5 s closed-tab wait. The pop matched 14 landmarks at 350 ms. The first eight seconds of After the pop at the manifest’s 4.3 s mark were ambiguous. A separate midpoint comparison had weak evidence. Neither returned a match. The wrong arrival stayed inconclusive. Garden camera finished at 16:53:00.227 after tab close at 16:52:59.753 and before return at 16:53:04.313. Jo watched, confirmed and shared seconds 4–10. The six-second render played for Alex. A second tab’s role change removed the active player in 1094 ms. Jo revoked, then Alex and another profile got 404 on the old URL. Both visits reset. No JavaScript errors. The walkthrough transferred about 19.3 MB of completed media responses including the example and previews. Cancelled requests during seeks and navigation are separate.
+
+All 10 demo service integration checks passed, including per-visit challenge versions, denial to Jo, approval boundaries, admission and independent media comparisons. Focused desktop and phone checks passed for the original journey, reset, interruptions, delayed role responses, both arrival orders and the optional challenge. Final clean results and production identities belong in the release receipt.
+
+The affected run passed 16 integration and 109 of 112 browser checks. Closing camera search lost the account speech selection on both layouts. The phone landing caption stopped fractionally short of full opacity. Kept the account picker mounted and ended the caption animation just before the scroll target. All six targeted retests passed across both layouts, including the visitor challenge.
+
+The first clean run stopped when T199 mistook an ISO timestamp ending in .555Z for the private Box fixture ID. Verified the timestamp against the database separately and retained the disclosure assertion across all remaining fields. All seven scoped search cases passed on retest. A second local walk also confirmed that another profile got 404 while the original approval was still valid.
+
 ## Guided sample and workspace
 
 Tour scrollbar follow-up on 1 January 2027. In Chrome at 1536 × 864 with a 1.25 device scale factor, the arrow on “Use the red mark” added 10 px of horizontal overflow. Removing it from layout reduced overflow to zero at all seven tested sizes, including 390 × 844 and 320 × 220. With native scrollbars enabled the shortest viewport retained vertical scrolling. Both web builds, focused lint and four desktop and emulated phone tour cases passed locally. Affected analysis selected all browser specs, so this check used the two affected journeys.

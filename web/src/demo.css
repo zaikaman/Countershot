@@ -492,7 +492,8 @@ main > .next-memory { margin: 0 0 .5rem; }
   .next-memory h2 { font-size: 1.18rem; }
   .next-memory video { aspect-ratio: 1.15; }
   .next-memory button { margin: -.45rem -.35rem 0 0; }
-  .cs-duet:has(.next-memory) .cs-pictures video { height: clamp(7rem, 17dvh, 12rem); }
+  .cs-duet:has(.next-memory) .cs-pictures video { height: clamp(5rem, 14dvh, 10rem); }
+  .cs-duet .demo-challenge { font-size: .92rem; }
   .cs-duet:has(.next-memory) .cs-shared-caption:empty { display:none; }
   .cs-duet:has(.next-memory) .cs-transport-row .cs-button { flex: 1 1 auto; min-width: 0; }
   .cs-duet:has(.next-memory) .cs-transport-row input { flex-basis: 100%; }
@@ -543,3 +544,8 @@ main > .next-memory { margin: 0 0 .5rem; }
   line-height: 1.45;
 }
 .demo-result :is(h2, p) { margin: 0; }
+.demo-returns { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.demo .demo-challenge { display: inline-flex; margin-top: .4rem; }
+.cs-duet .demo-link { color: #d7e2ff; justify-content: center; margin: 0; }
+.demo .demo-link:hover { text-decoration: underline; }
+.demo-result time { font-variant-numeric: tabular-nums; }

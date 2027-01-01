@@ -51,6 +51,11 @@ test('cleared discovery, waiting and review windows have independent camera evid
     const window = { startMs: 1000, instantMs: 6300, endMs: 9000 };
     const wrong = await findAngle(clue, [other], window, guard);
     assert.equal(wrong.match, null);
+    const challenge = { startMs: 0, instantMs: 4300, endMs: 8000 };
+    const library = [clue, guess, await index('seat-02'), await index('room-01'), await index('room-02')];
+    assert.deepEqual(await findAngle(other, library, challenge, guard), { status: 'ambiguous', match: null });
+    assert.deepEqual(await findAngle(other, library, { startMs: 3000, instantMs: 7000, endMs: 11000 }, guard),
+      { status: 'weak', match: null });
     const { match } = await findAngle(clue, [other, guess], window, guard);
     assert.equal(match?.targetVersionId, 'guess');
     // The independently measured pop in the second track trails the first by about 342 ms.
@@ -106,7 +111,10 @@ type Session = DemoProgress & {
   csrf: string;
   choices: { preview: string }[];
   event: { recordingId: string; versionId: string }[];
-  catalog: { recordings: { recordingId: string; versionId: string }[] };
+  catalog: {
+    recordings: { recordingId: string; versionId: string; perspectiveLabel: string }[];
+    challenge?: { versionId: string; instantMs: number };
+  };
 }
 
 test('two independent visitors, no arbitrary input, stale role and reset, and no access to another visitor’s media', async (t) => {
@@ -175,6 +183,11 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/reset', one.cookie, two.csrf, {})).status, 403);
   assert.equal((await call('demo/reset', one.cookie, one.csrf, {}, 'https://invalid.example')).status, 403);
   assert.equal(one.catalog.recordings.length, 6);
+  assert.deepEqual(one.catalog.challenge, {
+    versionId: one.catalog.recordings.find(item => item.perspectiveLabel === 'After the pop')!.versionId,
+    instantMs: 4300,
+  });
+  assert.notEqual(one.catalog.challenge?.versionId, two.catalog.challenge?.versionId);
   for (const item of [one.event[0]!, ...one.catalog.recordings]) {
     const url = 'recordings/' + item.recordingId + '/media?version=' + item.versionId;
     assert.equal((await call(url, two.cookie)).status, 403);
@@ -186,6 +199,7 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal((await call('demo/reset', one.cookie, one.csrf, {})).status, 403);
   const switched = await start(one.cookie);
   assert.equal(switched.catalog.recordings.length, 2);
+  assert.equal(switched.catalog.challenge, undefined);
   assert.equal((await call('demo/add', switched.cookie, switched.csrf, { choice: 'guess' })).status, 403);
   for (const v of one.catalog.recordings) {
     assert.equal((await call('recordings/' + v.recordingId + '/media?version=' + v.versionId, switched.cookie)).status, 403);

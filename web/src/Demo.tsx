@@ -9,7 +9,7 @@ import { Tour } from './Tour';
 import { RecordingList } from './RecordingList';
 import type { RecordingItem } from './Library';
 import type { CaptionCue } from './Captions';
-import { Solo, type SampleMoment } from './Solo';
+import { Solo, type SampleMoment, type SampleReplay } from './Solo';
 import { resumeVersion } from './discovery-position';
 import { Events } from './Events';
 import { useEvents } from './useEvents';
@@ -29,17 +29,22 @@ type Sample = DemoProgress & {
   csrf: string;
   expiry: number;
   pairAlias: string;
-  catalog: { feature?: SampleMoment; recordings: RecordingItem[]; tracks: Record<string, CaptionCue[]> };
+  catalog: {
+    feature?: SampleMoment;
+    challenge?: { versionId: string; instantMs: number };
+    recordings: RecordingItem[];
+    tracks: Record<string, CaptionCue[]>;
+  };
   event: (RecordingItem & { cues: CaptionCue[] })[];
   choices: { id: string; label: string; preview: string }[];
 }
 
-const pages = ['home', 'reveal', 'discoveries', 'recordings', 'events', 'wishes', 'inbox'];
+const pages = ['home', 'reveal', 'challenge', 'discoveries', 'recordings', 'events', 'wishes', 'inbox'];
 const time = (d: string | number) =>
   new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 function arrivalStatus(job: DemoCheck) {
   if (job.status === 'cancelled') return 'Check cancelled.';
-  if (job.status === 'failed_permanent') return 'The check could not finish.';
+  if (job.status === 'failed_permanent') return 'The check could not finish. Open search activity for details.';
   if (job.status === 'paused') return 'Check paused. Jo can retry.';
   if (job.retry && job.attempt > 0) return 'Check interrupted. Retry due ' + time(job.retry);
   if (job.status !== 'completed') {
@@ -48,10 +53,10 @@ function arrivalStatus(job: DemoCheck) {
   }
   if (job.outcome === 'review')
     return 'Sent for private review' + (job.checked ? ' at ' + time(job.checked) : '') + '.';
-  if (job.outcome === 'no_open_wish') return 'Added to Box. No open wish to check.';
+  if (job.outcome === 'no_open_wish') return 'No open wish to check.';
   if (job.reason === 'ambiguous') return 'Several timings fit. No clear match yet.';
   if (job.reason === 'no_match') return 'No matching sound found.';
-  return 'Check finished.';
+  return 'Check finished. Timing evidence is unavailable.';
 }
 const explain = (e: unknown) =>
   e instanceof ClientApiError
@@ -168,6 +173,7 @@ export function Demo() {
             <button className="cs-button cs-button--primary" onClick={() => location.reload()}>
               Try again
             </button>
+            {accountOrigin() && <a className="demo-link" href={accountOrigin() + '/#example'} rel="noreferrer">Watch example</a>}
             <ReturnLink />
           </>
         )}
@@ -232,8 +238,8 @@ function NextMemory({ recording, dismiss }: {
       <video muted playsInline preload="metadata" aria-hidden="true"
         src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
       <div>
-        <h2>Try a wedding wish</h2>
-        <p>Alex saved a search. Switch to Jo to add a video and decide what to share.</p>
+        <h2>What if the other camera arrives later?</h2>
+        <p>Alex saved a wedding moment. Countershot is still looking for the other angle.</p>
       </div>
       <a className="cs-button" href="#wishes">Open the wedding wish</a>
       <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
@@ -273,7 +279,7 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
                 <time dateTime={at}>{time(at)}</time>
               </div>
               <span className="history-outcome">{review && <Icon name="check" />}{result}</span>
-              {!!own?.comparedRecordings && (
+              {own?.comparedRecordings !== undefined && (
                 <span>Checked the timing of {own.comparedRecordings} {own.comparedRecordings === 1 ? 'recording' : 'recordings'}.</span>
               )}
               {details && (
@@ -293,7 +299,7 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
       </button>
       <p className="cs-note">
         <Icon name="lock" />
-        <span>{data.live ? 'Countershot checks the timing of sounds found with Pinecone.'
+        <span>{data.live ? 'Box supplies the recording. Pinecone suggests possible matches. Countershot checks whether the sounds line up.'
           : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</span>
       </p>
     </>
@@ -303,8 +309,10 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
 function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
   const [touring, setTouring] = useState(false);
   const continuation = useContinuation(data);
+  const [replay, rememberReplay] = useState<SampleReplay>();
   const [page, setPage] = useState(() =>
-    !location.hash && continuation.state === 'new' ? 'reveal' : here());
+    !location.hash && continuation.state === 'new' && data.role === 'a' &&
+    data.current === 'waiting' && !data.checks.length ? 'reveal' : here());
   // The opening controls arrive after the library request. Never start over
   // a loading error, a direct link, or a visit already doing other work.
   const firstOpening = useRef(!location.hash && page === 'reveal' && data.role === 'a' &&
@@ -325,8 +333,13 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const [closed, setClosed] = useState('');
   const drawing = page === 'events/drawing';
   const eventRoute = page.startsWith('events/') && !drawing;
-  const activePage = eventRoute || drawing ? 'events' : page === 'reveal' ? 'home' : page;
-  const events = useEvents(client, !closed, eventRoute || ['events', 'inbox', 'wishes'].includes(page));
+  const harderRecording = data.role === 'a'
+    ? data.catalog.recordings.find(item => item.versionId === data.catalog.challenge?.versionId) : undefined;
+  const challenge = page === 'challenge' ? harderRecording : undefined;
+  const activePage = eventRoute || drawing ? 'events' : page === 'reveal' ? 'home'
+    : page === 'challenge' ? 'discoveries' : page;
+  const events = useEvents(client, !closed && page !== 'reveal' && !challenge,
+    eventRoute || ['events', 'inbox', 'wishes'].includes(page));
   const group = events.home?.events.find((e) => e.id === data.prepared.id);
   const workshopPending = group?.reviews.filter((c) => c.state === 'pending').length;
   const [privatePending, setPrivatePending] = useState(0);
@@ -354,9 +367,13 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const person = ask ? 'Alex' : 'Jo';
   const other = ask ? 'Jo' : 'Alex';
   const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
-  const nextMemory = !checks.length && current === 'waiting' && feature && continuation.state !== 'dismissed' && (
-    <NextMemory recording={feature} dismiss={continuation.dismiss} />
+  const nextMemory = !checks.length && current === 'waiting' && feature && (
+    continuation.state === 'dismissed'
+      ? <a className="demo-link" href="#wishes">Wedding wish</a>
+      : <NextMemory recording={feature} dismiss={continuation.dismiss} />
   );
+  const harder = harderRecording &&
+    searches !== 0 && <a className="demo-link demo-challenge" href="#challenge">Try a harder recording</a>;
   useEffect(() => {
     const change = () => {
       const saved = libraryChoice.current ?? resume();
@@ -405,7 +422,8 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           return finish('You switched roles in another tab.');
         misses = 0;
         setBehind(false);
-        setProgress(next);
+        setProgress(previous => previous.current === next.current && previous.searches === next.searches &&
+          JSON.stringify(previous.checks) === JSON.stringify(next.checks) ? previous : next);
         setRefreshing(false);
       } catch (error) {
         if (!active || request !== sequence) return;
@@ -442,12 +460,11 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
     };
     window.addEventListener('pageshow', restored);
     document.addEventListener('visibilitychange', refresh);
-    const start = setTimeout(poll, 0),
-      interval = setInterval(poll, 3500);
+    // Admission already returned the current status for this role.
+    const interval = setInterval(poll, 3500);
     window.addEventListener('online', poll);
     return () => {
       active = false;
-      clearTimeout(start);
       clearTimeout(expire);
       clearInterval(interval);
       window.removeEventListener('online', poll);
@@ -511,18 +528,26 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const running = checks.find(c => c.status === 'queued' || c.status === 'leased');
   const paused = checks.find(c => c.status === 'paused');
   const recent = running ?? paused ?? checks.at(-1);
-  const remaining = data.choices.filter(c => !privateChecks.some(job => job.choice === c.id));
+  const receipt = privateChecks.find(check => check === recent);
+  const checkedLabel = data.choices.find(choice => choice.id === receipt?.choice)?.label;
+  const choices = data.choices.toSorted((a, b) =>
+    Number(b.label === 'Before the countdown') - Number(a.label === 'Before the countdown'));
+  const remaining = choices.filter(c => !privateChecks.some(job => job.choice === c.id));
   const waiting = !refreshing && current === 'waiting';
   const firstChoice = waiting && !checks.length ? remaining[0] : undefined;
   const suggestion = waiting && !running && !paused && remaining.length === 1 &&
     (recent?.reason === 'ambiguous' || recent?.reason === 'no_match') ? remaining[0]?.label : undefined;
   const summary = refreshing ? 'Updating the search…'
     : shared ? 'Jo shared a clip with Alex.'
-    : sentToReview ? 'A clip is ready for Jo’s private review.'
-    : current === 'closed' ? 'No open wish.'
-    : recent?.outcome === 'review' ? 'The previous review has ended. Other wishes are still open.'
+    : sentToReview ? 'The sound lined up. Only Jo can review the clip and choose what to share.'
+    : current === 'closed' ? 'No open wish. There’s no clip to play.'
+    : recent?.outcome === 'review' ? 'The previous review has ended. A wish is still open.'
     : recent ? arrivalStatus(recent) + (suggestion ? ' Try ' + suggestion + '.' : '')
     : '';
+  const queued = running && !refreshing && running.reason !== 'interrupted' && (
+    <p>The check can continue with this tab closed. Return in this browser before{' '}
+      <time dateTime={new Date(data.expiry).toISOString()}>{time(data.expiry)}</time>.</p>
+  );
   const timeline = checks.length > 0 && (
     <ActivityDialog label="How the search is going" title="Search activity">
       <SearchLog data={data} progress={progress} />
@@ -537,7 +562,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           {!sentToReview && !shared && <p>{current === 'closed'
             ? 'Adding a recording won’t reopen a wish.'
             : firstChoice
-              ? <>You’re Jo now. Try <strong>Add to Box</strong> on {firstChoice.label} to check Alex’s wish. Alex sees only the seconds you share.</>
+              ? <>You’re Jo now. Start with <strong>{firstChoice.label}</strong>. Choose Add to Box to check the sound against Alex’s wish. Alex sees only the seconds you share.</>
               : 'We check new Box videos against saved wishes. Alex sees only the seconds you share.'}</p>}
           {!data.live && <small>Local test with simulated storage, search and planning.</small>}
         </>
@@ -545,11 +570,19 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
       <div className="demo-result" role="status" aria-atomic="true">
-        {summary && <p>{recent && !shared && !sentToReview && waiting && <strong className="latest-label">Latest check</strong>}{summary}</p>}
+        {summary && <p>
+          {recent && waiting && <strong className="latest-label">Latest check{checkedLabel && ' · ' + checkedLabel}</strong>}
+          {summary}
+        </p>}
+        {receipt?.comparedRecordings !== undefined && (waiting || (sentToReview && receipt.outcome === 'review')) &&
+          <p>Compared {receipt.comparedRecordings} {receipt.comparedRecordings === 1 ? 'recording' : 'recordings'}
+            {receipt.checked && <> at <time dateTime={receipt.checked}>{time(receipt.checked)}</time></>}.</p>}
+        {queued}
       </div>
       {sentToReview && <a className="cs-button cs-button--primary" href="#inbox">Open inbox</a>}
-      {shared && changeView('Watch as Alex', 'wishes')}
-      {data.choices.map((c) => {
+      {shared && <>{changeView('Watch as Alex', 'wishes')}<a className="demo-link" href="#inbox">Manage shared clips</a></>}
+      {current === 'closed' && <a className="demo-link" href="#inbox">Check sharing history</a>}
+      {choices.map((c) => {
         const job = privateChecks.find((j) => j.choice === c.id);
         const primary = waiting && !running && (!paused || job?.status === 'paused') && (!firstChoice || c === firstChoice);
         return (
@@ -578,7 +611,6 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           </article>
         );
       })}
-      {running && <p>Return in this browser before {time(data.expiry)} to see the result.</p>}
       {timeline}
     </section>
   );
@@ -605,8 +637,9 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       initial={data.initial}
       preparedAction={(wish) => {
         if (wish.state === 'ready' && wish.release) {
-          const automatic = wish.history.some(h => h.outcome === 'review' && (h.trigger === 'arrival' || h.trigger === 'scheduled'));
-          return <p>{automatic ? 'Countershot found the moment in the background.' : 'The sound lined up.'}{' '}
+          const trigger = wish.history.findLast(h => h.outcome === 'review')?.trigger;
+          return <p>{trigger === 'arrival' ? 'The sound lined up when a recording arrived.'
+            : trigger === 'scheduled' ? 'A scheduled check matched the sound.' : 'The sound lined up.'}{' '}
             Jo chose to share just {wish.release.durationMs / 1000} {wish.release.durationMs === 1000 ? 'second' : 'seconds'} with Alex.</p>;
         }
         if (wish.state === 'review') return <>
@@ -616,9 +649,10 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         if (wish.state === 'paused' && paused) return changeView('Resume as Jo', 'events/drawing');
         if (!wish.keepLooking || !['waiting', 'incomplete'].includes(wish.state)) return null;
         return <>
-          {running || paused ? <p><strong className="latest-label">Latest check</strong>{arrivalStatus((running ?? paused)!)}</p>
-            : <p>Switch to Jo and add a wedding video. We’ll check Jo’s Box folder for Alex’s wish even with this tab closed.</p>}
-          {!running && changeView(paused ? 'Resume as Jo' : 'Add recordings as Jo', 'events/drawing')}
+          {recent && recent.outcome !== 'review' && <p><strong className="latest-label">Latest check</strong>{arrivalStatus(recent)}</p>}
+          {queued}
+          {!recent && <p>You play both roles. Switch to Jo to add a recording. Once queued, the check can continue even with this tab closed.</p>}
+          {!running && changeView(paused ? 'Resume as Jo' : recent ? 'View as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
       afterPlayback={<p className="wedding-finale">
@@ -864,18 +898,18 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           )}
           {activePage === 'home' && ask && opening && originalAngle && (
             <>
-              {(checks.length > 0 || sentToReview || shared) && (
+              {(checks.length > 0 || sentToReview || shared || current === 'closed') && (
                 <section className="demo-result" aria-label="The first look">
                   <h2>The first look</h2>
                   <p role="status">{summary}</p>
                   <a className="cs-button cs-button--primary" href="#wishes">
-                    {shared ? 'View shared moment' : 'Open the wedding wish'}
+                    {shared ? 'View shared moment' : current === 'closed' ? 'View wishes' : 'Open the wedding wish'}
                   </a>
                 </section>
               )}
               {page === 'home' ? (
                 <>
-                  {continuation.state === 'seen' && nextMemory}
+                  {continuation.state !== 'new' && nextMemory}
                   <Solo key="home" prepared page="home" name={person} client={client}
                     recordings={data.catalog.recordings} tracks={data.catalog.tracks} selected={selected}
                     choose={item => { libraryChoice.current = item; }}
@@ -886,9 +920,11 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                 </>
               ) : (
                 <Solo key="reveal" prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
-                  afterPlayback={nextMemory} onViewed={continuation.viewed} introRef={introReady}
+                  replay={replay} rememberReplay={rememberReplay}
+                  afterPlayback={<>{nextMemory}{harder}</>} onViewed={continuation.viewed} introRef={introReady}
                   client={client} page="home" name={person}>
-                  {continuation.state === 'seen' && nextMemory}
+                  {continuation.state !== 'new' && nextMemory}
+                  {harder}
                   <a className="demo-link" href="#home">Explore Alex’s home <Icon name="arrow" /></a>
                 </Solo>
               )}
@@ -917,18 +953,25 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                 }} />
             </>
           )}
-          {(page === 'discoveries' || page === 'wishes') && (
+          {(page === 'discoveries' || page === 'challenge' || page === 'wishes') && (
             <>
               <Solo
+                key={page}
+                challengeAt={challenge && data.catalog.challenge?.instantMs}
                 prepared
                 recordings={data.catalog.recordings}
                 tracks={data.catalog.tracks}
-                selected={selected}
+                selected={challenge ?? selected}
                 choose={choose}
                 client={client}
-                page={page}
+                page={activePage}
                 name={person}
-              />
+              >
+                {challenge && <div className="demo-returns">
+                  <a className="demo-link" href="#reveal">Back to the reveal</a>
+                  <a className="demo-link" href="#wishes">Open the wedding wish</a>
+                </div>}
+              </Solo>
             </>
           )}
           {page === 'inbox' && ask && wishes}

@@ -25,7 +25,20 @@ export interface SampleMoment {
   peaks: number[];
 }
 
+// Keep the last verified reveal in this visit only. Returning from the
+// challenge can replay it without another search or another planning charge.
+export interface SampleReplay {
+  selection: string;
+  value: SoloResult;
+  question: string;
+  at: number;
+  manual: [string, string] | null;
+}
+
 type Props = {
+  replay?: SampleReplay | undefined;
+  rememberReplay?: (result: SampleReplay) => void;
+  challengeAt?: number | undefined;
   children?: React.ReactNode;
   headerAction?: React.ReactNode;
   introRef?: React.Ref<HTMLDivElement>;
@@ -197,7 +210,7 @@ const explanations = {
   matched: 'The same sounds line up in another recording.',
   miss: 'No other angle yet. We can check new recordings as you add them.',
   weak: 'There’s too little distinct sound. Try a moment with voices or a sudden noise.',
-  ambiguous: 'More than one timing could fit. Pick a different sound nearby.',
+  ambiguous: 'More than one timing could fit. Countershot couldn’t verify which one was right. Try a different sound nearby.',
   copy: 'This looks like another edit of the same camera. Try a different recording.',
   incomplete: 'We couldn’t check every recording. Try the search again.',
 };
@@ -272,8 +285,9 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 
 export function Solo({
   client, page, recordings, selected, tracks, name, overview, choose, prepared, feature,
-  afterPlayback, onViewed, children, headerAction, introRef,
+  afterPlayback, onViewed, children, headerAction, introRef, replay, rememberReplay, challengeAt,
 }: Props) {
+  const challenge = challengeAt !== undefined;
   const { searches } = usePeople();
   const [state, setState] = useState<SoloState | null>(null);
   const [message, setMessage] = useState('');
@@ -281,17 +295,17 @@ export function Solo({
   const [busy, setBusy] = useState(false);
   const [play, setPlay] = useState<Session | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const [editingSearch, setEditingSearch] = useState(false);
+  const [editingSearch, setEditingSearch] = useState(challenge);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const [answer, setResult] = useState<
     { selection: string } & ({ value: SoloResult } | { error: string }) | null
-  >(null);
-  const [question, setQuestion] = useState(feature?.question ?? '');
-  const [started, setStarted] = useState(false);
+  >(replay ?? null);
+  const [question, setQuestion] = useState(replay?.question ?? feature?.question ?? '');
+  const [started, setStarted] = useState(!!replay);
   const [playhead, setPlayhead] = useState(feature?.startMs ?? 0);
   const [allowed, allow] = useState<string>();
   const [cursor, setCursor] = useState<{ version: string; ms: number }>();
-  const [manual, setManual] = useState<[string, string] | null>(null);
+  const [manual, setManual] = useState<[string, string] | null>(replay?.manual ?? null);
   const [broken, setBroken] = useState(false);
   const source = useRef<HTMLVideoElement>(null);
   const marker = useRef<HTMLInputElement>(null);
@@ -301,7 +315,8 @@ export function Solo({
   // supply the initial seek of a newly selected recording.
   const at = target && target.version === selected?.versionId
     ? target.at
-    : cursor && cursor.version === selected?.versionId ? cursor.ms : feature?.instantMs ?? initialMark(selected);
+    : cursor && cursor.version === selected?.versionId ? cursor.ms
+    : replay?.at ?? challengeAt ?? feature?.instantMs ?? initialMark(selected);
   function setAt(ms: number) {
     if (selected) setCursor({ version: selected.versionId, ms });
   }
@@ -356,15 +371,20 @@ export function Solo({
       if (!document.hidden) void load();
     };
     const start = setTimeout(refresh, 0);
-    const interval = setInterval(refresh, preparing ? 1500 : 10000);
     window.addEventListener('online', refresh);
     return () => {
       clearTimeout(start);
-      clearInterval(interval);
       window.removeEventListener('online', refresh);
       current.id++;
     };
-  }, [load, revision, preparing]);
+  }, [load, revision]);
+  useEffect(() => {
+    // Changing the cadence after the initial response must not repeat that read.
+    const interval = setInterval(() => {
+      if (!document.hidden) void load();
+    }, preparing ? 1500 : 10000);
+    return () => clearInterval(interval);
+  }, [load, preparing]);
 
   const find = (version: string) => recordings.find((r) => r.versionId === version);
   function watch(match: SoloMatch, fromSource = false, plan?: RecordedPlan) {
@@ -443,8 +463,11 @@ export function Solo({
     }
   }
   const duration = selected?.durationMs ?? 0;
-  const auto = feature && at >= feature.startMs && at < feature.endMs
-    ? feature.startMs : Math.max(0, Math.min(at - 4000, duration - 8000));
+  // Include the first exclamation in the challenge. Moving the mark restores
+  // ordinary automatic timing, and the visitor can always edit both bounds.
+  const auto = challenge && at === challengeAt && at < 8000 ? 0
+    : feature && at >= feature.startMs && at < feature.endMs
+      ? feature.startMs : Math.max(0, Math.min(at - 4000, duration - 8000));
   const startMs = manual ? Math.round(Number(manual[0]) * 1000) : auto;
   const endMs = manual ? Math.round(Number(manual[1]) * 1000) : Math.min(auto + 8000, duration);
   const selection = JSON.stringify([revision, selected?.versionId, at, startMs, endMs, question]);
@@ -503,6 +526,7 @@ export function Solo({
         },
       });
       setResult({ selection, value: data });
+      if (feature && data.match) rememberReplay?.({ selection, value: data, question, at, manual });
       if (data.wish) void load();
     } catch (err) {
       setResult({ selection, error: errorText(err) });
@@ -657,7 +681,7 @@ export function Solo({
       )}
       {state && (page === 'discoveries' || feature) && (
         <>
-          {!speechOnly && memoryFinder}
+          {!speechOnly && !challenge && memoryFinder}
           <div className={discovery ? 'discovery-layout' : undefined} data-searching={searchOpen}>
           {!selected ? (
             <div className="solo-start">
@@ -850,7 +874,7 @@ export function Solo({
                         <h2>Find the other camera</h2>
                         <p>{state.planner && allowed !== state.planner && !busy
                           ? 'Check the box if you agree to search.'
-                          : 'We’ll compare sounds near the red mark.'}</p>
+                          : 'We’ll compare sounds near the red mark.'} Your question is a personal note.</p>
                       </div>
                     )}
                     {searchOpen && !prepared && <>
@@ -866,7 +890,8 @@ export function Solo({
                     </h2>}
                     {prepared && !feature && searches !== 0 && (
                       <p>
-                        {prepared && selected.perspectiveLabel === 'Before the countdown'
+                        {challenge ? 'Can you line up another camera by sound? Try the first eight seconds after the pop.'
+                          : selected.perspectiveLabel === 'Before the countdown'
                           ? 'Someone started the countdown early. Can you spot them in another recording?'
                           : 'Pause on a sound both cameras caught.'}
                       </p>
@@ -874,8 +899,7 @@ export function Solo({
                     {searches === 0 && !busy ? (
                       !result?.match && (
                         <p role="status">
-                          No searches left this visit. You can still play matching moments below or{' '}
-                          <a href="#wishes">open your wishes</a>.
+                          No searches left this visit. You can still open <a href="#wishes">your wishes</a>.
                         </p>
                       )
                     ) : (
@@ -998,7 +1022,7 @@ export function Solo({
                     {matchedFeature ? (
                       <div role="status" className="sample-found">
                         <h2>Found the other angle.</h2>
-                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} lined up by sound. Watch the family as the balloon pops.</p>
+                        <p>{matchedFeature.supportCount} sound landmarks lined up across {sec(matchedFeature.endMs - matchedFeature.startMs)}. Watch the family as the balloon pops.</p>
                       </div>
                     ) : result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
                     {result?.strategy && !matchedFeature && (
@@ -1036,7 +1060,9 @@ export function Solo({
               </div>}
             </div>
           )}
-          <div className={discovery ? 'discovery-side' : undefined} hidden={searchOpen}>
+          {/* Keep account speech drafts and their recording picker mounted.
+              Only the sample can omit the entire hidden preview list. */}
+          {!challenge && !(prepared && searchOpen) && <div className={discovery ? 'discovery-side' : undefined} hidden={searchOpen}>
           {singleIntro && <div className="solo-panel">{introduction}</div>}
           {state.enabled && !feature && (selected || state.status === 'collection') && (
             <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches">
@@ -1132,7 +1158,7 @@ export function Solo({
               )}
             </div>
           )}
-          </div>
+          </div>}
           </div>
         </>
       )}

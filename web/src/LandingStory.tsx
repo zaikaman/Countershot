@@ -91,7 +91,7 @@ export function Story() {
       <section className="late-shot">
         <div>
           <h2>Still waiting for the other angle?</h2>
-          <p>Save a wish. We’ll check new recordings while you’re away.</p>
+          <p>Save a wish. If the sound lines up later, your friend chooses exactly which seconds to share.</p>
           <a href="#how">How it works</a>
         </div>
         <div className="late-prints" aria-hidden="true">
