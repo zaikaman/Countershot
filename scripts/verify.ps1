@@ -92,7 +92,9 @@ $env:NO_COLOR='1'
 $env:CI='true'
 $env:COUNTERSHOT_FFMPEG_THREADS='1'
 $env:COUNTERSHOT_NO_TEST_CACHE='1'
-$env:COUNTERSHOT_PLAYWRIGHT_WORKERS='6'
+# Leave headroom for concurrent FFmpeg renders and SQLite writes on Windows.
+$shardWorkers = if ($IsWindows) { 2 } else { 3 }
+$env:COUNTERSHOT_PLAYWRIGHT_WORKERS = [string](2 * $shardWorkers)
 $env:NODE_NO_WARNINGS='1'
 $env:PLAYWRIGHT_JSON_OUTPUT_NAME=Join-Path $root 'browser.json'
 $npm = if ($env:OS -eq 'Windows_NT') {'npm.cmd'} else {'npm'}
@@ -226,7 +228,7 @@ try {
   )
   Invoke-LocalStage 'contract' @('run','test:contract') 'node'
   Invoke-LocalStage 'integration' @('run','test:integration') 'node'
-  Write-Host 'Running browser (2 LPT-balanced shards: a=3, b=3)'
+  Write-Host "Running browser (2 LPT-balanced shards, $shardWorkers workers each)"
   $browserSw = [Diagnostics.Stopwatch]::StartNew()
   # Both shards must partition the same discovery, even with a cold transform cache.
   $env:PLAYWRIGHT_JSON_OUTPUT_NAME = Join-Path $root 'browser-plan.json'
@@ -237,8 +239,8 @@ try {
   $artA = Join-Path $root 'browser-artifacts-a'
   $artB = Join-Path $root 'browser-artifacts-b'
   Invoke-ParallelStages @(
-    @{ Stage='browser-a'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=1/2','--workers=3','--reporter=json',("--out="+$jsonA),("--output="+$artA)) },
-    @{ Stage='browser-b'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=2/2','--workers=3','--reporter=json',("--out="+$jsonB),("--output="+$artB)) }
+    @{ Stage='browser-a'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=1/2',"--workers=$shardWorkers",'--reporter=json',("--out="+$jsonA),("--output="+$artA)) },
+    @{ Stage='browser-b'; Exe='node'; Args=@('scripts/ci-shards.mjs','browser','--plan=../browser-plan.json','--shard=2/2',"--workers=$shardWorkers",'--reporter=json',("--out="+$jsonB),("--output="+$artB)) }
   )
   $browserSw.Stop()
   Invoke-LocalStage 'browser-coverage' @('scripts/ci-shards.mjs','check-browser','../browser-plan.json',$jsonA,$jsonB) 'command' 'node'
