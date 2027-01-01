@@ -38,7 +38,7 @@
   text-wrap: balance;
 }
 .front-detail p,
-.access form > p:first-of-type {
+.access form > h1 + p:not(.cs-alert) {
   font-size: clamp(1rem, 1.45vw, 1.28rem);
   line-height: 1.5;
   color: #4d4b46;
@@ -211,7 +211,7 @@
   margin: auto;
   width: min(100%, 25rem);
 }
-.access form > p:first-of-type {
+.access form > h1 + p:not(.cs-alert) {
   margin: 1rem 0 2rem;
   font-size: 1.05rem;
 }
@@ -390,7 +390,7 @@
 }
 @media (max-width: 720px) and (max-height: 740px) {
   .guest-access main { padding-block: 1.25rem; }
-  .guest-access form > p:first-of-type { margin-block: 0.75rem 1.25rem; }
+  .guest-access form > h1 + p:not(.cs-alert) { margin-block: 0.75rem 1.25rem; }
   .guest-access form > .cs-alert { margin-block: 0.75rem 0; }
 }
 
@@ -550,7 +550,8 @@
   padding-block: 5rem 2.5rem;
 }
 .access-pair h1 { font-size: clamp(3rem, 6.6svh, 4.25rem); }
-.access-pair form > p:first-of-type { margin: .65rem 0 1.75rem; }
+.access-pair form > h1 + p:not(.cs-alert) { margin: .65rem 0 1.75rem; }
+.access-pair form > h1 + :is(.cs-field, .cs-alert, .login-options) { margin-top: 1.5rem; }
 .access-pair .cs-input, .access-pair .cs-button { border-radius: .85rem; }
 .access-pair .cs-input:focus {
   outline-color: var(--blue);
@@ -660,7 +661,7 @@
 }
 @media (max-height: 50rem) {
   .access-pair .cs-header { padding-block: calc(var(--inset) + 1rem) 0; }
-  .access-pair form > p:first-of-type { margin-block: .5rem 1.2rem; }
+  .access-pair form > h1 + p:not(.cs-alert) { margin-block: .5rem 1.2rem; }
   .access-pair .cs-field { margin-bottom: .9rem; }
   .access-pair .alternate, .login-options { margin-top: 1.15rem; }
 }
@@ -670,7 +671,7 @@
 }
 @media (max-height: 44rem) {
   .signup .cs-field { margin-bottom: .65rem; }
-  .signup form > p:first-of-type { margin-block: .35rem .9rem; }
+  .signup form > h1 + p:not(.cs-alert) { margin-block: .35rem .9rem; }
   .signup .alternate { margin-top: .85rem; }
   .signup-storage { margin-bottom: .65rem; }
 }
@@ -681,14 +682,14 @@
   .signup main { padding-block: .9rem; }
 }
 @media (max-height: 49rem) {
-  .signup:has(.login-options) form > p:first-of-type { margin: .2rem 0 .65rem; }
+  .signup:has(.login-options) form > h1 + p:not(.cs-alert) { margin: .2rem 0 .65rem; }
   .signup .login-options { gap: .45rem; margin-bottom: .4rem; }
   .signup .login-options > span { margin-bottom: 0; }
   .signup:has(.login-options) .cs-field { gap: .25rem; margin-bottom: .6rem; }
   .signup:has(.login-options) .alternate { margin-top: .6rem; }
 }
 @media (max-height: 44rem) {
-  .signup:has(.login-options) form > p:first-of-type { font-size: .9rem; }
+  .signup:has(.login-options) form > h1 + p:not(.cs-alert) { font-size: .9rem; }
   .signup:has(.login-options) h1 { font-size: 2.35rem; }
   .signup:has(.login-options) .cs-input, .signup:has(.login-options) .cs-button { min-height: 44px; padding-block: .5rem; }
   .signup:has(.login-options) .signup-storage { font-size: .84rem; margin-bottom: .35rem; }

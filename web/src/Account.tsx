@@ -57,12 +57,11 @@ export function Invite({
       </div>
       <h2 className="cs-subheading">Invite your partner</h2>
       <p className="cs-hint">
-        One link lets you both request and share clips. It works once and expires in seven days. Replacing it
-        cancels the previous link.
+        You can both request clips. Each link works once for seven days. A new link cancels the old one.
       </p>
       {location.hostname === '127.0.0.1' && (
         <p className="cs-hint">
-          This server runs on this computer. Open the link in another browser profile here to join.
+          For local testing, open this link in another browser profile.
         </p>
       )}
       {link && (
@@ -161,8 +160,7 @@ export function AcceptInvite({
           <h1>{from ? 'Join ' + from.name + '?' : 'Friend invitation'}</h1>
           {from && (
             <p>
-              Signed in as @{user}. You and @{from.username} can both request clips. Each of you decides what
-              to share. Nothing is shared until you approve a clip.
+              Signed in as @{user}. You and @{from.username} can request clips. Each of you approves what you share.
             </p>
           )}
           {(failure || error) && (
@@ -216,26 +214,11 @@ export function Welcome({
         </div>
         <div>
           <h1>Welcome, {session.displayLabel}.</h1>
-          {invited ? <p>Your invitation is ready. Check the host and decide whether to allow sound searches before you join.</p> : <><p>
-              {profile.partner ? 'You and ' + profile.partner + ' can ask each other for another angle.' :
-                'Start with your own videos, or invite someone who filmed the same moment.'} You choose exactly which seconds to share.
+          <p>
+            {invited ? 'Review the host and sound permissions before joining.'
+              : profile.partner ? `You and ${profile.partner} can request clips. You choose which seconds to share.`
+              : 'Find another angle in your videos or ask a friend who was there.'}
           </p>
-          <ol>
-            <li>
-              <Icon name="partner" />
-              {ask
-                  ? 'Look for other angles in your private library.'
-                : 'Review the invitation and sound permissions.'}
-            </li>
-            <li>
-              <Icon name="camera" />
-              Add a video and choose who can request clips.
-            </li>
-            <li>
-              <Icon name="frames" />
-              Pick a moment or review a friend’s request.
-            </li>
-          </ol></>}
           {error && (
             <p role="alert" className="cs-alert">
               {error}
@@ -341,15 +324,16 @@ export function Account({
   return (
     <section className="account-settings">
       <h1>Account</h1>
-      <p className="cs-hint" style={{overflowWrap:'anywhere'}}>Signed in as {profile.guest?.email ?? '@'+session.username}</p>
+      <p className="cs-hint auth-state"><Icon name="person" /> Signed in as {profile.guest?.email ?? '@'+session.username}</p>
       {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
-        <h2>Sign in with an email code</h2>
+        <h2><Icon name="mail" /> Sign in with an email code</h2>
         <p>Choose “Email sign-in code” in WorkOS to verify {profile.guest ? 'your guest email' : 'your email'}. You can still sign in the usual way.</p>
         <button className="cs-button cs-button--secondary" disabled={busy}>
           {busy && status.action === 'authkit' ? 'Opening WorkOS…' : 'Connect WorkOS'}
         </button>
         {notice('authkit')}
-      </form> : <p className="cs-hint auth-state">{profile.authKit && <Icon name="check" />}{profile.authKit ? 'WorkOS connected. You can sign in with an email code.' : 'WorkOS sign-in is unavailable.'}</p>}
+      </form> : <p className="cs-hint auth-state">{profile.authKit && <Icon name="check" />}{profile.authKit ? 'WorkOS connected' : 'WorkOS sign-in is unavailable.'}</p>}
+      {profile.passwordless && <p className="cs-note"><Icon name="lock" />This account uses WorkOS only. Keep access to your verified email.</p>}
       <form id="rename" onSubmit={(e) => void submit(e)}>
         <label className="cs-field">
           Your name
@@ -368,19 +352,16 @@ export function Account({
         </button>
       </form>
       {profile.guest ? <form id="notices" onSubmit={e=>void submit(e)}>
-        <h2>Event emails</h2>
-        <p>Email me when I have a clip to review or someone shares an angle with me. Messages leave out names, pictures and event details.</p>
+        <h2><Icon name="mail" /> Event emails</h2>
+        <p>Get email about reviews and shared clips. Messages omit names, photos and event details.</p>
         {notice('notices')}
         {profile.guest.mail || profile.guest.notices ? <button className="cs-button cs-button--secondary" disabled={busy}>{profile.guest.notices?'Turn off event emails':'Turn on event emails'}</button> : <p>Email delivery is unavailable.</p>}
-        <p>To return on another device, choose guest sign-in and request a new link.</p>
-      </form> : profile.passwordless ? (
-        <p className="cs-hint">This account uses WorkOS only. Keep access to your verified email to sign in.</p>
-      ) : <><form id="recovery" onSubmit={(e) => void submit(e)}>
-        <h2>Recovery code</h2>
+      </form> : profile.passwordless ? null : <><form id="recovery" onSubmit={(e) => void submit(e)}>
+        <h2><Icon name="key" /> Recovery code</h2>
         <p className="cs-hint">
           {profile.hasRecovery || key
             ? 'A code is active. Generating another replaces it.'
-            : 'Make a single-use code now so you can reset a forgotten password.'}
+            : 'A single-use code to reset your password.'}
         </p>
         <label className="cs-field">
           Current password
@@ -407,7 +388,7 @@ export function Account({
         </button>
       </form>
       <form id="password" onSubmit={(e) => void submit(e)}>
-        <h2>Change password</h2>
+        <h2><Icon name="lock" /> Change password</h2>
         <p className="cs-hint">Updating signs you out everywhere and cancels any recovery code.</p>
         <label className="cs-field">
           Current password

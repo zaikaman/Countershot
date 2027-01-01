@@ -166,7 +166,8 @@ test('proactive event discovery enforces owner-only previews, declines, late-joi
       timeout: 30000,
     });
     await kai.getByRole('link', { name: /Automatic discovery/ }).first().click();
-    await expect(kai.getByText('Only you can see this · Automatic discovery')).toBeVisible();
+    await expect(kai.getByText('Only you can see this', { exact: true })).toBeVisible();
+    await expect(kai.getByRole('heading', { name: 'Automatic discovery', exact: true })).toBeVisible();
     await button(kai, 'Decline').click();
     await button(kai, 'Yes, decline').click();
     await expect(kai.getByRole('link', { name: /Automatic discovery/ })).toHaveCount(0);
@@ -175,7 +176,8 @@ test('proactive event discovery enforces owner-only previews, declines, late-joi
 
     // Alex trims, previews, confirms non-owner gets 404 on preview URL, and approves specifically for Jo.
     await alex.getByRole('link', { name: /Automatic discovery/ }).first().click();
-    await expect(alex.getByText('Only you can see this · Automatic discovery')).toBeVisible();
+    await expect(alex.getByText('Only you can see this', { exact: true })).toBeVisible();
+    await expect(alex.getByRole('heading', { name: 'Automatic discovery', exact: true })).toBeVisible();
     const alexPreviewSrc = await trimAndPlayPreview(alex);
     await snap(alex, info, 'event-review-editor');
     expect((await jo.request.get(service.origin + alexPreviewSrc)).status()).toBe(404);

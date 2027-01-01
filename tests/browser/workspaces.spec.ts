@@ -479,7 +479,7 @@ test('public members invite multiple friends, keep one library and choose access
       await button(p, 'Pause').click();
       const sound = player.getByText(/^Sound from /);
       await expect(sound).toBeVisible();
-      await expect(sound).not.toHaveText(/^Sound from (.+) · \1$/);
+      await expect(sound).not.toHaveText(/^Sound from (.+) \(\1\)$/);
       const played = await player
         .locator('video')
         .evaluateAll((v) => v.map((n) => (n as HTMLVideoElement).currentTime));
@@ -578,27 +578,48 @@ test('Box explains skipped videos and updates reasons without starting another c
     await page.route('**/api/box/folders?*', route => route.fulfill({json: {items: [], cursor: null}}));
     await button(page, 'Add my videos').click();
     const status = page.locator('.box-line').getByRole('status');
-    await expect(status).toContainText('2 duplicates, 1 removed here, 2 saved exports, 1 unsupported video');
-    await expect(status).toContainText('1 invalid file size, 1 skipped for an unknown reason');
-    await expect(status).toContainText('H.264 MP4s under 30 MiB');
+    await expect(status).toContainText('Imported 0 videos');
+    const details = button(page, 'Review 8 skipped files');
+    const manage = button(page, 'Manage');
+    const report = page.getByRole('dialog', { name: 'Skipped imports' });
+    await expect(details).toBeVisible();
+    await expect(page.locator('.library-head')).not.toContainText('\u00b7');
+    await expect(page.getByText('Unsupported format', { exact: true })).toHaveCount(0);
     await snap(page, info, 'box-reasons');
     if (info.project.use.isMobile) {
       await page.setViewportSize({width: 320, height: 740});
       await snap(page, info, 'box-narrow');
+      await expect(manage).toBeInViewport();
+      expect(await manage.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      })).toBe(1);
     }
-    const manage = button(page, 'Manage');
+    await details.press('Enter');
+    const breakdown = report.locator('dl > div');
+    await expect(breakdown).toHaveText([
+      'Unsupported format1', 'Invalid file size1', 'Unknown reason1', 'Duplicates2', 'Removed here1', 'Saved exports2',
+    ]);
+    await expect(report).toContainText('H.264 MP4s under 30 MiB');
+    await snap(page, info, 'skipped-imports');
+    await page.keyboard.press('Escape');
+    await expect(details).toBeFocused();
     await manage.focus();
     await manage.press('Enter');
     await expect(button(page, 'Close Box settings')).toBeFocused();
     reasons = { unsupported: 2, size: 1, exports: 1, unknown: 1 };
     // Close triggers its own refresh. Wait for it before advancing the poll clock.
     await page.keyboard.press('Escape');
-    await expect(status).toContainText('1 saved export, 2 unsupported videos');
     await expect(manage).toBeFocused();
+    await details.click();
+    await expect(breakdown.filter({ hasText: 'Saved export' })).toHaveText('Saved export1');
+    await expect(breakdown.filter({ hasText: 'Unsupported format' })).toHaveText('Unsupported format2');
     reasons = {};
     await page.clock.fastForward(31000);
-    await expect(status).toContainText('5 skipped');
-    await expect(status).not.toContainText('H.264');
+    await expect(breakdown.filter({ hasText: 'Other skipped files' })).toHaveText('Other skipped files5');
+    await expect(report).not.toContainText('H.264');
+    await page.keyboard.press('Escape');
     expect(writes).toBe(0);
   } finally {
     await service.stop();
@@ -657,7 +678,7 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await page.getByLabel('All videos I own').check();
     await button(page, 'Add to library').click();
     const summary = page.locator('.box-line').getByRole('status');
-    await expect(summary).toContainText(/Imported 1 video .*1 duplicate/, {timeout: 15000});
+    await expect(summary).toContainText(/Imported 1 video.*1 duplicate/, {timeout: 15000});
     await expect(page.locator('.cs-recording-item')).toHaveCount(1);
     await expect(page.locator('.cs-recording-item')).toContainText('The first laugh');
     await service.restart();
@@ -685,7 +706,7 @@ test('Box selections survive stale tabs and independently selected copies surviv
     await button(page, 'Manage').click();
     await page.getByLabel('Drawing night', {exact:true}).check();
     await button(page, 'Save selection').click();
-    await expect(summary).toContainText(/Imported 1 video .*1 duplicate/, {timeout: 15000});
+    await expect(summary).toContainText(/Imported 1 video.*1 duplicate/, {timeout: 15000});
     // A stale disconnect before the next poll also fails without changing access.
     const rejected = other.waitForResponse(r => r.url().endsWith('/api/box/disconnect'));
     await button(other, 'Disconnect Box').click();
@@ -1339,7 +1360,7 @@ test('a saved personal search explains its own decision and an automatic discove
     await expect(pair).not.toContainText('Before the drawing');
     await p.getByRole('region', { name: 'Recent recordings' }).getByRole('button', { name: /room-01/ }).click();
     await expect(p.getByRole('heading', { name: 'Discoveries' })).toBeVisible();
-    await expect(p.getByLabel('Your recording · room-01')).toBeVisible();
+    await expect(p.getByLabel('Your recording, room-01')).toBeVisible();
     await expect(slider).toBeVisible();
     await expect(p.getByRole('heading', { name: 'Recent recordings' })).toHaveCount(0);
     await expect(p.getByRole('region', { name: 'Automatic matches' }).locator('video')).toHaveCount(2);
@@ -1350,7 +1371,7 @@ test('a saved personal search explains its own decision and an automatic discove
     const viewport = p.viewportSize()!;
     await p.setViewportSize(info.project.use.isMobile ? { width: 320, height: 640 } : { width: 1536, height: 730 });
     await button(p, 'seat-01').click();
-    await expect(p.getByLabel('Your recording · seat-01')).toBeVisible();
+    await expect(p.getByLabel('Your recording, seat-01')).toBeVisible();
     await expect.poll(() => p.locator('canvas.cs-marker-range').evaluate((el: HTMLCanvasElement) =>
       el.getContext('2d')!.getImageData(el.width - 2, 2, 1, 1).data[3])).toBe(255);
     await snap(p, info, 'discoveries-switched');
@@ -1698,7 +1719,7 @@ test('silent video survives reload with private playback and no sharing or sound
     await p.locator('input[type=file]').setInputFiles([file, 'fixtures/cleared/room-01.mp4']);
     await button(p, 'Add 2 recordings').click();
     await expect(p.getByText('2 of 2 added')).toBeVisible({ timeout: 15000 });
-    await expect(p.getByText('Added for you only · No audio track')).toBeVisible();
+    await expect(p.getByText('Added privately without audio')).toBeVisible();
     await p.reload();
     const quiet = p.getByRole('button', { name: /Quiet.*Watch video/ });
     await expect(quiet).toBeVisible();
@@ -1721,7 +1742,7 @@ test('silent video survives reload with private playback and no sharing or sound
     await expect(mark).toHaveAttribute('aria-valuetext', '10.1 s');
     await snap(p, info, 'private-silent');
     await button(p, 'room-01').click();
-    await expect(player).toHaveAttribute('aria-label', 'Your recording · room-01');
+    await expect(player).toHaveAttribute('aria-label', 'Your recording, room-01');
     await expect.poll(current).toBe(10);
     await expect(mark).toHaveAttribute('aria-valuetext', '10 s');
   } finally {

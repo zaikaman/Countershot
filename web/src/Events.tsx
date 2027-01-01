@@ -34,8 +34,7 @@ function Consent() {
     <label className="ev-consent">
       <input type="checkbox" required />
       <span>
-        Allow automatic sound comparisons across my current and future Library videos with audio for this
-        event. Original videos stay private; only I can review my matches and choose who can watch.
+        <strong>Allow automatic sound comparisons</strong> for this event across my current and future Library videos with audio. Originals stay private. Only I review matches and choose viewers.
       </span>
     </label>
   );
@@ -85,7 +84,7 @@ function Join({ feed, client, route, guest }: Props) {
         <>
           <h1>{info.name}</h1>
           <p>
-            Hosted by {info.host.name} · @{info.host.username}
+            Hosted by <strong>{info.host.name}</strong> <span className="cs-handle">@{info.host.username}</span>
           </p>
           {joined ? (
             <a href={root(joined)} className={primary}>
@@ -150,8 +149,7 @@ function Index({ feed, route, recordings, client, guest }: Props) {
             />
           </label>
           <p>
-            People with your link can join and see each other’s names and usernames. You can close the event
-            at any time.
+            Anyone with the link can join. Members see names and usernames. You can close the event anytime.
           </p>
           <Consent />
           <button disabled={!!feed.busy} className={primary}>
@@ -234,8 +232,8 @@ function Index({ feed, route, recordings, client, guest }: Props) {
               )}
               <span>
                 <strong>{g.name}</strong>
-                <small>
-                  {g.members.length === 1 ? 'Just you' : g.members.length + ' members'} ·{' '}
+                <small className="cs-metadata">
+                  <span>{g.members.length === 1 ? 'Just you' : g.members.length + ' members'}</span>
                   {review
                     ? 'Ready for review'
                     : g.moments.length
@@ -252,15 +250,14 @@ function Index({ feed, route, recordings, client, guest }: Props) {
       ) : guest ? (
         <section className="ev-setup">
           <h2>Have an invitation?</h2>
-          <p>Open the link from your host or paste it above to see the event before you join.</p>
+          <p>Use your host’s link to review the event.</p>
         </section>
       ) : (
         <section className="ev-empty">
           <div>
             <h2>Who else was filming?</h2>
             <p>
-              Bring everyone’s cameras together. We’ll automatically listen for matching sounds across
-              members’ videos — or pick a moment yourself. Each person chooses what to share.
+              Find matching moments across everyone’s videos. Each person chooses what to share.
             </p>
             <a className={primary} href="#events/new">
               <Icon name="plus" />
@@ -315,8 +312,7 @@ function Invitation({ event: g, feed }: Detail) {
     <section className="ev-setup">
       <h2>Invite friends</h2>
       <p>
-        Anyone with this private link can join for 24 hours. Send it only to people you trust. A new link
-        cancels the old one.
+        Anyone with the link can join for 24 hours. A new link cancels the old one.
       </p>
       {link && (
         <div className="ev-invite">
@@ -350,7 +346,7 @@ function Invitation({ event: g, feed }: Detail) {
       )}
       {location.hostname === '127.0.0.1' && (
         <p className="cs-hint">
-          This test runs on this computer. Use another browser profile here to open the link.
+          For local testing, open this link in another browser profile.
         </p>
       )}
       <div className="ev-actions">
@@ -427,7 +423,7 @@ function Ask({ client, event: g, recordings, feed, sample }: Detail) {
           onError={() => setError(true)}
         />
         <label>
-          Marked instant · {seconds(ms)}
+          Marked instant <span className="cs-stamp">{seconds(ms)}</span>
           <input
             type="range"
             min="0"
@@ -455,8 +451,7 @@ function Ask({ client, event: g, recordings, feed, sample }: Detail) {
       <div className="solo-panel">
         <h2>Find another angle</h2>
         <p>
-          Pause at a sound you all heard. We’ll compare up to eight seconds around it. Each match goes to its
-          owner for review.
+          Compare up to eight seconds of sound. Each owner reviews their matches.
         </p>
         <label>
           Private note (optional)
@@ -518,7 +513,7 @@ function Wish({ w, event: g, feed, recordings, client }: Detail & { w: EventWish
         <div>
           <strong>{w.question || item?.perspectiveLabel || 'Your moment'}</strong>
           <small>
-            {seconds(w.instantMs)} · {states[w.status]}
+            {states[w.status]} <span className="cs-stamp">{seconds(w.instantMs)}</span>
           </small>
           {w.strategy && <AgentPlan strategy={w.strategy} expanded={false} />}
         </div>
@@ -540,11 +535,10 @@ function Wish({ w, event: g, feed, recordings, client }: Detail & { w: EventWish
           </button>
         )}
         <ActivityDialog label="Search history and settings" onClose={() => ask(false)}>
-          <p><strong>{w.question || item?.perspectiveLabel || 'Your moment'}</strong> · {seconds(w.instantMs)}</p>
+          <p><strong>{w.question || item?.perspectiveLabel || 'Your moment'}</strong><span className="cs-stamp">{seconds(w.instantMs)}</span></p>
           {w.nextCheck !== null && w.nextCheck < w.expiry && w.status !== 'searching' && (
             <p>
-              {w.status === 'interrupted' ? 'Retry' : 'Next check'} due {date(w.nextCheck)}. It may start later
-              if the service is busy.
+              {w.status === 'interrupted' ? 'Retry' : 'Next check'} due {date(w.nextCheck)}
             </p>
           )}
           {w.status === 'interrupted' && w.nextCheck === null && (
@@ -571,9 +565,8 @@ function Wish({ w, event: g, feed, recordings, client }: Detail & { w: EventWish
               </li>
             ))}
           </ol>
-          <p>
-            Only you see this search. {w.automatic ? 'New recordings trigger another check. ' : ''}Expires{' '}
-            {date(w.expiry)}.
+          <p className="cs-note"><Icon name="lock" />
+            <span>Only you see this search. It expires {date(w.expiry)}. {w.automatic && 'New recordings trigger another check.'}</span>
           </p>
           {confirm ? (
             <>
@@ -655,8 +648,9 @@ function DetailPage(props: Detail) {
                   ? 'Automatic discovery'
                   : c.requester!.name + '’s moment'}
             </strong>
-            <small>
-              {rec?.perspectiveLabel} · {seconds(c.endMs - c.startMs)} ·{' '}
+            <small className="cs-metadata">
+              <span>{rec?.perspectiveLabel}</span>
+              <span className="cs-tabular">{seconds(c.endMs - c.startMs)}</span>
               {c.state === 'pending'
                 ? 'Only you can see this'
                 : c.viewers.length === 1
@@ -721,10 +715,10 @@ function DetailPage(props: Detail) {
             <span>{g.members.length === 1 ? 'Just you' : g.members.length + ' members'}</span>
             <ActivityDialog label="Search permissions" title="Members and permissions"
               icon="partner" triggerRef={members} onClose={() => ask(false)}>
-              <p>
-                Everyone here allows automatic comparisons across current and future Library videos with sound.
-                Original videos stay private. Owners choose who can play each clip.
-              </p>
+              <ul className="cs-facts">
+                <li><Icon name="sound" /><span>Members allow automatic sound comparisons across current and future Library videos.</span></li>
+                <li><Icon name="lock" /><span>Original videos stay private. Owners choose who can play each clip.</span></li>
+              </ul>
               <ul className="ev-roster">
                 {g.members.map((p) => (
                   <li key={p.username}>
@@ -780,7 +774,7 @@ function DetailPage(props: Detail) {
           )}
           {!props.sample && g.discoveryStatus === 'interrupted' && (
             <p role="status" className="cs-hint">
-              Automatic checks paused after an interruption and will retry automatically.
+              Checks interrupted. We’ll retry automatically.
             </p>
           )}
           {viewing && !shared.some(m => m.id === viewing) && (
@@ -832,8 +826,8 @@ function DetailPage(props: Detail) {
                 <h2>{recordings.length ? 'Automatic discovery is on.' : 'What did your camera catch?'}</h2>
                 <p>
                   {recordings.length
-                    ? 'Matching sounds across members’ videos appear here for private review with no request needed. You can also pause on a specific moment to search for it.'
-                    : 'Add your videos once in Library. We’ll listen for sounds you captured together and bring each match here for you to review.'}
+                    ? 'Matches appear here for private review.'
+                    : 'Add a video to find matches by sound. Only you can review your clips.'}
                 </p>
               </div>
               {recordings[0] && (
@@ -890,10 +884,10 @@ export function Events(props: Props) {
       {!props.sample && !!home?.decisions?.length && !route.startsWith('event=') && (
         <div className="ev-history">
           <ActivityDialog label="Your sharing history">
-            <p>Only you see this history. Access changes immediately, even if WorkOS is offline.</p>
+            <p className="cs-note"><Icon name="lock" /> Only you see this history. Access changes immediately, even if WorkOS is offline.</p>
             <ol>{home.decisions.map(d=><li key={d.cut+d.revision}>
-              <strong>{d.action==='cut.approved'?'Approved':'Withdrew access'} · {date(d.occurred)}</strong>
-              <span>Cut {d.cut.slice(0,8)} · Revision {d.revision}</span>
+              <strong>{d.action==='cut.approved'?'Approved':'Withdrew access'}</strong><time className="cs-handle" dateTime={new Date(d.occurred).toISOString()}>{date(d.occurred)}</time>
+              <span>Cut {d.cut.slice(0,8)} (revision {d.revision})</span>
               <span className="audit-delivery" data-delivery={d.delivery}>
                 {d.delivery === 'delivered' && <Icon name="check" />}
                 {{local:'Saved here only',pending:'Waiting for WorkOS',delivered:'Delivered to WorkOS',unconfirmed:'WorkOS delivery unconfirmed'}[d.delivery]}

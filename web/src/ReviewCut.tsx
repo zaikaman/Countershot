@@ -367,7 +367,7 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
                 ? 'Keep the chosen moment, a label and a valid deadline.'
                 : item.previewState === 'failed'
                   ? 'Preview failed. Adjust the interval and try again.'
-                  : duration + ' s · Playback only · Until ' + new Date(deadline).toLocaleString()}
+                  : <><strong>{duration} s</strong> for playback only until {new Date(deadline).toLocaleString()}</>}
           </span>
         </div>
         {error ? (

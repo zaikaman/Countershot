@@ -114,7 +114,7 @@ function WishRow({
       <div>
         <h3>{wish.question || video.perspectiveLabel}</h3>
         <p>
-          {title} <span style={{ whiteSpace: 'nowrap' }}>· {sec(wish.instantMs)}</span>
+          {title}<span className="cs-stamp">{sec(wish.instantMs)}</span>
         </p>
         {wish.status === 'needs_plan' && <p>Open this video in Discoveries to approve a new search.</p>}
         {wish.status !== 'miss' && wish.plan && (
@@ -139,7 +139,7 @@ function WishRow({
         )}
         {!!wish.history?.length && (
           <ActivityDialog label="Search history">
-            <p>{wish.question || video.perspectiveLabel} · {sec(wish.instantMs)}</p>
+            <p><strong>{wish.question || video.perspectiveLabel}</strong><span className="cs-stamp">{sec(wish.instantMs)}</span></p>
             <ol className="cs-history">
               {[...wish.history].reverse().map((entry, i) => (
                 <li key={i}>
@@ -526,7 +526,6 @@ export function Solo({
     state.status !== 'collection' && state.status !== 'interrupted' && state.indexed >= withSound;
   const searchOpen = !!canSearch && editingSearch;
   const pending = state?.wishes.filter((w) => w.status === 'waiting') ?? [];
-  const found = state?.wishes.filter((w) => w.status === 'found' && w.match) ?? [];
   const paused = state?.wishes.some((w) => w.status === 'found' && !w.match);
   const hits = state?.discoveries ?? [];
   const title = feature ? 'The big reveal' : home ? 'Hello, ' + name : page === 'wishes' ? 'Wishes' : 'Discoveries';
@@ -548,8 +547,10 @@ export function Solo({
   );
   const offer = (
     <>
-      <p>We compare sound and recording times across your videos, including new ones. Small frame samples help rule out copies.</p>
-      <p>Only you see the matches. Patterns stay on this server until you remove the video or turn discovery off.</p>
+      <ul className="cs-facts">
+        <li><Icon name="sound" /><span>Compare sound and timing across current and future videos. Sampled frames help rule out copies.</span></li>
+        <li><Icon name="lock" /><span>Only you see matches. Patterns stay on this server until you remove the video or turn discovery off.</span></li>
+      </ul>
       {enable}
     </>
   );
@@ -634,23 +635,19 @@ export function Solo({
             ) : state.status === 'interrupted' && pending.length ? (
               <p role="status">Check interrupted. {state.nextCheckAt ? 'We’ll retry automatically.' : 'Choose Check now to try again.'}</p>
             ) : pending.length ? (
-              <p>We check for new recordings even when you close this tab.</p>
-            ) : !state.wishes.length ? (
-              <p>After a search finds nothing, choose Keep looking to check future recordings.</p>
-            ) : (
-              found.length > 0 && (
-                <p>
-                  Your library has another view. Watch both recordings with the sound from your first camera.
-                </p>
-              )
-            )}
-            {state.nextCheckAt && <p className="cs-muted">Next library check due {human(state.nextCheckAt)}. It may start later if the service is busy.</p>}
+              <p className="cs-note"><Icon name="clock" /> Checks continue while you’re away.</p>
+            ) : null}
+            {state.nextCheckAt && <p className="cs-muted">Next library check due {human(state.nextCheckAt)}</p>}
           </div>
           {state.wishes.map(showWish)}
           {!state.wishes.length && (
-            <a className="cs-button cs-button--primary" href="#discoveries">
-              Find a moment
-            </a>
+            <div className="solo-start">
+              <h2>Still looking for a moment?</h2>
+              <p>Save a wish after a search to check future recordings.</p>
+              <a className="cs-button cs-button--primary" href="#discoveries">
+                <Icon name="discover" /> Find a moment
+              </a>
+            </div>
           )}
         </>
       )}
@@ -662,7 +659,7 @@ export function Solo({
             <div className="solo-start">
               <h2>{state.enabled ? 'Add two recordings of the same moment' : 'Find your other camera'}</h2>
               {state.enabled ? (
-                <p>Private discovery is on. Add videos in Library and we’ll look for matching sound automatically.</p>
+                <p>Private discovery checks new videos automatically.</p>
               ) : offer}
               <a className={'cs-button ' + (state.enabled ? 'cs-button--primary' : 'cs-button--secondary')} href="#recordings">
                 Open library
@@ -685,7 +682,7 @@ export function Solo({
                     controls={!feature || listened || broken}
                     playsInline
                     src={media(selected)}
-                    aria-label={'Your recording · ' + selected.perspectiveLabel}
+                    aria-label={'Your recording, ' + selected.perspectiveLabel}
                     onLoadedMetadata={(e) => {
                       if (e.currentTarget !== source.current) return;
                       const ms = target?.version === selected.versionId ? target.at : at;
@@ -815,8 +812,7 @@ export function Solo({
                 {selected.visualOnly ? (
                   <>
                     <h2>Watch without sound</h2>
-                    <p>This video has no audio track. Only you can watch it. It won’t be compared with other cameras.</p>
-                    <p>You can add private captions in Library.</p>
+                    <p>No audio track. This video stays private and can’t be matched by sound.</p>
                     <a className="cs-button cs-button--secondary" href="#recordings">Open library</a>
                   </>
                 ) : !state.enabled ? (
@@ -838,7 +834,7 @@ export function Solo({
                       <p>
                         {prepared && selected.perspectiveLabel === 'Before the countdown'
                           ? 'Someone started the countdown early. Can you spot them in another recording?'
-                          : 'Pause at a sound both cameras caught. We’ll check your library for the same instant.'}
+                          : 'Pause on a sound both cameras caught.'}
                       </p>
                     )}
                     {searches === 0 && !busy ? (
@@ -941,7 +937,7 @@ export function Solo({
                           enable
                         ) : state.indexed < withSound ? (
                           <p role="status" className={feature ? 'sample-index' : undefined}>
-                            Preparing sound · {state.indexed} of {state.total} ready
+                            Preparing sound <span className="cs-stamp">{state.indexed} of {state.total} ready</span>
                           </p>
                         ) : (
                           <button
@@ -994,7 +990,10 @@ export function Solo({
                     {matchedFeature && result?.strategy && (
                       <ActivityDialog label="How the search worked" icon="info">
                         <AgentPlan strategy={result.strategy} expanded={!!result.expanded} />
-                        <p>{matchedFeature.supportCount} sound landmarks agreed on a {sec(Math.abs(matchedFeature.offsetMs))} shift. Your question stays here.</p>
+                        <ul className="cs-facts">
+                          <li><Icon name="sound" /><span><strong>{matchedFeature.supportCount} sound landmarks</strong> aligned with a {sec(Math.abs(matchedFeature.offsetMs))} shift</span></li>
+                          <li><Icon name="lock" /><span>Your question stays here.</span></li>
+                        </ul>
                       </ActivityDialog>
                     )}
                     {result?.wish && showWish(result.wish)}
@@ -1045,7 +1044,7 @@ export function Solo({
                       />
                       <div>
                         <h3>{item.perspectiveLabel}{!prepared && ' & ' + other.perspectiveLabel}</h3>
-                        <p>{prepared && 'Prepared discovery · '}{sec(m.instantMs)} · Two recordings line up</p>
+                        <p>{prepared ? 'Prepared discovery' : 'Two recordings line up'} at {sec(m.instantMs)}</p>
                       </div>
                       <button className="cs-button cs-button--secondary" onClick={() => watch(m)}>
                         Show both sides

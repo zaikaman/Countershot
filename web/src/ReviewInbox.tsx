@@ -141,7 +141,7 @@ function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: Review
       ) : !loaded ? (
         <p className="cs-muted" role="status">Checking for clips to review…</p>
       ) : items.length === 0 ? (
-        <p className="cs-muted">{sampleEvent?'No new clips from Box to review.':'No pending proposals to inspect.'}</p>
+        <p className="cs-note"><Icon name="inbox" />{sampleEvent ? 'No new clips from Box to review.' : 'No clips to review.'}</p>
       ) : (
         <ul className="cs-wish-list" hidden={!!selected}>
           {items.map((item) => (
@@ -154,8 +154,7 @@ function ReviewQueue({ active, client, onAnnounce, onCount,sampleEvent }: Review
               </div>
               <p className="cs-subheading">{item.question || 'Did you catch this moment?'}</p>
               <p className="cs-hint">
-                {item.perspectiveLabel} · Only you can see this recording.{' '}
-                {sampleEvent ? 'Check the reaction and trim the clip before sharing.' : 'Nothing has been shared.'}
+                <strong>{item.perspectiveLabel}</strong> is visible only to you.
               </p>
               <button
                 type="button"

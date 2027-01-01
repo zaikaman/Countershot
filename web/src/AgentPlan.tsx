@@ -26,7 +26,7 @@ export function PlanningConsent({
           {searches === 1 ? 'One search left' : 'Two searches left'} this visit.
         </p>
       )}
-      <label className="cs-checkbox-row">
+      <label className="cs-checkbox-row plan-consent">
         <input
           type="checkbox"
           required
@@ -38,8 +38,8 @@ export function PlanningConsent({
           {compact ? (
             <>Allow a third-party AI service to plan this search from timing and sound variation only. No words or video.</>
           ) : (
-            <>Allow a third-party AI service to choose where to start. This step is required for a new search. We send only your timing preference and how much the sound varies.
-            We never send it your words or recordings.</>
+            <><strong>Allow a third-party AI service to choose where to start.</strong>
+              <span>Required for new searches. Only timing and sound variation are sent. No words or recordings.</span></>
           )}
         </span>
       </label>

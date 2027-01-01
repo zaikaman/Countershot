@@ -75,15 +75,15 @@ export function Story() {
         <div className="chapters">
           <section>
             <h2>“Five! Four!”</h2>
-            <p>Someone started the countdown early. Pause on those words and ask for the view across the room.</p>
+            <p>Someone started the countdown early. Who was it?</p>
           </section>
           <section>
             <h2>Two seconds apart.</h2>
-            <p>The phones started recording at different times. Countershot uses the sound they share to line up the same shout.</p>
+            <p>That same shout lines up the two videos, even if one phone started late.</p>
           </section>
           <section>
             <h2>Just eight seconds.</h2>
-            <p>The other person can shorten the clip or decline. Once they approve it, you can play both angles with one soundtrack.</p>
+            <p>Your friend can trim or decline. Approved clips play together with one soundtrack.</p>
             <a className="cs-button ts-button" href="#example"><Icon name="play" /> Watch example</a>
           </section>
         </div>
@@ -91,7 +91,7 @@ export function Story() {
       <section className="late-shot">
         <div>
           <h2>Still waiting for the other angle?</h2>
-          <p>Save a wish for the moment. Countershot can check again when your friend adds a recording, even while you’re away.</p>
+          <p>Save a wish. We’ll check new recordings while you’re away.</p>
           <a href="#how">How it works</a>
         </div>
         <div className="late-prints" aria-hidden="true">
@@ -101,7 +101,7 @@ export function Story() {
       <section className="your-call">
         <Icon name="lock" />
         <h2>Your library stays yours.</h2>
-        <p>You decide which videos a friend can ask about. Comparing sound never gives them access to the original.</p>
+        <p>You choose which videos friends can search. Originals stay private.</p>
         <a href="#privacy">How sharing works</a>
       </section>
       <section className="last-shot">

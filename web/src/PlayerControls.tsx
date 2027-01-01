@@ -113,7 +113,7 @@ export function PlayerControls({
       </div>
       <p className="cs-muted">
         {speaker === 'You' ? 'Sound from your camera' : 'Sound from ' + speaker}
-        {speaker !== 'You' && view.sourceLabel && view.sourceLabel !== speaker ? ' · ' + view.sourceLabel : ''}
+        {speaker !== 'You' && view.sourceLabel && view.sourceLabel !== speaker ? ' (' + view.sourceLabel + ')' : ''}
         {muted || !volume ? ' (muted)' : ''}
       </p>
     </div>

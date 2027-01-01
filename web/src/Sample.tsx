@@ -62,7 +62,7 @@ function Contributor({ client }: { client: ApiClient }) {
       <ReviewInbox client={client} active onAnnounce={refresh} />
       {shares.map((g) => (
         <div key={g.grantAlias} className="cs-section-head">
-          <p>{g.label} · Shared with Alex</p>
+          <p><strong>{g.label}</strong> shared with Alex</p>
           <button
             className={secondary}
             onClick={async () => {
@@ -207,9 +207,9 @@ function Requester({ client, library, initial, switchRole }: Workspace & { switc
         <h1 className="cs-heading">{question}</h1>
         <p className="cs-muted">
           {wish?.release
-            ? 'Jo shared a clip. Play both cameras together to see what happened.'
+            ? 'Jo shared a clip. Watch both angles together.'
             : wish?.state === 'review'
-              ? 'The sound matched. Jo can now check the picture and choose what to share.'
+              ? 'Sound matched. Jo decides which seconds to share.'
               : 'Pick a moment in Alex’s video. We’ll compare ten seconds of sound with Jo’s recordings.'}
         </p>
       </div>
@@ -464,14 +464,14 @@ function Sample() {
             )}
             <footer className="cs-muted">
               <p>
-                This server ranks only these sample recordings by sound. Switching roles lets you try both
-                sides of the decision. No personal accounts are connected.
+                This server ranks only these sample recordings by sound. No personal accounts are connected.
               </p>
               <p>
                 {workspace.library.staging} Reset clears choices and cuts. Sessions end after 30 idle minutes.
               </p>
-              <p>
-                {workspace.library.attribution} · <a href="https://groups.inf.ed.ac.uk/ami/corpus/">Source</a> ·{' '}
+              <p className="cs-metadata">
+                <span>{workspace.library.attribution}</span>
+                <a href="https://groups.inf.ed.ac.uk/ami/corpus/">Source</a>
                 <a href="https://creativecommons.org/licenses/by/4.0/">License</a>
               </p>
             </footer>

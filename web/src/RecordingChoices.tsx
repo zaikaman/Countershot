@@ -10,7 +10,8 @@ function Frame({ src, durationMs }: { src: string; durationMs: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
+    // A resize can queue both an exit and a re-entry for the same tile.
+    const observer = new IntersectionObserver((entries) => setVisible(!!entries.at(-1)?.isIntersecting));
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, []);

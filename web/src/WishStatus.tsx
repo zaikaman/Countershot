@@ -201,9 +201,9 @@ export function WishStatus({
           {savedOnly ? 'Show all requests' : 'Saved wishes (' + saved.length + ')'}
         </button>
       ) : null}
-      {savedOnly && !saved.length ? <p className="cs-muted">No active saved wishes.</p> : null}
+      {savedOnly && !saved.length ? <p className="cs-note"><Icon name="clock" /> No active saved wishes.</p> : null}
       {!loaded ? (error ? null : <p role="status">Checking your requests…</p>) : items.length === 0 ? (
-        <p className="cs-muted">No moment requests sent yet.</p>
+        <p className="cs-note"><Icon name="outgoing" /> No requests sent yet.</p>
       ) : (
         <ul className="cs-wish-list">
           {(savedOnly ? saved : items).map((w) => {
@@ -212,24 +212,23 @@ export function WishStatus({
             const source = local && <RequestSource recording={recording} wish={w} prepared={prepared} />;
             const details = (
               <>
-                {initial?.id === w.wishId && <strong>Prepared sample wish · {new Date(initial.at).toLocaleTimeString()}</strong>}
+                {initial?.id === w.wishId && <strong>Prepared sample wish<time className="cs-stamp">{new Date(initial.at).toLocaleTimeString()}</time></strong>}
                 {local && !initial && (
                   <p className="request-source">
-                    {recording?.perspectiveLabel ?? 'Recording'} ·{' '}
-                    {new Date(w.updatedAt).toLocaleDateString()}
+                    {recording?.perspectiveLabel ?? 'Recording'}<time className="cs-stamp" dateTime={w.updatedAt}>{new Date(w.updatedAt).toLocaleDateString()}</time>
                   </p>
                 )}
                 <div className="cs-wish-head">
                   <span className="cs-wish-state">{wishLabel(w, b, sessionEnd !== undefined)}</span>
                   <span className="cs-muted cs-tabular">
-                    Marked at {(w.selectedMs / 1000).toFixed(1)} s · {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s
+                    Marked at {(w.selectedMs / 1000).toFixed(1)} s <span className="cs-stamp">Cut {(w.startMs / 1000).toFixed(1)}–{(w.endMs / 1000).toFixed(1)} s</span>
                   </span>
                 </div>
                 {w.confirmedQuestion ? <p className="cs-hint">{w.confirmedQuestion}</p> : null}
                 {w.strategy && (!initial || !w.keepLooking) && <AgentPlan strategy={w.strategy} expanded={w.attemptsUsed>1}/>}
                 {local && !prepared && w.state === 'review' && (
                   <p className="cs-hint">
-                    {b} can now review the match. If they share a clip, you’ll find it here.
+                    {b} can now review the match.
                   </p>
                 )}
                 {w.billingUnknown ? (

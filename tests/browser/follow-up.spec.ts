@@ -73,8 +73,11 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     await retry.click();
     await expect(again.locator('.cs-wish-list')).toContainText('Checks paused');
     await expect(jo.getByText(/reconnect/i).first()).toBeVisible();
-    await jo
-      .getByRole('region', { name: 'Collection checks' })
+    const collection = jo.getByRole('region', { name: 'Collection checks' });
+    await expect(collection.getByRole('heading', { name: 'countershot-input', exact: true })).toBeVisible();
+    await expect(collection.getByText('Box folder', { exact: true })).toBeVisible();
+    await expect(collection).not.toContainText('\u00b7');
+    await collection
       .screenshot({ path: info.outputPath('pause.png') });
     box.failure = 0;
     box.identity = '99999';
@@ -82,7 +85,7 @@ test('T125 save, sign out, recover in a new zone, check and cancel', async ({ br
     await expect(jo.getByText(/Collection access changed/)).toBeVisible();
     box.identity = box.account;
     await jo.getByRole('button', { name: /resume check/i }).click();
-    await expect(jo.getByRole('region', { name: 'Collection checks' })).toContainText('Check complete.');
+    await expect(jo.getByRole('region', { name: 'Collection checks' }).getByRole('status')).toContainText('Check complete');
     box.version = '1';
     await check.click();
     await expect(again.locator('.cs-wish-list')).toContainText('Waiting for a reply');
@@ -159,7 +162,7 @@ test('T125 opt in, finish a miss, save another, late scheduled match, release an
       if (role === 'b') {
         await expect(page.getByRole('radio', { name: 'My local recordings' })).toBeChecked();
         await page.getByLabel(/allow sound pattern comparison/i).check();
-        await page.getByRole('radio', { name: /Box · countershot-input/ }).check();
+        await page.getByRole('radio', { name: /Box folder countershot-input/ }).check();
         await page.getByRole('radiogroup', { name: 'Collection' }).screenshot({
           path: info.outputPath('collection.jpg'), scale: 'css', animations: 'disabled',
         });
@@ -330,7 +333,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
   const open = async () => {
     const page = await context.newPage();
     await page.goto(origin);
-    await expect(page.getByText(/^Local test · /)).toBeVisible({ timeout: 18000 });
+    await expect(page.getByText(/^Local test (Alex|Jo)$/)).toBeVisible({ timeout: 18000 });
     return page;
   };
   try {
@@ -351,7 +354,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     const id = wish().wish_id;
     expect(wish()).toMatchObject({ selected_ms: 5200, state: 'waiting' });
     await page.getByRole('button', { name: 'Add recordings as Jo' }).click();
-    await expect(page.getByText('Local test · Jo')).toBeVisible();
+    await expect(page.getByText('Local test Jo')).toBeVisible();
     const right = 'Garden camera',
       wrong = 'Before the countdown';
     for (const [i, label] of (rightFirst ? [right, wrong] : [wrong, right]).entries()) {
@@ -401,7 +404,12 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     page = await open();
     const progress = page.getByRole('button', { name: 'How the search is going' });
     await progress.click();
+    const timestamps = page.getByRole('button', { name: 'Show timestamps' });
+    await expect(page.getByRole('dialog').getByText(/Check finished/)).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toContainText('Sent for private review');
+    await timestamps.press('Enter');
     await expect(page.getByRole('dialog').getByText(/Check finished/)).toHaveCount(2);
+    await page.getByRole('button', { name: 'Hide timestamps' }).click();
     await expect(page.locator('.cs-history').getByText(/Checked the timing/)).toHaveText(
       rightFirst ? 'Checked the timing of 1 recording.' : 'Checked the timing of 2 recordings.',
     );
@@ -625,7 +633,7 @@ test('US2 an independent account wake cold starts after the event pages close', 
     await btn(b, 'Continue to Box').click();
     await b.getByLabel('All videos I own').check();
     await btn(b, 'Add to library').click();
-    await expect(b.getByText(/0 videos · Checked/)).toBeVisible({ timeout: 12000 });
+    await expect(b.locator('.box-stats').filter({ hasText: /0 videos.*Checked/ })).toBeVisible({ timeout: 12000 });
     await link(a, 'Open event').click();
     await link(a, 'Find another angle').click();
     const mark = a.getByRole('slider', { name: /Marked instant/ });
@@ -792,7 +800,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
   server.on('request', demo.app);
   try {
     await page.goto(origin);
-    await expect(page.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
+    await expect(page.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
     await visit(page, 'Wishes');
     await expect(page.getByRole('button', { name: 'Cancel wish' })).toBeVisible();
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
@@ -881,7 +889,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
   try {
     const first = await context.newPage();
     await first.goto(origin);
-    await expect(first.getByText('Local test · Alex')).toBeVisible({ timeout: 18000 });
+    await expect(first.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
     await visit(first, 'Wishes');
     const drawing = first.getByRole('region', { name: 'The first look' });
     await expect(drawing.getByText(/even with this tab closed/)).toBeVisible();

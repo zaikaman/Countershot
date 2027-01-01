@@ -93,7 +93,7 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
     return () => window.removeEventListener('hashchange', followLink);
   }, [event]);
   useEffect(() => {
-    document.title = title + ' · Countershot';
+    document.title = title + ' | Countershot';
     if (params.has('verify')) history.replaceState(null, '', '/guest' + suffix);
     if (moved.current) heading.current?.focus();
   }, [title, suffix, params]);
@@ -164,8 +164,8 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
                 {!mail ? (invite ? 'New here? Enter your name before signing in.' : 'Use the email you joined with.') : verify
                   ? 'Enter the address that received this link. Only continue if you requested it.'
                   : invite
-                    ? 'We’ll email you a private link. See who invited you and choose whether to join before any videos are compared.'
-                    : 'Use the email you joined with to get a fresh sign-in link. New guests need an invitation from the host.'}
+                    ? 'We’ll email a private link. You review the invitation before any searches.'
+                    : 'Use the email you joined with. New guests need an invitation.'}
               </p>
               {!verify && !!invite && (
                 <label className="cs-field">
@@ -228,7 +228,7 @@ export function GuestAccess({ client, signedIn,authKit,mail }: { client: ApiClie
                   Request a new link
                 </button>
               ) : (
-                <p className="cs-hint">Only your name and guest ID appear in events. No password or Box account needed.</p>
+                <p className="cs-hint">Only your name and guest ID appear in events.</p>
               )}
             </>
           )}

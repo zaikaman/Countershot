@@ -230,15 +230,11 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
   const disclosure = (
     <div className="cs-disclosure">
       <strong>Compare sound with {b}</strong>
-      <p>
-        Either of you can ask for a clip. Countershot compares the sound of a chosen moment with videos the
-        other person allows in Library. Your friend sees your question and timing. You review each match and
-        choose what to share.
-      </p>
-      <p>
-        Patterns stay on this server for up to seven days. Disconnecting stops searches and playback for both
-        of you. Server operators can access stored files.
-      </p>
+      <ul className="cs-facts">
+        <li><Icon name="sound" /><span>Both of you can search permitted videos by sound. Your friend sees your question and timing.</span></li>
+        <li><Icon name="lock" /><span>You approve each clip. Disconnecting stops searches and playback for both of you.</span></li>
+        <li><Icon name="clock" /><span>Sound patterns stay here up to seven days. Server operators can access stored files.</span></li>
+      </ul>
     </div>
   );
   return (
@@ -392,7 +388,7 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
                           { value: 'jo-local', label: <><Icon name="library" /> My local recordings</> },
                           ...(consent?.boxAvailable && consent.inputFolderAlias ? [{
                             value: consent.inputFolderAlias,
-                            label: <><Icon name="folder" /> Box · {consent.inputFolderAlias}</>,
+                            label: <><Icon name="folder" /> Box folder {consent.inputFolderAlias}</>,
                           }] : []),
                         ]}
                       />
@@ -419,9 +415,11 @@ export function Pairing({ client, role, onPairUpdate, onAnnounce }: PairingProps
                 <p>
                   <strong>Find the same moment with {role === 'a' ? 'Jo' : 'Alex'}</strong>
                 </p>
-                <p>{consent.featureProcessingNotice}</p>
-                <p>{consent.withdrawalNotice}</p>
-                <p className="cs-muted">{consent.providerAccessNotice}</p>
+                <ul className="cs-facts">
+                  <li><Icon name="sound" /><span>{consent.featureProcessingNotice}</span></li>
+                  <li><Icon name="lock" /><span>{consent.withdrawalNotice}</span></li>
+                  <li><Icon name="key" /><span>{consent.providerAccessNotice}</span></li>
+                </ul>
                 {role === 'b' && consent.boxAvailable && collectionAlias === consent.inputFolderAlias ? (
                   <div className="cs-inline-fields">
                     <p>

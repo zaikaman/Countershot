@@ -220,15 +220,15 @@ export function Landing({
             {[
               [
                 'Start with your recordings',
-                'Add videos to your private library. Look for another angle there, or invite a friend to look in theirs.',
+                'Search your own videos or invite a friend who was there.',
               ],
               [
                 'Choose a few seconds',
-                'Pause on the moment you remember. Countershot looks for the same sounds in the other recording, even if the cameras started at different times.',
+                'Pause on a sound both cameras caught. Countershot lines up the recordings.',
               ],
               [
                 'Watch together',
-                'Your friend checks the match and can trim it or decline. Only the part they approve plays beside your video.',
+                'Your friend can trim or decline. Only approved seconds play beside your video.',
               ],
             ].map(([title, body], i) => (
               <li key={title}>
@@ -252,8 +252,7 @@ export function Landing({
               Two decisions.
             </h2>
             <p>
-              Agreeing to compare sound leaves your original video private. Sharing a clip takes a separate
-              decision. Either person can disconnect to end access.
+              Sound matching keeps originals private. You approve each clip. Either person can end access.
             </p>
             <a href="#questions">
               Read about access
@@ -265,17 +264,17 @@ export function Landing({
           {[
             [
               'What videos work?',
-              'Use normal-speed MP4 files with H.264 video and AAC audio, each under 30 MiB. Pick two recordings with a stretch of clear sound in common.',
+              'Normal-speed MP4 under 30 MiB with H.264 video and AAC audio. Both videos need a clear sound in common.',
             ],
             [
               'Can I start on my own?',
               restricted
                 ? 'This workspace is private. The owner starts with a setup code. If a friend invited you, open their private link on your own device to join.'
-                : 'Yes. Add your videos, then open Discoveries to look for matching moments. You can invite friends later and decide which videos they can request clips from.',
+                : 'Yes. Open Discoveries to compare your own videos.',
             ],
             [
               'How long does access last?',
-              'A connection lasts up to seven days. Either of you can end it sooner. Ending access stops playback and future searches. It cannot recall a copy already saved.',
+              'Up to seven days. Either person can stop playback and searches sooner. Saved copies remain.',
             ],
             [
               'Where do my recordings go?',
@@ -380,21 +379,17 @@ export function Access({
                 <p>Enter your Countershot password to connect this email. You can still use your password.</p>
               )}
             </div>
-          ) : <p>
-            {offerWorkOS && !eventLink
-              ? create ? 'Choose “Continue with email code”.' : 'Choose “Email sign-in code” in WorkOS.'
-              : create
-              ? eventLink ? 'Create an account or sign in below. You’ll see the event and decide whether to join before any searches begin.' : joining
-                ? 'You can both ask for clips. Each of you chooses what to share. The server operator can access stored files.'
-                : restricted
-                  ? 'Use your one-time setup code to create the owner account. Invite your friend after signing in.'
-                  : 'Start your private video library.'
-              : recover
-                ? 'Use the single-use code you saved in Account. Resetting signs out every other session.'
-                : signup
-                    ? 'Welcome back to your private library.'
-                    : 'Use your private owner credentials.'}
-          </p>}
+          ) : offerWorkOS && !eventLink ? (
+            <p>{create ? 'Choose “Continue with email code”.' : 'Choose “Email sign-in code” in WorkOS.'}</p>
+          ) : create && eventLink ? (
+            <p>You’ll review the event before joining or allowing searches.</p>
+          ) : create && joining ? (
+            <p>You each approve the clips you share. The server operator can access stored files.</p>
+          ) : create && restricted ? (
+            <p>Use your one-time setup code to create the owner account.</p>
+          ) : recover ? (
+            <p>Use your single-use recovery code. Resetting signs out all other sessions.</p>
+          ) : null}
           {offerWorkOS && (
             <div className="login-options">
               {magic}

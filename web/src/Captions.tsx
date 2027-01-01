@@ -162,9 +162,9 @@ export function Captions({ client, title, recordingId, versionId, durationMs, on
             <Icon name="close" />
           </button>
         </header>
-        <p id={`${heading}-source`} className="cs-caption-source">{title} · {fmtSec(durationMs)} s</p>
+        <p id={`${heading}-source`} className="cs-caption-source">{title}<span className="cs-stamp">{fmtSec(durationMs)} s</span></p>
         <p className="cs-hint">
-          Captions stay in your account. We don’t send them to friends or the sound matcher.
+          Private captions stay out of sound matching.
         </p>
         {error ? (
           <p className="cs-alert" role="alert">
@@ -300,7 +300,7 @@ function UseInstant({ ms, onUse }: { ms: number; onUse: UseHit }) {
   }
   return (
     <div className="speech-selection">
-      <strong className="cs-tabular">Selected · {ms / 1000} s</strong>
+      <strong className="cs-tabular">Selected at {ms / 1000} s</strong>
       <button type="button" className="cs-button cs-button--primary" disabled={checking}
         onClick={() => void transfer()}>
         {checking ? 'Checking access…' : 'Use this instant'}
@@ -345,7 +345,7 @@ export function DraftPreview({
         {phrase
           ? hits.length
             ? hits.length + (hits.length === 1 ? ' match' : ' matches') + ' for “' + phrase + '”'
-            : 'No matching phrase in this draft. Try fewer words or clear the search to see all lines.'
+            : 'No matching phrase. Try fewer words or clear the search.'
           : 'Review the timing before using these words.'}
       </p>
       <div className="memory-buttons">
@@ -364,7 +364,7 @@ export function DraftPreview({
               }
             }}
           >
-            {(ms / 1000).toFixed(ms % 10 ? 3 : 2)} s{!phrase && ' · ' + cues[i]!.text}
+            {(ms / 1000).toFixed(ms % 10 ? 3 : 2)} s{!phrase && <span>{cues[i]!.text}</span>}
           </button>
         ))}
       </div>

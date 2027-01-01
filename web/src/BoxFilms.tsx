@@ -4,6 +4,7 @@ import type { EventCopies, EventCopy } from '@shared/event-films';
 import type { ApiClient } from './client';
 import type { RecordingItem } from './Library';
 import { date, seconds, eventError } from './useEvents';
+import { Icon } from './Identity';
 import './box-films.css';
 
 const base = '/api/box/films';
@@ -268,7 +269,7 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
           <article className="ev-copy" key={r.id}>
             <div>
               <strong>
-                {r.partner ? 'Both angles' : 'Your clip'} · {seconds(r.duration)}
+                {r.partner ? 'Both angles' : 'Your clip'}<span className="cs-stamp">{seconds(r.duration)}</span>
               </strong>
               <p>{status}</p>
               {r.warning && (
@@ -356,24 +357,16 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
           {choice ? (
             <>
               <p>
-                <strong>{choice.label}</strong> · {seconds(choice.clip.startMs)} –{' '}
-                {seconds(choice.clip.endMs)}
+                <strong>{choice.label}</strong>
+                <span className="cs-stamp">{seconds(choice.clip.startMs)} – {seconds(choice.clip.endMs)}</span>
               </p>
-              <p>
-                {other
-                  ? 'We’ll combine the overlap of your two shared clips with ' +
-                    name(other.owner.username) +
-                    '’s sound. They review it first. You get the final say.'
-                  : 'Only your shared cut and its sound will be included. Watch it once more before saving.'}
-              </p>
-              <p>
-                Use a private folder called <strong>Countershot exports</strong> directly under All Files in
-                your Box account. Create it there first if needed.
-              </p>
-              <p>
-                You have up to one hour to approve, or until the clip expires on {date(choice.clip.expiry)},
-                whichever comes first.
-              </p>
+              <ul className="cs-facts">
+                <li><Icon name="sound" /><span>{other
+                  ? `Both clips where they overlap, with ${name(other.owner.username)}’s sound. They review first, then you.`
+                  : 'Your shared cut with its sound. Review before saving.'}</span></li>
+                <li><Icon name="folder" /><span>Create a private <strong>Countershot exports</strong> folder under All Files in Box if needed.</span></li>
+                <li><Icon name="clock" /><span>Approve within one hour or before the clip expires on {date(choice.clip.expiry)}, whichever comes first.</span></li>
+              </ul>
             </>
           ) : current ? (
             <>
@@ -383,13 +376,13 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
                   : current.partner
                     ? 'Both angles with ' + name(current.partner) + '’s sound'
                     : 'Your clip and its sound'}{' '}
-                <span style={{ whiteSpace: 'nowrap' }}>· {seconds(current.duration)}</span>
+                <span className="cs-stamp">{seconds(current.duration)}</span>
               </p>
               {reviewing && (
                 <Preview key={current.id + current.revision} client={client} r={current} watched={watched} />
               )}
               {current.state === 'checking' ? (
-                <p>Box may have received this file. Checking reads it back without uploading again.</p>
+                <p>Box may have the file. Checking won’t resend it.</p>
               ) : (
                 <>
                   <p>
@@ -399,8 +392,7 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
                   {reviewing && !ended && <p>Watch the whole copy from the start to continue.</p>}
                   {save && (
                     <p>
-                      Box will ask for account-wide file access. We use it to send this one file and then
-                      request revocation.
+                      Box requests account-wide file access. We send this file, then request revocation.
                     </p>
                   )}
                 </>
@@ -411,7 +403,7 @@ export function BoxFilms({ client, event, me, guest, recordings }: Props) {
           )}
           {(choice || reviewing) && (
             <>
-              <p>A saved file is permanent. Withdrawing the clip can’t bring back a copy already sent.</p>
+              <p className="cs-note"><Icon name="lock" /> Withdrawing access can’t remove a saved copy.</p>
               <label className="ev-consent">
                 <input
                   type="checkbox"

@@ -46,7 +46,7 @@ export function ReviewActions({ staged, recipient, duration, ready, busy, decide
         </button>
       </div>
       <p className="cs-muted">
-        Decline to close the request, or skip just this recording with a private reason.
+        Skip this recording privately
       </p>
       <div className="cs-choice-row">
         <button className="cs-button cs-button--secondary" disabled={busy} onClick={() => decide('wrong_moment')}>

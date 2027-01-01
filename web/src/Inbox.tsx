@@ -157,7 +157,7 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
               <Icon name="back" /> Back to inbox
             </button>
             <strong>
-              From {row.friend.name} · @{row.friend.handle}
+              From {row.friend.name} <span className="cs-handle">@{row.friend.handle}</span>
             </strong>
           </div>
           <ReviewCut
@@ -240,11 +240,7 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
                     ? 'No requests sent'
                     : 'Your inbox is empty'}
           </h2>
-          <p className="cs-hint">
-            {query
-              ? 'Try another friend or question.'
-              : 'Requests, replies and clips from all your friends appear here.'}
-          </p>
+          {query && <p className="cs-hint">Try another friend or question.</p>}
           {!query && (
             <a className="next-link" href={feed.connections.length ? '#recordings' : '#partner'}>
                 {feed.connections.length ? 'Choose a video' : 'Connect with friends'}
@@ -349,13 +345,13 @@ export function Inbox({ feed, client, name, recordings, tracks, original, onRetu
                     </span>
                     {rec && (
                       <span>
-                        {title !== rec.perspectiveLabel ? rec.perspectiveLabel + ' · ' : ''}
+                        {title !== rec.perspectiveLabel ? rec.perspectiveLabel + ' at ' : ''}
                         {time(sent?.selectedMs ?? review?.instantOnBMs ?? 0)}
                       </span>
                     )}
                     {share && (
                       <span>
-                        {time(share.durationMs)} · Until {date(share.expiry)}
+                        {time(share.durationMs)} <time className="cs-stamp">Until {date(share.expiry)}</time>
                       </span>
                     )}
                   </div>

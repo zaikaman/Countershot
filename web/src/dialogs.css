@@ -74,6 +74,7 @@ dialog.cs-theater[data-opening=true] {
   }
 }
 .cs-pictures figure { min-width: 0; position: relative; display: grid; background: #10100f; }
+.cs-pictures figcaption span { margin-inline-start: .45rem; font-size: .9em; font-weight: 470; }
 .cs-pictures figcaption {
   position: absolute;
   top: 0;

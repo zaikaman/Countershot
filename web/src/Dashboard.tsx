@@ -301,7 +301,7 @@ export function Dashboard({
                 <span>
                   <strong>{rec.perspectiveLabel}</strong>
                   <small>
-                    {(rec.durationMs / 1000).toFixed(1)} s · {new Date(rec.createdAt).toLocaleDateString()}
+                    {(rec.durationMs / 1000).toFixed(1)} s <time className="cs-stamp" dateTime={rec.createdAt}>{new Date(rec.createdAt).toLocaleDateString()}</time>
                   </small>
                 </span>
                 <span className="cs-button cs-button--compact">Open</span>

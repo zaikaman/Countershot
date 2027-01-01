@@ -299,8 +299,8 @@ export function RequestMoment({
             <p className="cs-subheading">Choose a moment</p>
             <p className="cs-hint">
               {local
-                ? 'Play or drag the marker to find the moment. We’ll compare the highlighted sound.'
-                : 'Pause on the moment you want to find. Set the start and end of the sound to compare.'}
+                ? 'We’ll compare the highlighted sound.'
+                : 'Mark the sound to compare.'}
             </p>
           </>
         )}
@@ -425,7 +425,7 @@ export function RequestMoment({
           </fieldset>
         )}
         {!direct && !available.length && (
-          <p className="cs-hint">Search your own cameras at this instant. You don’t need to invite anyone.</p>
+          <p className="cs-hint">Search your own cameras at this instant.</p>
         )}
         {(direct || available.length > 0) && (
           <>
@@ -448,7 +448,7 @@ export function RequestMoment({
               {initialQuestion !== undefined
                 ? 'Jo sees your question and timing. Your video stays private.'
                 : local
-                  ? 'Each friend sees your question and timing. Your video and the recipient list stay private.'
+                  ? 'Friends see your question and timing. Your video and recipient list stay private.'
                   : b +
                     ' receives your question and the timing within this selection. We compare sound patterns once. No video is shared.'}
             </p>

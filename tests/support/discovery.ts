@@ -29,7 +29,7 @@ export async function signIn(page: Page, username: string, password: string) {
 
 export async function switchRole(page: Page, role: 'Alex' | 'Jo') {
   await page.getByRole('button', { name: 'Switch to ' + role, exact: true }).first().click();
-  await page.getByText(new RegExp('^(Simulating |(?:Sample|Local test) · )' + role + '$')).first().waitFor();
+  await page.getByText(new RegExp('^(Simulating|Sample|Local test) ' + role + '$')).first().waitFor();
 }
 
 export type ClearedAlias = 'room-01' | 'room-02' | 'room-03' | 'seat-01' | 'seat-02';

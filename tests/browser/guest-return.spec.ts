@@ -148,8 +148,12 @@ test('mobile guest enters via link/QR, rejects unsupported files in mixed batch,
     await expect(guest.getByText(/Unsupported format\. Only H\.264 MP4 videos under 30 MiB/)).toBeVisible();
     await button(guest, 'Add 2 recordings').click();
     await expect(guest.getByText('1 of 3 added')).toBeVisible({ timeout: 20000 });
-    await expect(guest.locator('.upload-queue li').nth(2).getByRole('alert')).toBeVisible({ timeout: 20000 });
+    const unreadable = guest.locator('.upload-queue li').nth(2).getByRole('alert');
+    await expect(unreadable).toBeVisible({ timeout: 20000 });
+    await expect(unreadable).toContainText('Couldn’t read this video');
+    await expect(unreadable).not.toContainText(/ffprobe|ffmpeg/i);
     await expect(guest.locator('a.cs-button--primary', { hasText: 'View events' })).toBeVisible();
+    await expect(guest.getByRole('link', { name: 'View events' })).toHaveCount(1);
     await snap(guest, info, 'guest-mixed-batch');
     expect(uploadedRequests).toBe(2); // unsupported MOV was rejected locally and never uploaded
 

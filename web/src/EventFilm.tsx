@@ -255,7 +255,7 @@ export function EventFilm({ moment: m, feed, client, me, recordings, tracks, sam
       <div className="ev-stack">
         <h3>{title}</h3>
         <p>
-          {count === 1 ? seconds(list[0]!.durationMs) : count + ' angles'} · Available until {date(m.expiry)}
+          {count === 1 ? seconds(list[0]!.durationMs) : count + ' angles'} <time className="cs-stamp" dateTime={new Date(m.expiry).toISOString()}>Available until {date(m.expiry)}</time>
         </p>
         <button ref={trigger} className="cs-button cs-button--primary" onClick={open}>
           <Icon name={count === 1 ? 'play' : 'frames'} />

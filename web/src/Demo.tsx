@@ -44,7 +44,7 @@ const time = (d: string | number) =>
 function arrivalStatus(job: DemoCheck) {
   if (job.status === 'cancelled') return 'Check cancelled.';
   if (job.status === 'failed_permanent') return 'The check could not finish.';
-  if (job.status === 'paused') return 'The check was interrupted.';
+  if (job.status === 'paused') return 'Check paused. Jo can retry.';
   if (job.retry && job.attempt > 0) return 'Check interrupted. Retry due ' + time(job.retry);
   if (job.status !== 'completed') {
     if ('arrived' in job && job.arrived) return 'Checking the sound…';
@@ -253,6 +253,55 @@ function NextMemory({ recording, dismiss }: {
   );
 }
 
+function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress }) {
+  const [details, showDetails] = useState(false);
+  return (
+    <>
+      <ol className="cs-history">
+        {progress.checks.map((check, i) => {
+          const own = progress.role === 'b' ? progress.checks[i] : undefined;
+          const review = check.status === 'completed' && check.outcome === 'review';
+          const result = check.status !== 'completed' ? arrivalStatus(check)
+            : review ? 'Sent for private review'
+            : check.reason === 'ambiguous' ? 'No clear match. Several timings fit.'
+            : check.reason === 'no_match' ? 'No matching sound'
+            : check.outcome === 'no_open_wish' ? 'No open wish'
+            : 'Result unavailable';
+          const at = check.checked || check.queued;
+          return (
+            <li key={i} className={review ? 'history-match' : undefined}>
+              <div>
+                <strong>{data.choices.find(c => c.id === own?.choice)?.label ?? 'Recording'}</strong>
+                <time dateTime={at}>{time(at)}</time>
+              </div>
+              <span className="history-outcome">{review && <Icon name="check" />}{result}</span>
+              {!!own?.comparedRecordings && (
+                <span>Checked the timing of {own.comparedRecordings} {own.comparedRecordings === 1 ? 'recording' : 'recordings'}.</span>
+              )}
+              {details && (
+                <dl className="check-times">
+                  <div><dt>Queued</dt><dd><time dateTime={check.queued}>{time(check.queued)}</time></dd></div>
+                  {check.started && <div><dt>Started</dt><dd><time dateTime={check.started}>{time(check.started)}</time></dd></div>}
+                  {own?.arrived && <div><dt>{data.live ? 'Box file verified' : 'Test file verified'}</dt><dd><time dateTime={own.arrived}>{time(own.arrived)}</time></dd></div>}
+                  {check.checked && <div><dt>Check finished</dt><dd><time dateTime={check.checked}>{time(check.checked)}</time></dd></div>}
+                </dl>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" className="activity-trigger" aria-expanded={details} onClick={() => showDetails(!details)}>
+        <Icon name="clock" /> {details ? 'Hide timestamps' : 'Show timestamps'}
+      </button>
+      <p className="cs-note">
+        <Icon name="lock" />
+        <span>{data.live ? 'Countershot checks the timing of sounds found with Pinecone.'
+          : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</span>
+      </p>
+    </>
+  );
+}
+
 function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
   const [page, setPage] = useState(here);
   const [issue, setIssue] = useState('');
@@ -455,62 +504,31 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const summary = refreshing ? 'Updating the search…'
     : shared ? 'Jo shared a clip with Alex.'
     : sentToReview ? 'A clip is ready for Jo’s private review.'
-    : current === 'closed' ? 'No open wish. You can still see past checks.'
+    : current === 'closed' ? 'No open wish.'
     : recent?.outcome === 'review' ? 'The previous review has ended. Other wishes are still open.'
     : recent ? arrivalStatus(recent) + (suggestion ? ' Try ' + suggestion + '.' : '')
     : '';
   const timeline = checks.length > 0 && (
-    <ActivityDialog label="How the search is going">
-      <p>{data.live ? 'Countershot searches Pinecone for similar sound, then checks the timing.'
-        : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</p>
-      <ol className="cs-history">
-        {checks.map((c, i) => (
-          <li key={i}>
-            <div>
-              <strong>{data.choices.find((choice) => choice.id === privateChecks[i]?.choice)?.label ?? 'Recording'}</strong>
-              <time dateTime={new Date(c.queued).toISOString()}>Queued {time(c.queued)}</time>
-            </div>
-            {c.started && <p>New recording check started {time(c.started)}</p>}
-            {'arrived' in c && typeof c.arrived === 'string' && <p>{data.live ? 'Box file verified' : 'Test file verified'} {time(c.arrived)}</p>}
-            {privateChecks[i]?.comparedRecordings && (
-              <p>Checked the timing of {privateChecks[i].comparedRecordings}{' '}
-                {privateChecks[i].comparedRecordings === 1 ? 'recording' : 'recordings'}.</p>
-            )}
-            {c.checked && (
-              <p>
-                Check finished {time(c.checked)} ·{' '}
-                {c.outcome === 'review'
-                  ? 'Matching sound sent for private review'
-                  : c.reason === 'ambiguous' ? 'Several timings fit. No clear match.'
-                  : c.reason === 'no_match' ? 'No matching sound found.'
-                  : c.outcome === 'waiting'
-                    ? 'Result unavailable'
-                    : 'No open wish'}
-              </p>
-            )}
-            {c.retry && c.attempt > 0 && <p>Check interrupted. Retry due {time(c.retry)}</p>}
-            {c.status === 'paused' && <p>Check paused. Jo can retry.</p>}
-          </li>
-        ))}
-      </ol>
+    <ActivityDialog label="How the search is going" title="Search activity">
+      <SearchLog data={data} progress={progress} />
     </ActivityDialog>
   );
+  const showArrivals = !ask && (page === 'home' || drawing);
   const arrivals = (
     <section className="demo-arrivals">
       <h1>Jo’s recordings</h1>
       {data.choices.length ? (
         <>
-          <p>{sentToReview ? 'Open your inbox to choose which seconds Alex can see.'
-            : shared ? 'You can watch the two angles together or manage access in your inbox.'
-            : current === 'closed' ? 'Adding a recording won’t reopen a wish.'
-            : 'Add a video to Jo’s private Box folder. Countershot checks the sound against saved wishes. Alex sees only what you share.'}</p>
-          {!data.live && <small>Local test with simulated storage and search.</small>}
+          {!sentToReview && !shared && <p>{current === 'closed'
+            ? 'Adding a recording won’t reopen a wish.'
+            : 'New Box videos are checked against saved wishes. Alex sees only what Jo shares.'}</p>}
+          {!data.live && <small>Local test with simulated storage, search and planning.</small>}
         </>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
       <div className="demo-result" role="status" aria-atomic="true">
-        {summary && <p>{recent && !shared && !sentToReview && waiting && <strong>Latest check · </strong>}{summary}</p>}
+        {summary && <p>{recent && !shared && !sentToReview && waiting && <strong className="latest-label">Latest check</strong>}{summary}</p>}
       </div>
       {sentToReview && <a className="cs-button cs-button--primary" href="#inbox">Open inbox</a>}
       {shared && changeView('Watch as Alex', 'wishes')}
@@ -543,7 +561,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           </article>
         );
       })}
-      {running && <p>You can close this tab. Return to Try Countershot in this browser before {time(data.expiry)} to see the result.</p>}
+      {running && <p>Return in this browser before {time(data.expiry)} to see the result.</p>}
       {timeline}
     </section>
   );
@@ -575,15 +593,14 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
             Jo chose to share just {wish.release.durationMs / 1000} {wish.release.durationMs === 1000 ? 'second' : 'seconds'} with Alex.</p>;
         }
         if (wish.state === 'review') return <>
-          <p>Countershot found matching sound. Only Jo can see the other recording and choose what to share.</p>
+          <p>Matching sound found. Only Jo can review and share the clip.</p>
           {changeView('Review as Jo', 'inbox')}
         </>;
         if (wish.state === 'paused' && paused) return changeView('Resume as Jo', 'events/drawing');
         if (!wish.keepLooking || !['waiting', 'incomplete'].includes(wish.state)) return null;
         return <>
-          <p>Alex filmed the first look but missed the groom’s face. Jo’s video might still be on a phone.</p>
-          {running || paused ? <p>Latest check · {arrivalStatus((running ?? paused)!)}</p>
-            : <p>Countershot will listen for the same sounds in new videos in Jo’s Box folder, even with this tab closed.</p>}
+          {running || paused ? <p><strong className="latest-label">Latest check</strong>{arrivalStatus((running ?? paused)!)}</p>
+            : <p>We’ll check new videos in Jo’s Box folder, even with this tab closed.</p>}
           {!running && changeView(paused ? 'Resume as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
@@ -604,10 +621,16 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       }}
     />
   );
+  const visitDeadline = (
+    <span className="demo-expiry">
+      <Icon name="clock" />
+      <span>Sample ends at <time dateTime={new Date(data.expiry).toISOString()}>{time(data.expiry)}</time></span>
+    </span>
+  );
   return (
     <People value={{ a: 'Alex', b: 'Jo', local: true, searches }}>
       <div className="desk owner demo">
-        <WorkspaceNav page={activePage} footer={<small>Sample ends at {time(data.expiry)}</small>}>
+        <WorkspaceNav page={activePage} footer={visitDeadline}>
           {' '}
           {pages.map(([id, title, icon]) => (
             <WorkspaceLink key={id} id={id} title={title} icon={icon} active={activePage === id}
@@ -616,7 +639,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         </WorkspaceNav>
         <main tabIndex={-1} ref={main}>
           <div className="demo-bar">
-            <span>{data.live ? 'Sample' : 'Local test'} · {person}</span>
+            <span className="demo-identity"><small>{data.live ? 'Sample' : 'Local test'}</small> {person}</span>
             {switcher}
             <button className="cs-quiet" onClick={() => setConfirm(!confirm)} aria-label="Reset sample"
               aria-expanded={confirm} aria-controls={confirm ? 'demo-reset' : undefined}>
@@ -703,7 +726,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                 </span>
                 <span>
                   <strong>The family party</strong>
-                  <small>Prepared sample · Alex and Jo · {time(data.prepared.created)}</small>
+                  <small>Prepared sample with Alex and Jo <time className="cs-stamp">{time(data.prepared.created)}</time></small>
                 </span>
                 <Icon name="arrow" />
               </a>
@@ -770,7 +793,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           {page === 'inbox' && group && (
             <section className="demo-event workshop-queue">
               <h2>Family party</h2>
-              <p className="cs-hint">Prepared sample event · Alex and Jo</p>
+              <p className="cs-hint">Prepared sample event with Alex and Jo</p>
               {group.reviews.map((c) => {
                 const v = data.catalog.recordings.find((r) => r.recordingId === c.recordingId);
                 return (
@@ -800,8 +823,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
                             : c.requester!.name + '’s moment'}
                       </strong>
                       <small>
-                        {c.state === 'pending' ? 'Review your clip' : 'Manage shared clip'} ·{' '}
-                        {time(c.created)}
+                        {c.state === 'pending' ? 'Review your clip' : 'Manage shared clip'} <time className="cs-stamp">{time(c.created)}</time>
                       </small>
                     </span>
                     <Icon name="arrow" />
@@ -847,7 +869,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
             (ask ? (
               <>
                 <h1>The first look</h1>
-                <p className="demo-intro">He turns away from this camera. Mark the moment to look for another view.</p>
+                <p className="demo-intro">He turns away. What did Jo see?</p>
                 {request}
                 <a className="demo-link" href="#discoveries">
                     Search your own library <Icon name="arrow" />
@@ -898,8 +920,8 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
           {page === 'inbox' && ask && wishes}
           <footer>
             <ReturnLink local={data.accountOrigin} />
-            {!data.live && <p>Local test with simulated Box, Pinecone and planning.</p>}
-            <p>This sample ends at {time(data.expiry)}.</p>
+            {!data.live && !(showArrivals && data.choices.length > 0) && <p>Local test with simulated Box, Pinecone and planning.</p>}
+            {visitDeadline}
           </footer>
         </main>
       </div>

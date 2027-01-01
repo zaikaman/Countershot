@@ -165,7 +165,7 @@ export function MomentThread({
       )}
       <div className="mail-body">
         <div className="mail-meta">
-          <strong>{recording?.perspectiveLabel || 'Your video'}</strong> ·{' '}
+          <strong>{recording?.perspectiveLabel || 'Your video'}</strong>{' '}
           {(recent.selectedMs / 1000).toFixed(1)} s
         </div>
         <h2>{heading}</h2>
@@ -286,7 +286,7 @@ export function AngleTheater({
         <div>
           <h2>{title}</h2>
           <p>
-            {labels.length} angles · {(view.durationMs / 1000).toFixed(1)} s together
+            {labels.length} angles for {(view.durationMs / 1000).toFixed(1)} s
           </p>
         </div>
         <button className="cs-button cs-button--secondary" onClick={close}>

@@ -103,12 +103,11 @@ function Permission({
         />
       ))}
       <div className="share-deadline">
-        <span>Your cut · {(group.durationMs / 1000).toFixed(2)} s</span>
+        <span>Your cut lasts {(group.durationMs / 1000).toFixed(2)} s</span>
         <span>Until {until(group)}</span>
       </div>
       <p className="cs-hint">
-        The invitation shows names and handles. Only these excerpts are shared. Anyone can stop playback for
-        the group.
+        Invitations show names and handles. Only these clips are shared. Anyone can stop group playback.
       </p>
       <label className="cs-checkbox-row">
         <input
@@ -285,7 +284,7 @@ export function SharedMoment({
       </div>
       <div className="mail-body">
         <div className="mail-meta">
-          <strong>{g.cameras.length} angles</strong> · {(g.durationMs / 1000).toFixed(1)} s
+          <strong>{g.cameras.length} angles</strong> <span className="cs-tabular">{(g.durationMs / 1000).toFixed(1)} s</span>
           <time dateTime={g.createdAt}>
             {new Date(g.createdAt).toLocaleString(undefined, {
               month: 'short',

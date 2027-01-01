@@ -163,15 +163,15 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible({ timeout: 12000 });
     expect(new URL(page.url()).origin).toBe(sampleOrigin);
     expect(await page.evaluate(() => document.referrer)).toBe('');
-    await expect(page.getByText('Local test · Alex')).toBeVisible();
+    await expect(page.getByText('Local test Alex')).toBeVisible();
     const continuation = page.getByRole('link', { name: 'Open the wedding wish' });
     await expect(continuation).toHaveCount(0);
     await expect(page.locator('video')).toHaveCount(1);
-    await expect(page.getByLabel('Your recording · The parents')).toBeVisible();
+    await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
     const pin = page.getByRole('slider', { name: 'Mark an instant' });
     await expect(pin).toHaveValue('6300');
     await page.getByRole('button', { name: 'Play the countdown' }).press('Enter');
-    const board = page.getByLabel('Your recording · The parents');
+    const board = page.getByLabel('Your recording, The parents');
     await expect.poll(() => board.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(2.2);
     await expect(board).toHaveJSProperty('muted', false);
     await expect(pin).toHaveValue('6300');
@@ -241,7 +241,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(page.getByRole('heading', { name: 'Alex’s library' })).toBeVisible();
     await expect(page.locator('.demo-grid button')).toHaveCount(6);
     await page.getByRole('button', { name: /After the pop/ }).click();
-    await expect(page.getByLabel('Your recording · After the pop')).toBeVisible();
+    await expect(page.getByLabel('Your recording, After the pop')).toBeVisible();
     await page.getByRole('checkbox', { name: /Allow a third-party AI service/ }).check();
     await find.click();
     await expect(page.getByText(/too little distinct|No other angle yet|More than one timing/).first()).toBeVisible();
@@ -272,7 +272,10 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await page.getByRole('button', { name: 'Use automatic timing' }).click();
     await enlarged.evaluate((node) => node.remove());
     await page.setViewportSize(initialSize);
-    const expiry = await page.getByText(/^This sample ends/).innerText();
+    const deadline = page.locator('.demo-expiry:visible time');
+    await expect(deadline).toHaveCount(1);
+    const expiry = await deadline.getAttribute('datetime');
+    expect(expiry).toBeTruthy();
     await navigate(page, 'Discoveries');
     await expect(page.getByText(/Prepared discovery/)).toBeVisible({ timeout: 12000 });
     await expect(page.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 12000 });
@@ -285,7 +288,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await player.getByRole('button', { name: 'Back to my video' }).click();
     await page.setViewportSize(initialSize);
     await page.getByRole('button', { name: 'Counting together', exact: true }).click();
-    const original = page.getByLabel('Your recording · Counting together');
+    const original = page.getByLabel('Your recording, Counting together');
     await expect.poll(() => original.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(10);
     const marker = page.getByRole('slider', { name: 'Mark an instant' });
     await marker.press('ArrowRight');
@@ -316,7 +319,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await page.close();
     await fresh.goto(ownerOrigin);
     await fresh.getByRole('link', { name: 'Try Countershot' }).click();
-    await expect(fresh.getByText(expiry, { exact: true })).toBeVisible();
+    await expect(fresh.locator('.demo-expiry:visible time')).toHaveAttribute('datetime', expiry!);
     await navigate(fresh, 'Wishes');
     await expect(fresh.getByText(/How did he react when he turned around/).first()).toBeVisible();
     await navigate(fresh, 'Home');
@@ -389,7 +392,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       releaseInbox();
     }
     await expect(fresh.getByText('No new clips from Box to review.')).toBeVisible();
-    await expect(fresh.getByText('Local test · Jo')).toBeVisible();
+    await expect(fresh.getByText('Local test Jo')).toBeVisible();
     await expect(fresh.getByText(/Review your clip/).first()).toBeVisible({ timeout: 12000 });
     const stranger = await freshVisitor(browser, ownerOrigin);
     try {
@@ -409,7 +412,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await fresh.getByLabel('Password', { exact: true }).fill('private test account only');
     await fresh.getByRole('button', { name: 'Create account' }).click();
     await fresh.getByText('Add my videos', { exact: true }).click();
-    await expect(fresh.getByText('No recordings added yet.')).toBeVisible();
+    await expect(fresh.getByText('Choose videos', { exact: true })).toBeVisible();
+    await expect(fresh.locator('.cs-recording-item')).toHaveCount(0);
     expect(
       await fresh
         .context()
@@ -463,6 +467,11 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     await history.press('Enter');
     const explanation = page.getByText('Checked the timing of 1 recording.');
     await expect(explanation).toBeVisible();
+    const activity = page.getByRole('dialog', { name: 'Search activity' });
+    await expect(activity).toContainText('No clear match');
+    await activity.getByRole('button', { name: 'Show timestamps' }).press('Enter');
+    await expect(activity.getByText('Test file verified')).toBeVisible();
+    await activity.getByRole('button', { name: 'Hide timestamps' }).press('Enter');
     await page.screenshot({ path: info.outputPath('comparison.jpg'), scale: 'css' });
     expect(await page.getByRole('dialog').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
     await page.keyboard.press('Escape');
@@ -482,13 +491,13 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
     await sibling.getByRole('button', { name: 'Switch to Alex' }).click();
     await expect(page.getByRole('button', { name: 'Open sample' })).toBeVisible();
     release.resolve();
-    await expect(sibling.getByText('Local test · Alex')).toBeVisible();
+    await expect(sibling.getByText('Local test Alex')).toBeVisible();
     await expect(page.locator('.demo-arrivals')).toHaveCount(0);
     await expect(explanation).toHaveCount(0);
     await sibling.close();
     await page.clock.install();
     await page.reload();
-    await expect(page.getByText('Local test · Alex')).toBeVisible();
+    await expect(page.getByText('Local test Alex')).toBeVisible();
     await page.clock.fastForward(3601000);
     await expect(page.getByText('Your sample session has ended.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open the wedding wish' })).toHaveCount(0);

@@ -165,7 +165,7 @@ function Workspace({
           partner: 'Partner',
           collection: 'Collection',
         } as Record<string, string>
-      )[page] + ' · Countershot';
+      )[page] + ' | Countershot';
   }, [local, page, ask, route]);
   const show = (key: string) => !local || key === page;
   const activeFriend =
@@ -225,7 +225,7 @@ function Workspace({
         <>
           {profile && (
             <p className="partner-name">
-              <strong>{activeFriend?.partner}</strong> · @{activeFriend?.handle}
+              <strong>{activeFriend?.partner}</strong> <span className="cs-handle">@{activeFriend?.handle}</span>
             </p>
           )}
           <People
@@ -263,9 +263,6 @@ function Workspace({
           >
             <Icon name="plus" /> Invite another friend
           </button>
-          <p className="cs-hint">
-            Choose who can request each video in Library. Find everyone’s replies in Inbox.
-          </p>
         </div>
       )}
     </div>
@@ -480,7 +477,7 @@ function App() {
     setProfile(null);
     setError(message);
     history.replaceState(null, '', '/login' + (/^#event=[a-zA-Z0-9_-]{32}$/.test(location.hash)?location.hash:''));
-    document.title = 'Sign in · Countershot';
+    document.title = 'Sign in | Countershot';
     window.scrollTo(0, 0);
     restore.current = true;
   }, []);

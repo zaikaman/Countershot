@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Identity';
+import { ActivityDialog } from './ActivityDialog';
 import { Choices } from './Choices';
 import { ClientApiError, type CountershotClient } from './client';
 import './box-collection.css';
@@ -28,46 +29,59 @@ const root: Entry = { id: '0', type: 'folder', name: 'My Box' };
 const empty: Scope = { roots: [], exclude: [] };
 const toggle = (list: string[], id: string) =>
   list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
-function summary(s: State) {
+function importStatus(s: State) {
   if (s.status === 'revoking') return 'Access paused. Finish disconnecting Box.';
-  if (s.status === 'reconnect') return 'Sign in to Box again to resume checks.';
-  if (s.status === 'off') return 'Bring in videos from your folders.';
-  if (s.phase === 'choose') return 'Choose which videos to bring in.';
-  if (s.phase === 'quota') return 'Your library is full. Free up space to continue.';
+  if (s.status === 'reconnect') return 'Sign in again to resume checks.';
+  if (s.status === 'off') return 'Import videos from your folders';
+  if (s.phase === 'choose') return 'Choose folders to start importing.';
+  if (s.phase === 'quota') return 'Library full. Free up space to continue.';
   if (s.phase === 'retry') return 'Check interrupted. We’ll try again.';
   if (s.phase === 'checking')
-    return s.total === null
-      ? 'Checking folders…'
-      : 'Checking videos · ' + (s.imported + s.skipped) + ' of ' + s.total;
+    return s.total === null ? 'Checking folders…' : `Checking ${s.imported + s.skipped} of ${s.total} videos`;
+}
+
+function ImportSummary({ state: s }: { state: State }) {
+  const progress = importStatus(s);
+  if (progress) return <p role="status">{progress}</p>;
   const { unsupported = 0, size = 0, exports = 0, unknown = 0 } = s;
   // Older servers only explain duplicates and local deletions.
   const other = s.skipped - s.duplicates - s.removed - unsupported - size - exports - unknown;
-  const skipped = [
-    s.duplicates && (s.duplicates === 1 ? '1 duplicate' : s.duplicates + ' duplicates'),
-    s.removed && s.removed + ' removed here',
-    exports && (exports === 1 ? '1 saved export' : exports + ' saved exports'),
-    unsupported && (unsupported === 1 ? '1 unsupported video' : unsupported + ' unsupported videos'),
-    size && (size === 1 ? '1 invalid file size' : size + ' invalid file sizes'),
-    unknown && unknown + ' skipped for an unknown reason',
-    other > 0 && other + ' skipped',
-  ].filter((reason): reason is string => typeof reason === 'string');
+  const reasons = [
+    { count: unsupported, label: 'Unsupported format' },
+    { count: size, label: 'Invalid file size' },
+    { count: unknown, label: 'Unknown reason' },
+    { count: s.duplicates, label: s.duplicates === 1 ? 'Duplicate' : 'Duplicates' },
+    { count: s.removed, label: 'Removed here' },
+    { count: exports, label: exports === 1 ? 'Saved export' : 'Saved exports' },
+    { count: other, label: 'Other skipped files' },
+  ].filter(({ count }) => count > 0);
   const denied = s.phase === 'download_denied';
+  const inline = reasons.length <= 2 && !unsupported && !size && !unknown && other <= 0;
   return (
     <>
-      Imported {s.imported === 1 ? '1 video' : s.imported + ' videos'}
-      {!denied && !!s.checked && (
-        <> · <time>Checked {new Date(s.checked).toLocaleString(undefined, {
-          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-        })}</time></>
-      )}
-      {!!skipped.length && (
-        <span>{skipped.map((reason, i) => (
-          <span key={reason}>{reason}{i < skipped.length - 1 && ', '}</span>
-        ))}</span>
-      )}
-      {denied && <span>Box blocked a download. Check access in Box or use Manage to exclude the video.</span>}
-      {(unsupported > 0 || size > 0) && (
-        <span>Replace the affected files with H.264 MP4s under 30 MiB with AAC for sound, or exclude them in Manage.</span>
+      <p role="status" className="box-stats">
+        <span>Imported {s.imported === 1 ? '1 video' : s.imported + ' videos'}</span>
+        {inline && reasons.map(({ label, count }) => <span key={label}>{count} {label.toLowerCase()}</span>)}
+        {!denied && !!s.checked && (
+          <time dateTime={new Date(s.checked).toISOString()}>Checked {new Date(s.checked).toLocaleString(undefined, {
+            month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+          })}</time>
+        )}
+      </p>
+      {denied && <p className="box-denied" role="alert">Box blocked a download. Check access or exclude the video.</p>}
+      {!inline && s.skipped > 0 && (
+        <ActivityDialog icon="info" label={'Review ' + s.skipped + (s.skipped === 1 ? ' skipped file' : ' skipped files')} title="Skipped imports">
+          <dl className="box-reasons">
+            {reasons.map(({ count, label }) => (
+              <div key={label}><dt>{label}</dt><dd>{count}</dd></div>
+            ))}
+          </dl>
+          {(unsupported > 0 || size > 0) && (
+            <p className="cs-note"><Icon name="camera" />
+              <span>Replace invalid files with H.264 MP4s under 30 MiB (AAC for sound) or exclude them in Manage.</span>
+            </p>
+          )}
+        </ActivityDialog>
       )}
     </>
   );
@@ -252,11 +266,12 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
   return (
     <div className="box-link">
       <div className="box-line">
-        <div>
-          <strong>{state.status === 'off' ? 'Videos from Box' : 'Box'}</strong>
-          <p className="cs-hint" role="status">
-            {summary(state)}
-          </p>
+        <div className="box-source">
+          <Icon name="folder" />
+          <div>
+            <strong>{state.status === 'off' ? 'Videos from Box' : 'Box'}</strong>
+            <ImportSummary state={state} />
+          </div>
         </div>
         <button type="button" className="cs-button cs-button--secondary" onClick={() => open(state)}>
           {ready
@@ -290,7 +305,7 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
         </header>
         {stale && (
           <>
-            <p role="status">This window has an older selection. Review your current Box settings before making changes.</p>
+            <p role="status">Review the latest selection before making changes.</p>
             {issue}
             <footer>
               <button ref={review} type="button" className="cs-button cs-button--primary" disabled={busy} onClick={reviewLatest}>
@@ -302,17 +317,15 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
         )}
         {!stale && view === 'about' && (
           <>
-            <p>
-              {state.grant === 'root_readwrite'
-                ? 'Box will ask for read and write access across your account. Countershot uses this connection only to read.'
-                : 'Box will ask to let Countershot read files across your account. Some Box accounts block downloads with this permission.'}
-            </p>
-            <p>
-              {state.status === 'reconnect' && state.selection
-                ? 'Sign in with the same Box account. We’ll check your saved folders before resuming playback.'
-                : 'Choose folders when you return. We copy only videos you own and check for new ones while you’re away.'}
-              {' '}We leave your originals unchanged. Disconnect at any time in Library.
-            </p>
+            <ul className="cs-facts">
+              <li><Icon name="key" /><span>{state.grant === 'root_readwrite'
+                ? 'Box requests account-wide read and write access. Countershot only reads files.'
+                : 'Box asks to read files across your account. Some accounts block downloads.'}</span></li>
+              <li><Icon name="folder" /><span>{state.status === 'reconnect' && state.selection
+                ? 'Use the same Box account. We’ll check your saved folders before playback resumes.'
+                : 'We copy videos you own in selected folders and check for new ones while you’re away.'}</span></li>
+              <li><Icon name="lock" /><span>Originals stay in Box. Disconnect anytime in Library.</span></li>
+            </ul>
             {issue}
             <footer>
               <button
@@ -335,7 +348,7 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 Continue to Box <Icon name="arrow" />
               </button>
               {state.status === 'reconnect' && (
-                <button className="cs-quiet" onClick={() => show('remove')}>
+                <button className="cs-quiet box-disconnect" disabled={busy} onClick={() => show('remove')}>
                   Disconnect
                 </button>
               )}
@@ -344,13 +357,10 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
         )}
         {!stale && view === 'remove' && (
           <>
-            <p>
-              We’ll stop checking for new videos and remove the Box copies from your library. Links and
-              discoveries that use them will stop working.
-            </p>
-            <p>
-              Your Box originals, separate uploads and copies already saved by others stay where they are.
-            </p>
+            <ul className="cs-facts">
+              <li><Icon name="close" /><span>Checks stop. Imported copies disappear from Library and their links and discoveries stop working.</span></li>
+              <li><Icon name="lock" /><span>Box originals, separate uploads and copies saved by others stay intact.</span></li>
+            </ul>
             {issue}
             <footer>
               <button
@@ -368,15 +378,6 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
         )}
         {!stale && view === 'pick' && (
           <>
-            <p>
-              Choose folders or your whole library. New videos and subfolders you own are included.
-              Uncheck items to leave them out.
-            </p>
-            {state.phase === 'download_denied' && (
-              <p role="status" className="cs-alert">
-                Box refused a download. Uncheck the video or folder to resume searches. You can upload a copy in Library.
-              </p>
-            )}
             <Choices label="Box library scope" hideLabel disabled={busy}
               value={all ? 'all' : 'folders'}
               onChange={(next) => edit({ ...scope, roots: next === 'all' ? ['0'] : [] })}
@@ -384,10 +385,13 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 { value: 'folders', label: 'Selected folders' },
                 { value: 'all', label: 'All videos I own' },
               ]} />
-            <p role="status" className="cs-hint">
-              {all ? 'All owned videos' : scope.roots.length === 1 ? '1 folder selected' : scope.roots.length + ' folders selected'}
-              {scope.exclude.length > 0 && ' · ' + (scope.exclude.length === 1 ? '1 exclusion' : scope.exclude.length + ' exclusions')}
-            </p>
+            <p className="box-scope">Includes new videos and subfolders you own.</p>
+            {state.phase === 'download_denied' && (
+              <div role="status" className="box-warning">
+                <Icon name="info" />
+                <span><strong>Box refused a download</strong>Uncheck the video or folder to resume searches.</span>
+              </div>
+            )}
             <div className="box-path">
               {trail.length > 1 && (
                 <button
@@ -403,6 +407,10 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 </button>
               )}
               <strong>{folder.name}</strong>
+              <span role="status">
+                {all ? 'All owned videos' : scope.roots.length === 1 ? '1 folder selected' : scope.roots.length + ' folders selected'}
+                {scope.exclude.length > 0 && ', ' + (scope.exclude.length === 1 ? '1 exclusion' : scope.exclude.length + ' exclusions')}
+              </span>
             </div>
             {!page && !error && <p role="status">Opening folder…</p>}
             {page && !page.items.length && (
@@ -466,12 +474,11 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                 Show more
               </button>
             )}
-            <p className="cs-hint">
-              H.264 MP4 under 30 MiB · AAC for sound.{' '}
-              {state.selection
-                ? 'Removing a selection deletes its copies and ends clip access. Originals stay in Box.'
-                : 'Originals stay in Box.'} Events you join can compare sound. You decide what to share.
-            </p>
+            <ul className="cs-facts box-limits">
+              <li><Icon name="camera" /><span>H.264 MP4 under 30 MiB with AAC for sound</span></li>
+              <li><Icon name="sound" /><span>Events you join can compare sound. You approve each clip.</span></li>
+              <li><Icon name="lock" /><span>{state.selection && 'Removing videos deletes local copies and ends clip access. '}Originals stay in Box.</span></li>
+            </ul>
             {issue}
             <footer>
               <button
@@ -491,7 +498,7 @@ export function BoxCollection({ client, count, changed }: { client: CountershotC
                   Check now
                 </button>
               )}
-              <button className="cs-quiet" disabled={busy} onClick={() => show('remove')}>
+              <button className="cs-quiet box-disconnect" disabled={busy} onClick={() => show('remove')}>
                 Disconnect
               </button>
             </footer>

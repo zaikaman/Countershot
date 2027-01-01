@@ -210,9 +210,9 @@ function ReviewFilm({
         cues
           ?.filter((c) => c.startMs <= elapsed * 1000 && elapsed * 1000 < c.endMs)
           .map((c) => <span key={c.startMs}>{c.text}</span>)}
-      <figcaption>
-        {save.format === 'combined' ? 'Alex · Jo' : 'Jo · ' + save.label} · {elapsed.toFixed(1)} /{' '}
-        {durationMs / 1000} s
+      <figcaption className="cs-metadata">
+        <strong>{save.format === 'combined' ? 'Alex and Jo' : 'Jo’s ' + save.label}</strong>
+        <span className="cs-tabular">{elapsed.toFixed(1)} / {durationMs / 1000} s</span>
       </figcaption>
       {status === 'denied' ? (
         <>
@@ -394,16 +394,16 @@ function SaveDialog({
         )}
         <div className="cs-save-detail">
           {!s && !destination && !error && <p role="status">Checking your private Box folder…</p>}
-          {destination?.simulated && <p className="cs-muted">Local test · Simulated Box</p>}
+          {destination?.simulated && <p className="cs-muted">Local test with simulated Box</p>}
           {!alex && (s?.folder || destination?.folder) && (
             <p>
-              My private Box · <strong>{s?.folder ?? destination?.folder}</strong>
+              <Icon name="folder" /> Private Box folder <strong>{s?.folder ?? destination?.folder}</strong>
             </p>
           )}
           {!s && release && destination?.folder && (
             <>
               <p>
-                {release.label} · {length}
+                <strong>{release.label}</strong><span className="cs-stamp">{length}</span>
               </p>
               <div role="group" aria-label="Film contents" className="cs-choice-row">
                 <button
@@ -425,7 +425,7 @@ function SaveDialog({
               </div>
               <p>
                 {format === 'combined'
-                  ? 'Let Alex make a temporary film with both views and Alex’s sound. You’ll review it if Alex agrees to send it.'
+                  ? 'Alex prepares a temporary film with both views and Alex’s sound. You review it if Alex agrees to send it.'
                   : 'Only your approved clip with your sound.'}
               </p>
             </>
@@ -435,14 +435,15 @@ function SaveDialog({
               {alex
                 ? 'Jo will see these ' + length + ' with your sound and can keep them in Box.'
                 : (s.format === 'excerpt' ? 'Your clip with your sound' : 'Both views with Alex’s sound') +
-                  ' · ' +
+                  ' for ' +
                   length +
                   '.'}
             </p>
           )}
           {((!s && destination?.folder) || (review && !checking)) && (
             <>
-              <p>
+              <p className="cs-note">
+                <Icon name="lock" />
                 {alex
                   ? 'Ending playback won’t remove Jo’s copy.'
                   : 'This file stays in your Box even if playback ends.'}
@@ -558,7 +559,7 @@ export function Keepsake(props: Props) {
     <div className={alex ? 'cs-panel cs-panel--wide cs-keepsake' : 'cs-keepsake'}>
       {latest && (
         <p className="cs-muted" role="status">
-          {latest.label} · {message(latest, alex)}
+          <strong>{latest.label}</strong> <span>{message(latest, alex)}</span>
         </p>
       )}
       {(!alex || pending) && (

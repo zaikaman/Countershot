@@ -86,7 +86,7 @@ export function BothSides({
       <div className="cs-pictures" data-angle={angle} data-ready={show} data-focused={focused}>
         <figure aria-hidden={angle === 'Jo'}>
           <figcaption>
-            {session.personal ? view.sourceLabel : a + ' · ' + view.sourceLabel}
+            {session.personal ? view.sourceLabel : <><strong>{a}</strong> <span>{view.sourceLabel}</span></>}
           </figcaption>
           <video
             ref={front}
@@ -101,7 +101,7 @@ export function BothSides({
         </figure>
         <figure aria-hidden={angle === 'Alex'}>
           <figcaption>
-            {session.personal || view.label === b + '’s camera' ? view.label : b + ' · ' + view.label}
+            {session.personal || view.label === b + '’s camera' ? view.label : <><strong>{b}</strong> <span>{view.label}</span></>}
           </figcaption>
           <video
             ref={side}

@@ -487,7 +487,7 @@ test('V8 a selected speech occurrence opens its recording and needs a separate c
     await uploadClip(page, 'seat-01');
     await visit(page, 'Discoveries');
     await button(page, 'seat-01').click();
-    await expect(page.getByLabel('Your recording · seat-01')).toBeVisible();
+    await expect(page.getByLabel('Your recording, seat-01')).toBeVisible();
     await button(page, 'Turn on private discovery').click();
     const find = button(page, 'Find another angle');
     await find.click({ timeout: 35000 });
@@ -524,7 +524,7 @@ test('V8 a selected speech occurrence opens its recording and needs a separate c
     await expect(mark).toHaveValue('10900');
     await expect(mark).toHaveAttribute('aria-valuetext', '10.9 s');
     await expect(draft).toHaveJSProperty('paused', true);
-    const source = page.getByLabel('Your recording · room-01');
+    const source = page.getByLabel('Your recording, room-01');
     await expect(source).toHaveJSProperty('currentTime', 10.9);
     await expect(source).toHaveJSProperty('paused', true);
     expect(await page.evaluate(() => JSON.stringify([
@@ -664,7 +664,7 @@ test('V8 speech transfer rejects stale scope and cancels late checks', async ({ 
     await expect(page.getByText(/Speech withdrawn/)).toBeVisible();
     await expect(use).toHaveCount(0);
     await button(page, 'Back to camera matching').click();
-    await expect(page.getByLabel('Your recording · seat-01')).toBeVisible();
+    await expect(page.getByLabel('Your recording, seat-01')).toBeVisible();
     expect(service.plans).toEqual([]);
     expect(service.calls.speech).toBe(1);
   } finally {

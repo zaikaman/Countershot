@@ -55,11 +55,10 @@ export function BoxHistory({ client }: { client: ApiClient }) {
   return (
     <ActivityDialog icon="folder" title="Box save history"
       label={issue || rows.some((r) => r.state === 'checking' || r.warning)
-        ? 'Box save history · Needs attention' : 'Box save history'}>
+        ? 'Review Box save issues' : 'Box save history'}>
       <div className="ev-receipts">
         <p>
-          Up to 50 recent saves in <strong>Countershot exports</strong>. Withdrawing playback doesn’t remove a
-          delivered file. Manage copies in Box.
+          Last 50 saves in <strong>Countershot exports</strong>. Withdrawing playback leaves delivered files in Box.
         </p>
         {issue && (
           <p role="alert">
@@ -73,7 +72,7 @@ export function BoxHistory({ client }: { client: ApiClient }) {
           <article className="ev-copy" key={r.id}>
             <div>
               <strong>
-                {r.combined ? 'Both angles' : 'Your clip'} · {seconds(r.duration)}
+                {r.combined ? 'Both angles' : 'Your clip'}<span className="cs-stamp">{seconds(r.duration)}</span>
               </strong>
               <p>
                 {r.state === 'verified'
@@ -81,7 +80,7 @@ export function BoxHistory({ client }: { client: ApiClient }) {
                   : r.state === 'checking'
                     ? 'Delivery uncertain'
                     : 'Save stopped'}{' '}
-                · {date(r.at)}
+                <time className="cs-stamp" dateTime={new Date(r.at).toISOString()}>{date(r.at)}</time>
               </p>
               {r.warning && <p>Box didn’t confirm revocation. Remove the export app in Box settings.</p>}
             </div>

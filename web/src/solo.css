@@ -261,6 +261,7 @@
     padding: 0.55rem 0.95rem;
   }
 }
+.solo-explanation:empty { display: none; }
 .solo-explanation {
   margin: 0 0 1.7rem;
   max-width: 54ch;

@@ -55,52 +55,43 @@ export function Evidence({
             Close
           </button>
         </div>
-        {personal ? (
-          <p>
-            {plan && (
-              <>
-                <AgentPlan {...plan} inline />{' '}
-              </>
-            )}
-            {personal.joined
-              ? `The strongest section had ${personal.supportCount} matching sound cues. We joined sections where the timing stayed consistent.`
-              : `We found ${personal.supportCount} matching sound cues and checked other possible timings.`}
-            {personal.clocksAgree && ' The recorded start times also agree with the sound alignment to within a second.'}
-          </p>
-        ) : (
-          <p>
-            {b} confirmed the view after watching the cut and approved playback for {a} on{' '}
-            {new Date(view.confirmedAt).toLocaleString()}.
-          </p>
-        )}
-        {!personal && (
-          <p>
-            We compared sound patterns in the two recordings and checked their timing against other possible
-            matches. Sound alone can’t tell us who was there.
-          </p>
-        )}
-        <p>
-          {lag === 0
-            ? 'The same sound occurs at the same time on both recording clocks.'
-            : `The same sound comes ${Math.abs(lag) / 1000} seconds ${lag > 0 ? 'later' : 'earlier'} in ${b}’s recording.`}
-        </p>
+        <ul className="cs-facts">
+          {personal ? (
+            <li><Icon name="sound" /><span>
+              <strong>{personal.supportCount} matching sound cues</strong>
+              {personal.joined ? ' in the strongest section. We joined sections with consistent timing.' : ' across the recordings.'}
+              {personal.clocksAgree && ' Camera clocks agree within a second.'}
+            </span></li>
+          ) : (
+            <li><Icon name="lock" /><span>
+              <strong>{b} approved playback for {a}</strong> after watching the cut.<br /><time className="cs-handle">{new Date(view.confirmedAt).toLocaleString()}</time>
+            </span></li>
+          )}
+          <li><Icon name="clock" /><span>
+            {lag === 0
+              ? 'Both cameras caught the sound at the same timestamp.'
+              : `The sound comes ${Math.abs(lag) / 1000} seconds ${lag > 0 ? 'later' : 'earlier'} in ${b}’s recording.`}
+          </span></li>
+          {personal && plan && <li><Icon name="discover" /><span><AgentPlan {...plan} inline /></span></li>}
+          {!personal && <li><Icon name="sound" /><span>We compared sound and checked alternative timings. Sound alone can’t identify who was there.</span></li>}
+        </ul>
         <div className="cs-portions cs-tabular">
-          <p>Chosen moment · {chosenMs / 1000} s into playback</p>
+          <p>Chosen moment at {chosenMs / 1000} s into playback</p>
           <div>
             <strong>
-              {a} · {view.sourceLabel}
+              {a}<span className="cs-stamp">{view.sourceLabel}</span>
             </strong>{' '}
             <span>
-              {startA / 1000}–{endA / 1000} s · Mark at {(startA + chosenMs) / 1000} s
+              {startA / 1000}–{endA / 1000} s <span className="cs-stamp">Mark at {(startA + chosenMs) / 1000} s</span>
             </span>
             {marker}
           </div>
           <div>
             <strong>
-              {b} · {view.label}
+              {b}<span className="cs-stamp">{view.label}</span>
             </strong>{' '}
             <span>
-              {(startA + lag) / 1000}–{(endA + lag) / 1000} s · Mark at {(startA + lag + chosenMs) / 1000} s
+              {(startA + lag) / 1000}–{(endA + lag) / 1000} s <span className="cs-stamp">Mark at {(startA + lag + chosenMs) / 1000} s</span>
             </span>
             {marker}
           </div>
@@ -110,15 +101,14 @@ export function Evidence({
         </div>
         {personal && (
           <p className="cs-muted">
-            Found {new Date(personal.foundAt).toLocaleString()}. Both recordings are yours. No one else
-            received a clip. Sound alone can’t tell us who was there.
+            Matched privately on {new Date(personal.foundAt).toLocaleString()}. Both recordings are yours. Sound alone can’t identify who was there.
           </p>
         )}
         {!personal && (
           <>
             <p>
               {adjustmentMs
-                ? 'Timing adjustment · Playback starts ' + adjustmentMs + ' ms inside the approved cut.'
+                ? 'Playback starts ' + adjustmentMs + ' ms inside the approved cut.'
                 : 'No timing adjustment after approval.'}
             </p>
             <p className="cs-muted">Playback ends {new Date(view.expiry).toLocaleString()}.</p>

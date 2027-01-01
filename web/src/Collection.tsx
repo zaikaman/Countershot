@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from './Identity';
 import { ClientApiError, type CountershotClient } from './client';
 
 interface Status {
@@ -74,59 +75,51 @@ export function Collection({ client }: { client: CountershotClient }) {
   return (
     <section className="cs-panel cs-panel--wide cs-follow" aria-label="Collection checks">
       <div className="cs-section-head">
-        <h2 id="collection-heading" className="cs-subheading">
-          {s.source === 'box' ? 'Box folder' : 'Local collection'} · {s.collectionAlias}
-        </h2>
+        <div>
+          <p className="collection-source">
+            <Icon name="folder" />{s.source === 'box' ? 'Box folder' : 'Local collection'}
+          </p>
+          <h2 id="collection-heading" className="cs-subheading">{s.collectionAlias}</h2>
+        </div>
         <button type="button" className="cs-button cs-button--secondary" onClick={() => void check(s)} disabled={busy}>
           {busy ? 'Checking…' : s.pausedCheckId ? 'Resume check' : 'Check collection now'}
         </button>
       </div>
-      <p role="status">
-        {s.state === 'paused'
-          ? 'Checks paused.'
-          : s.state === 'incomplete'
-            ? 'Check incomplete.'
-            : s.state === 'idle'
-              ? 'No checks yet.'
-              : 'Check complete.'}
-        {s.lastComplete ? ' Last complete check ' + display(s.lastComplete) : ''}
-      </p>
-      <p className="cs-hint" role="status">
-        <strong>
-          {s.search.state === 'searchable'
-            ? s.search.prepared
-              ? 'Searchable'
-              : 'No searchable sound yet'
-            : s.search.state === 'incomplete'
-              ? 'Sound search incomplete'
-              : 'Preparing sound search'}
+      <div role="status">
+        <strong className="collection-state" data-state={s.state}>
+          <Icon name={s.state === 'paused' ? 'pause' : s.state === 'complete' ? 'check' : 'clock'} />
+          {s.state === 'paused' ? 'Checks paused' : s.state === 'incomplete' ? 'Check incomplete'
+            : s.state === 'idle' ? 'No checks yet' : 'Check complete'}
         </strong>
-        {s.search.expected ? ' · ' + s.search.prepared + ' of ' + s.search.expected + ' sound windows ready' : ''}
-        {s.search.insufficient ? ' · ' + s.search.insufficient + ' skipped for insufficient sound' : ''}
-        {s.search.verifiedAt &&
-        s.search.expected &&
-        (!s.lastComplete || display(s.search.verifiedAt) !== display(s.lastComplete))
-          ? ' · Last verified ' + display(s.search.verifiedAt)
-          : ''}
-      </p>
+        <dl className="follow-dates collection-dates">
+          <div>
+            <dt>Sound search</dt>
+            <dd>{s.search.state === 'searchable'
+              ? s.search.prepared ? 'Searchable' : 'No searchable sound yet'
+              : s.search.state === 'incomplete' ? 'Incomplete' : 'Preparing'}</dd>
+          </div>
+          {!!s.search.expected && <div><dt>Sound windows</dt><dd>{s.search.prepared} of {s.search.expected} ready</dd></div>}
+          {!!s.search.insufficient && <div><dt>Too little sound</dt><dd>{s.search.insufficient} skipped</dd></div>}
+          {s.lastComplete && <div><dt>Last complete check</dt><dd>{display(s.lastComplete)}</dd></div>}
+          {s.search.verifiedAt && !!s.search.expected && (!s.lastComplete || display(s.search.verifiedAt) !== display(s.lastComplete)) && (
+            <div><dt>Last verified</dt><dd>{display(s.search.verifiedAt)}</dd></div>
+          )}
+          {s.nextRun && <div><dt>{s.state === 'incomplete' ? 'Retry eligible' : 'Next check'}</dt><dd>{display(s.nextRun)}</dd></div>}
+        </dl>
+      </div>
       {s.pausedCheckId ? (
-        <p className="cs-hint">
+        <p className="cs-note"><Icon name="info" />
           {s.reason?.startsWith('search_')
             ? 'Ask the operator to check Pinecone access, then resume.'
             : s.reason === 'storage'
               ? 'Ask the operator to free working space, then resume the check.'
               : s.source === 'box'
-                ? 'Ask the operator to reconnect the same Box account, then resume. A different account or folder requires a new pairing.'
+                ? 'Ask the operator to reconnect the same Box account. Changing accounts or folders requires a new pairing.'
                 : 'Check your recordings and connection, then resume.'}
         </p>
       ) : null}
-      {s.nextRun ? (
-        <p className="cs-muted">
-          {s.state === 'incomplete' ? 'Retry eligible' : 'Next check'} {display(s.nextRun)}
-        </p>
-      ) : null}
       {s.failures ? (
-        <p className="cs-hint">Files that couldn’t be processed · {s.failures}. Check the format and size.</p>
+        <p className="cs-hint">Check the format and size of {s.failures === 1 ? 'one unreadable file' : s.failures + ' unreadable files'}.</p>
       ) : null}
       {s.removal ? <p className="cs-hint">Removal {s.removal}</p> : null}
       {error ? (

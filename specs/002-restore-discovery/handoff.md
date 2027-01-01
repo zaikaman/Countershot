@@ -1,5 +1,7 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Local interface follow-up.** See [interface checks](evidence.md#local-interface-checks) for the Library, Box, search history and site-wide typography changes. Work stays on main, local only. A future authorized release should verify the final candidate and check the hosted account and visitor paths separately.
+
 **Sponsor phase 7 · combined QA.** [Combined evidence](evidence.md#combined-sponsor-verification) includes the phase 6 hosted trial, v47 rollback set and new Box and speech regression. Use the phase 7 release receipt for the final SHA, clean suite, CI run and hosted checks. Preserve the phase 4 admission pin, private speech adapter and service-only proxy valid until revoked. WorkOS remains direct. No new provider work or Sprite rollout for test-only changes.
 
 **Next operator.** Start with [visitor monitoring and shutdown](../../docs/operations.md#visitor-service-and-manual-shutdown). Check readiness again after suspension, account admission, worker receipts, namespace growth and spend before new work. Keep live outage injection, a new Box export and additional media trials outside this pass. No physical phone check. Preserve the earlier evidence and wait for a separate assignment before starting backlog or submission work.

@@ -61,7 +61,7 @@ function FriendPicker({
     <fieldset className="video-friends" disabled={disabled}>
       <legend>Which partners can request clips?</legend>
       <p className="cs-hint">
-        Choose partners for direct searches. Event searches are separate. You approve every clip before anyone can watch it.
+        You approve each clip. Event searches are separate.
       </p>
       {friends.length ? (
         <div className="friend-choices">
@@ -216,6 +216,7 @@ export function Library({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const ready = rows.filter((r) => r.state === 'ready');
   const count = rows.filter((r) => r.state === 'saved').length;
+  const batchComplete = !uploading && count > 0 && ready.length === 0;
   const batch = rows.length > 1;
   useEffect(() => {
     mounted.current = true;
@@ -315,7 +316,9 @@ export function Library({
         const reason = controller.signal.aborted
           ? 'Stopped. Retry to check whether it was saved.'
           : failure
-            ? failure.message + ' ' + failure.action
+            ? /^(ffmpeg|ffprobe) exited with status /i.test(failure.message)
+              ? 'Couldn’t read this video. Try exporting it again as an H.264 MP4.'
+              : failure.message + ' ' + failure.action
             : 'Connection interrupted. Retry to check whether it was saved.';
         const invalid =
           failure && [409, 413, 422].includes(failure.status) && !failure.message.includes('128 MiB');
@@ -366,26 +369,29 @@ export function Library({
 
   return (
     <section className="cs-panel cs-panel--wide" aria-labelledby="library-heading">
-      <h2 id="library-heading" className="cs-subheading">
-        {local ? 'Your library' : 'Your recordings'}
-      </h2>
-      <p className="cs-hint">
-        {profile?.guest
-          ? 'Only the videos you select enter your event library. Supported format: H.264 MP4 under 30 MiB (AAC for sound). Other formats such as MOV/HEVC are not supported yet. Only you can watch your originals.'
-          : local
-            ? 'Your originals stay private. You choose which partners can request clips.'
-            : 'Choose a normal-speed MP4 under 30 MiB with H.264 video and AAC audio. Your original stays private.'}
-      </p>
-
-      {local && eventCount!==0 && <p className="cs-hint">Event searches include videos with sound. <a href="#events">View events</a></p>}
-      {local && (
-        <div className="library-space">
-          <meter max={128 * 1048576} value={usedBytes} aria-label="Library storage used" />
-          <span>{(usedBytes / 1048576).toFixed(1)} of 128 MiB</span>
+      <div className="library-head">
+        <div>
+          <h2 id="library-heading" className="cs-subheading">
+            {local ? 'Your library' : 'Your recordings'}
+          </h2>
+          <p className="library-privacy"><Icon name="lock" /> Your originals stay private</p>
         </div>
+        {local && (
+          <div className="library-space">
+            <span><strong>{(usedBytes / 1048576).toFixed(1)}</strong> of 128 MiB used</span>
+            <meter max={128 * 1048576} value={usedBytes} aria-label="Library storage used" />
+          </div>
+        )}
+      </div>
+      {local && (profile?.guest ? !batchComplete : eventCount !== 0) && (
+        <p className="cs-note">
+          <Icon name="events" />
+          <span>
+            {profile?.guest && 'Only the videos you select enter your event library. '}
+            {eventCount !== 0 && <>Event searches use sound. <a href="#events">View events</a></>}
+          </span>
+        </p>
       )}
-      {boxDiscovery && local && !profile?.guest && <BoxCollection client={client} count={items.length} changed={()=>refreshBox(i=>i+1)} />}
-      {boxFilms && <BoxHistory client={client}/>}
       {error ? (
         <p className="cs-alert" role="alert">
           {error}
@@ -428,7 +434,7 @@ export function Library({
             pick(e.dataTransfer.files);
           }}
         >
-          <Icon name="camera" />
+          <Icon name="outgoing" />
           <strong>
             {rows.length
               ? 'Choose different ' + (local ? 'videos' : 'video')
@@ -438,9 +444,8 @@ export function Library({
           </strong>
           {!rows.length && (
             <span>
-              {local
-                ? 'H.264 MP4 under 30 MiB each · AAC for sound · selected files only'
-                : 'H.264 and AAC · MP4 under 30 MiB'}
+              {local ? 'H.264 MP4 under 30 MiB each with AAC for sound' : 'Normal-speed MP4 under 30 MiB with H.264 and AAC'}
+              {profile?.guest && <><br />MOV/HEVC are not supported yet.</>}
             </span>
           )}
           <input
@@ -493,7 +498,9 @@ export function Library({
                 <li key={row.key}>
                   <div className="queue-name">
                     <strong>{row.file.name}</strong>
-                    <span>{(row.file.size / 1048576).toFixed(1)} MiB</span>
+                    <span>{row.file.size < 1024 ? row.file.size + ' B'
+                      : row.file.size < 1048576 ? Math.ceil(row.file.size / 1024) + ' KiB'
+                      : (row.file.size / 1048576).toFixed(1) + ' MiB'}</span>
                   </div>
                   {local && row.state === 'ready' && !uploading && (
                     <label className="cs-field">
@@ -522,10 +529,10 @@ export function Library({
                       </div>
                     ) : row.state === 'saved' ? (
                       <span>
-                        <Icon name="check" /> {row.visualOnly ? 'Added for you only · No audio track' : 'Added to library'}
+                        <Icon name="check" /> {row.visualOnly ? 'Added privately without audio' : 'Added to library'}
                       </span>
                     ) : row.reason ? (
-                      <span role="alert">{row.reason}</span>
+                      <span role="alert"><Icon name="info" /> {row.reason}</span>
                     ) : uploading ? (
                       <span>Waiting</span>
                     ) : null}
@@ -575,7 +582,7 @@ export function Library({
                 </div>
               </>
             )}
-            {!uploading && count > 0 && ready.length === 0 && (
+            {batchComplete && (
               <a className="cs-button cs-button--primary" href={profile?.guest?'#events':'#discoveries'}>
                 {profile?.guest?'View events':'Explore discoveries'}
               </a>
@@ -584,6 +591,10 @@ export function Library({
         )}
       </form>
 
+      {boxDiscovery && local && !profile?.guest && (
+        <BoxCollection client={client} count={items.length} changed={() => refreshBox(i => i + 1)} />
+      )}
+      {boxFilms && <BoxHistory client={client} />}
       {local && items.length > 1 && (
         <input
           className="cs-input library-search"
@@ -595,11 +606,7 @@ export function Library({
         />
       )}
       {items.length > 0 && !filtered.length && <p className="cs-hint">No recordings match that title.</p>}
-      {items.length === 0 ? (
-        rows.length ? null : (
-          <p className="cs-muted">No recordings added yet.</p>
-        )
-      ) : (
+      {items.length > 0 && (
         <ul className="cs-recording-list">
           {filtered.map((item) => {
             const active = item.recordingId === selectedId;
@@ -632,9 +639,10 @@ export function Library({
                       )}
                       <span>
                         {item.perspectiveLabel}
-                        <span className="cs-muted cs-tabular">
-                          {formatDuration(item.durationMs)} · {item.displayWidth}×{item.displayHeight}
-                          {item.fromBox && ' · From Box'}
+                        <span className="cs-muted cs-tabular cs-metadata">
+                          <span>{formatDuration(item.durationMs)}</span>
+                          <span>{item.displayWidth}×{item.displayHeight}</span>
+                          {item.fromBox && <span>From Box</span>}
                         </span>
                       </span>
                     </span>
@@ -643,7 +651,7 @@ export function Library({
                     )}
                   </button>
                 </div>
-                {item.visualOnly && <p className="cs-hint">Only you · No audio track</p>}
+                {item.visualOnly && <p className="cs-hint">Private video without audio</p>}
                 {local && !profile?.guest && !item.visualOnly && (
                   <button
                     type="button"
@@ -660,11 +668,10 @@ export function Library({
                     <Icon name={item.friends?.length ? 'partner' : 'lock'} />
                     <span>
                       {item.friends?.length
-                        ? 'Can request clips · ' +
-                          friends
+                        ? friends
                             .filter((f) => item.friends!.includes(f.id))
                             .map((f) => f.partner)
-                            .join(', ')
+                            .join(', ') + ' can request clips'
                         : eventCount===0?'Only you':'No direct requests'}
                     </span>
                     <strong>Manage access</strong>

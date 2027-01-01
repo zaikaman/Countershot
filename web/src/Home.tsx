@@ -71,8 +71,8 @@ function Start({ guest }: { guest: boolean }) {
         <div>
           <h2>Who caught the reaction?</h2>
           <p>{guest
-            ? 'Add your video, then choose what to contribute to your event. You review each clip before sharing.'
-            : 'Add videos of the same moment from different cameras. Countershot can line them up by sound so you can watch both sides.'}</p>
+            ? 'Add your event videos. You approve every clip before sharing.'
+            : 'Add two videos of the same moment. We’ll line them up by sound.'}</p>
           <a className="cs-button" href="#recordings"><Icon name="plus" /> Add my videos</a>
         </div>
         <div className="home-prints" aria-hidden="true">
@@ -108,11 +108,11 @@ function NextStep({ state, recordings, open }: Pick<Props, 'recordings' | 'open'
   const [title, copy, action] = !sound
     ? ['Your video is ready to watch', 'Matching uses sound. Add two recordings with audio to compare angles.', 'Watch recording']
     : !state.enabled
-      ? ['Find another angle', 'Choose a moment in your videos and set up private discovery. Only you can see the matches.', 'Open Discoveries']
+      ? ['Find another angle', 'Search your videos by sound. Only you see the matches.', 'Open Discoveries']
       : state.status === 'indexing'
-        ? ['Checking your videos', 'You can leave this page. Matching moments will appear here when they’re ready.', 'Open Discoveries']
+        ? ['Checking your videos', 'Matching moments will appear here.', 'Open Discoveries']
         : needsSecond
-          ? ['Have a second angle?', 'Add another video with sound from the same moment. We’ll check for an overlap.', 'Add another video']
+          ? ['Have a second angle?', 'Add a recording with the same sound.', 'Add another video']
           : ['No match yet', 'Try marking a distinct sound, like a laugh or a burst of applause.', 'Find a moment'];
   return (
     <section className="home-next">
@@ -159,7 +159,7 @@ export function Home({ state, recordings, guest, reviews, replies, eventReviews,
             <span className="home-reveal">
               <span>
                 <strong>{latest.wish?.question || 'Two cameras, one moment'}</strong>
-                <small>Found {date(latest.match.foundAt)} · {clock(latest.match.endMs - latest.match.startMs)} overlap</small>
+                <small className="cs-metadata"><time dateTime={latest.match.foundAt}>Found {date(latest.match.foundAt)}</time><span>{clock(latest.match.endMs - latest.match.startMs)} overlap</span></small>
               </span>
               <span className="cs-button"><Icon name="play" /> Show both sides</span>
             </span>
@@ -172,8 +172,8 @@ export function Home({ state, recordings, guest, reviews, replies, eventReviews,
           {!!reviews && <a href="#inbox"><Icon name="inbox" />{reviews === 1 ? 'Review a request' : reviews + ' requests to review'}<Icon name="arrow" /></a>}
           {!!eventReviews && <a href="#events"><Icon name="events" />{eventReviews === 1 ? 'Review an event clip' : eventReviews + ' event clips to review'}<Icon name="arrow" /></a>}
           {paused && (state.status === 'collection'
-            ? <a href="#recordings"><Icon name="folder" />Search paused · Check Box in Library<Icon name="arrow" /></a>
-            : <a href="#discoveries"><Icon name="reset" />Library check interrupted · Retry in Discoveries<Icon name="arrow" /></a>)}
+            ? <a href="#recordings"><Icon name="folder" />Resume search from Box settings in Library<Icon name="arrow" /></a>
+            : <a href="#discoveries"><Icon name="reset" />Retry the interrupted check in Discoveries<Icon name="arrow" /></a>)}
           {needsInput && <a href="#wishes"><Icon name="clock" />Review paused wishes<Icon name="arrow" /></a>}
           {!!replies && <a href="#inbox"><Icon name="play" />{replies === 1 ? 'Watch a shared moment' : 'Watch ' + replies + ' shared moments'}<Icon name="arrow" /></a>}
         </section>

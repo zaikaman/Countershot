@@ -41,11 +41,10 @@ export function Guide() {
         </div>
         {open && <PhotoStrip />}
         <h3>Pick a moment</h3>
-        <p>Choose a video in Library and pause on the moment you want to see from a friend’s camera.</p>
+        <p>Pause your video on a sound both cameras caught.</p>
         <h3>Listen for a match</h3>
         <p>
-          Countershot compares sound with videos your friend allows. In Library, use Manage access on each
-          video to choose who can request clips from you.
+          Only permitted videos are compared. Choose who can ask for clips in Library.
         </p>
         <h3>Watch both sides</h3>
         <p>

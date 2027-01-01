@@ -75,7 +75,7 @@ export function FollowUp({
         </label>
         <p className="cs-hint">
           {sessionEnd ? (
-            'We’ll check when Jo adds a recording. This wish ends with your sample session or the time you choose, whichever comes first.'
+            'We’ll check Jo’s new recordings until this deadline or the end of your visit, whichever comes first.'
           ) : (
             <>
               Times use {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}. The deadline
@@ -124,14 +124,12 @@ export function FollowUp({
             />
           ) : null}
           <div>
-            {sessionEnd && !prepared && w.state === 'waiting' && <p>Waiting for Jo’s recording. Switch to Jo to add a take.</p>}
-            {w.nextCheckAt ? (
-              <p>
-                Next check <time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time>
-              </p>
-            ) : null}
-            <p className="cs-muted">Until {display(w.deadlineAt)}</p>
-            {complete ? <p className="cs-hint">Last complete check {display(complete.at)}</p> : null}
+            {sessionEnd && !prepared && w.state === 'waiting' && <p>Waiting for Jo’s recording.</p>}
+            <dl className="follow-dates">
+              {w.nextCheckAt && <div><dt>Next check</dt><dd><time dateTime={w.nextCheckAt}>{display(w.nextCheckAt)}</time></dd></div>}
+              <div><dt>Until</dt><dd><time dateTime={w.deadlineAt}>{display(w.deadlineAt)}</time></dd></div>
+              {complete && <div><dt>Last complete check</dt><dd><time dateTime={complete.at}>{display(complete.at)}</time></dd></div>}
+            </dl>
           </div>
         </div>
       )}

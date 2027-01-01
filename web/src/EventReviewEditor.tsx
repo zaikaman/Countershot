@@ -55,7 +55,7 @@ function Audience({ event: g, me, feed, clip: c, sample }: Props) {
             />
             <span>
               {p.name}
-              {!sample && ' · @' + p.username}
+              {!sample && <span className="cs-handle"> @{p.username}</span>}
             </span>
           </label>
         ))}
@@ -163,7 +163,7 @@ export function EventReviewEditor(props: Props) {
         />
         <div className="solo-title">
           <strong>
-            {item?.perspectiveLabel} · {editing ? 'Private original' : 'Exact clip'}
+            {item?.perspectiveLabel}<span className="cs-stamp">{editing ? 'Private original' : 'Exact clip'}</span>
           </strong>
           <span>
             {seconds(c.startMs)} – {seconds(c.endMs)}
@@ -186,8 +186,7 @@ export function EventReviewEditor(props: Props) {
         {editing && (
           <>
             <p>
-              Keep the marked instant at <strong>{seconds(c.instantMs)}</strong> inside your cut. You can trim
-              between {seconds(c.minMs)} and {seconds(c.maxMs)}.
+              Include <strong>{seconds(c.instantMs)}</strong> when trimming between {seconds(c.minMs)} and {seconds(c.maxMs)}.
             </p>
             <div className="ev-times">
               {(['Start', 'End'] as const).map((name, i) => (
@@ -221,8 +220,8 @@ export function EventReviewEditor(props: Props) {
           {approved
             ? 'Playback access'
             : c.origin === 'discovery'
-              ? 'Only you can see this · Automatic discovery'
-              : 'Only you can see this · Event request'}
+              ? 'Only you can see this'
+              : 'Private event request'}
         </p>
         <h2>
           {approved
@@ -258,11 +257,11 @@ export function EventReviewEditor(props: Props) {
               {c.original
                 ? 'Choose which seconds to offer.'
                 : c.origin === 'discovery'
-                  ? 'Your video captured the same sound as another recording in this event. No wish was needed.'
+                  ? 'Another event video has matching sound.'
                   : 'Your video captured the same sound as ' +
                     (props.sample ? c.requester!.name : '@' + c.requester!.username) +
                     '’s recording.'}{' '}
-              Check the picture and sound before sharing.
+              Review with sound before sharing.
             </p>
             <button
               disabled={!valid || !!feed.busy || failed || !item}

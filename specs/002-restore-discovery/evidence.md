@@ -1,5 +1,11 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Local interface checks
+
+Replaced middle-dot separators with grouped labels, times and status rows across the web client. Reviewed the Library, Box picker, paused checks and search activity on desktop and emulated phones. Checked the skipped-import breakdown, keyboard focus, 320 px button wrapping, preview tiles after resize and mixed guest uploads. No physical device or hosted provider checks.
+
+Account, sample and visitor builds, web type checking and changed-file lint passed. The affected browser run passed 101 of 108 cases. Focused reruns covered all seven failures and the related changes. One desktop visitor review exceeded the 15-second preview wait under concurrent load and passed in isolation with the original timeout. Local results only.
+
 ## Combined sponsor verification
 
 1 January 2027 UTC, sponsor phase 7. Reviewed all six changes. `ef8124d` shipped in the phase 2 push. Confirmed 17 green jobs and both rollout and public verification steps in each run from [phase 2](https://github.com/zaikaman/Countershot/actions/runs/53107083021) through [phase 3](https://github.com/zaikaman/Countershot/actions/runs/53111629547), [phase 4](https://github.com/zaikaman/Countershot/actions/runs/53114288008), [phase 5](https://github.com/zaikaman/Countershot/actions/runs/53118217865) and [phase 6](https://github.com/zaikaman/Countershot/actions/runs/53120485593). The compatible baseline is Fly v47 on `git-a21df16ed24d55681bf9583156da2a6554b43f67-53120485593-1` with visitor pin `edd2d3e6c24f1a03ff9597ba4e6fed1dd8afa8472dd1ae227cec4c309e2093d1` and private speech manifest `6cf476783dc8759784139d79d7230d2a834a25dd9091145aa744402cec3404c7`.

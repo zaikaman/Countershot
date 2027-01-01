@@ -203,7 +203,7 @@ a.ev-row,
   flex: none;
 }
 .ev-row strong,
-.ev-row small {
+.ev-row small:not(.cs-metadata) {
   display: block;
 }
 .ev-row strong {
@@ -429,5 +429,5 @@ a.ev-row,
 .ev-history .audit-delivery[data-delivery=delivered] { color: #166048; }
 .ev-history .audit-delivery[data-delivery=unconfirmed] { color: #9a3018; }
 @media (min-width: 960px) {
-  .ev-history .audit-delivery { grid-column: 2; grid-row: 1 / 3; justify-self: end; }
+  .ev-history .audit-delivery { grid-column: 2; grid-row: 1 / 4; justify-self: end; }
 }

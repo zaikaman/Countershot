@@ -157,10 +157,10 @@ test('T109 two owners, an approved portrait cut, synchronized controls and buffe
     await expect(stage.getByText('[Cue from the front]')).toHaveCount(0);
     await press(a, 'Captions');
     await press(a, 'How we found this');
-    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Jo confirmed');
-    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Chosen moment · 3 s');
+    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Jo approved playback for Alex');
+    await expect(a.getByRole('dialog', { name: 'How we found this' })).toContainText('Chosen moment at 3 s');
     const evidence = a.getByRole('dialog', { name: 'How we found this' });
-    await expect(evidence.getByText('4–10 s · Mark at 7 s')).toHaveCount(2);
+    await expect(evidence.getByText('4–10 s Mark at 7 s')).toHaveCount(2);
     await expect(evidence.locator('.cs-marker-diamond')).toHaveCount(2);
     if (hasTouch) await a.setViewportSize({ width: 320, height: 640 });
     expect(await evidence.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -713,7 +713,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await action('Keep discovery on');
     await expect(reveal).toBeVisible();
     await visit('Wishes');
-    await expect(page.getByText(/After a search finds nothing/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Still looking for a moment?' })).toBeVisible();
     await visit('Discoveries');
     const mark = page.getByRole('slider', { name: 'Mark an instant' });
     if (real) {
@@ -724,8 +724,8 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
       const query = page.getByRole('searchbox', { name: 'What do you remember?' });
       await expect(query).toBeVisible({ timeout: 120000 });
       for (const [prompt, result, shot] of [
-        ['When did they mention the dolphin?', /Possible words.*dolphin/i, 'speech'],
-        ['When did everyone chuckle?', /Possible sound.*Laughter/i, 'sound'],
+        ['When did they mention the dolphin?', /Possibly.*dolphin/i, 'speech'],
+        ['When did everyone chuckle?', /Sounds like.*Laughter/i, 'sound'],
         ['People sitting around a meeting table', /Similar nearby frames/, 'picture'],
         ['When did someone draw on the whiteboard?', /No clear result/, 'absent-action'],
         ['A ringing doorbell', /No clear result/, 'absent'],
@@ -753,7 +753,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await page.getByLabel('All videos I own').check();
     await capture('box-scope');
     await action('Save selection');
-    await expect(page.getByText(/2 videos · Checked/)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.box-stats').filter({ hasText: /2 videos.*Checked/ })).toBeVisible({ timeout: 15000 });
     expect(downloads).toEqual(['21', '22']);
     offline = true;
     await action('Manage');
@@ -792,7 +792,7 @@ test('US3 no invite, automatic Box discovery, private questions, narrowing and d
     await count(0);
     await expect(button(page, 'Connect Box')).toBeVisible();
     await visit('Wishes');
-    await expect(page.getByText(/After a search finds nothing/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Still looking for a moment?' })).toBeVisible();
   } finally {
     await page.close();
     server.closeAllConnections();

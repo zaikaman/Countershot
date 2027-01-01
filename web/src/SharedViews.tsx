@@ -98,7 +98,7 @@ export function SharedViews({
             {item.status === 'active' ? (
               <>
                 <strong>
-                  {item.label} · {a}
+                  {item.label}<span className="cs-stamp">Shared with {a}</span>
                 </strong>
                 <p className="cs-muted">Playback until {new Date(item.expiry).toLocaleString()}</p>
                 {!local && item.durationMs && (

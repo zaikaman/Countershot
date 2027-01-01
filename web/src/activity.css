@@ -38,17 +38,61 @@
 }
 .activity-body { padding: 0 var(--inset) var(--inset); }
 .activity-body > p + p, .activity-body > p + button { margin-top: .75rem; }
+.activity-body { --track: #c6d1ed; }
+.activity-body > p:not([class]) { text-wrap: pretty; }
 .activity-body .cs-history { margin: 0; }
 .activity-body > p + .cs-history { margin-top: 1rem; }
-.activity-body .cs-history li { display: grid; justify-content: stretch; gap: .3rem; padding: 1rem 0; }
-.activity-body .cs-history li > div {
+.activity-body .cs-history li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: .18rem;
+  padding: .4rem 0 1.25rem 1.65rem;
+  border: none;
+  color: var(--muted);
+  text-align: left;
+}
+.activity-body .cs-history li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: .42rem;
+  top: 1.15rem;
+  height: 100%;
+  border-left: 2px solid var(--track);
+}
+.activity-body .cs-history li::after {
+  content: "";
+  position: absolute;
+  left: .12rem;
+  top: .83rem;
+  width: .75rem;
+  height: .75rem;
+  border: 3px solid #7586af;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.activity-body .cs-history li.history-match::after { border-color: #167251; background: #167251; }
+.activity-body .cs-history li > div, .check-times > div {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: .15rem 1rem;
 }
+.activity-body .cs-history strong { font-size: 1.06rem; color: var(--ink); }
 .activity-body .cs-history time { font-size: .88rem; }
+.activity-body .history-outcome { color: #41413e; font-weight: 550; }
+.activity-body .history-match .history-outcome { display: flex; align-items: center; gap: .4rem; color: #116346; }
+.check-times {
+  background: var(--wash);
+  border-radius: .9rem;
+  padding: .7rem 1rem;
+  margin: .5rem 0 0;
+  font-size: .9rem;
+  line-height: 1.7;
+}
+.activity-body .cs-history + .activity-trigger { margin-top: -.65rem; margin-bottom: .6rem; }
 @media (max-width: 36rem) {
   .activity-dialog {
     margin: auto 0 0;

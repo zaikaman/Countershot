@@ -10,22 +10,22 @@ import type { RecordingItem } from './Library';
 import { mediaPath, seconds } from './useEvents';
 import './memory.css';
 
-const explain: Record<MemoryMode, string> = {
-  captions: 'Captions you’ve added · MiniLM',
-  speech: 'Spoken English in videos without captions · Whisper and MiniLM',
-  sound: 'Sounds such as laughter · YAMNet and MiniLM',
-  visual: 'Sampled frames and actions · CLIP',
+const explain: Record<MemoryMode, { label: string; models: string }> = {
+  captions: { label: 'Your captions', models: 'MiniLM' },
+  speech: { label: 'Spoken English in videos without captions', models: 'Whisper and MiniLM' },
+  sound: { label: 'Sounds such as laughter', models: 'YAMNet and MiniLM' },
+  visual: { label: 'Sampled frames and actions', models: 'CLIP' },
 };
 function reason(r: MemoryHit['reasons'][number]) {
   switch (r.kind) {
     case 'visual':
       return 'Similar nearby frames';
     case 'sound':
-      return 'Possible sound · ' + r.text;
+      return 'Sounds like ' + r.text;
     case 'speech':
-      return 'Possible words · “' + r.text + '”';
+      return 'Possibly “' + r.text + '”';
     case 'caption':
-      return 'Caption · ' + r.text;
+      return 'Captioned “' + r.text + '”';
   }
 }
 export function MemoryFinder({
@@ -101,7 +101,6 @@ export function MemoryFinder({
             <Icon name={enabled ? 'lock' : 'discover'} />
             {enabled ? 'Search settings' : 'Find a moment with words'}
           </button>
-          {!enabled && <span>Search by what you heard or saw.</span>}
         </div>
       )}
       {editing && (
@@ -115,9 +114,7 @@ export function MemoryFinder({
         >
           <h2>What can we look for?</h2>
           <p>
-            Choose what Countershot can analyze in your current and future uploads. The models run on this
-            server, including for Box videos you select. We discard these questions after each search.
-            A wish you save separately keeps its title.
+            Search current and future uploads, including selected Box videos, on this server. Questions are discarded after each search. Saved wishes keep their titles.
           </p>
           {memoryModes.map((m) => (
             <label key={m}>
@@ -127,13 +124,10 @@ export function MemoryFinder({
                 defaultChecked={status.modes.includes(m)}
                 disabled={busy || !status.available}
               />
-              {explain[m]}
+              <span>{explain[m].label} <small>{explain[m].models}</small></span>
             </label>
           ))}
-          <p>
-            These local indexes stay here until you remove a recording or turn off word search.
-            Changing sources rebuilds them. Withdraw Deepgram drafts separately for each recording.
-          </p>
+          <p className="cs-note"><Icon name="lock" /><span>Changing sources rebuilds local indexes. Removing videos or turning off word search erases them. Withdraw Deepgram drafts separately per recording.</span></p>
           <div className="memory-buttons">
             {status.available && (
               <button className="cs-button cs-button--primary" disabled={busy}>
@@ -179,7 +173,7 @@ export function MemoryFinder({
             </div>
             <progress aria-label="Recordings ready for word search" value={status.ready} max={status.total} />
             {!sample && (
-              <span className="cs-hint">You can close this tab. Come back to Discoveries to search your videos.</span>
+              <span className="cs-hint">Preparation continues while you’re away.</span>
             )}
           </div>
         ) : (
@@ -209,8 +203,7 @@ export function MemoryFinder({
             </form>
             {sample && (
               <p className="cs-hint">
-                Search this sample’s prepared captions, sounds and frames. Your question runs here on the
-                server.
+                Search runs here on prepared captions, sounds and frames.
               </p>
             )}
             {error && <p role="alert">{error}</p>}
@@ -219,8 +212,8 @@ export function MemoryFinder({
                 <p role="status">
                   {hits.length
                     ? hits.length === 1
-                      ? 'One possible moment · Select it to check the timing.'
-                      : 'Possible moments · Select one to check the timing.'
+                      ? 'One possible moment'
+                      : 'Possible moments'
                     : 'No clear result. Try different words or mark a moment below.'}
                 </p>
                 {hits.map((h) => {
@@ -241,7 +234,7 @@ export function MemoryFinder({
                         />
                         <span>
                           <strong>
-                            {item.perspectiveLabel} · {seconds(h.at)}
+                            {item.perspectiveLabel}<span className="cs-stamp">{seconds(h.at)}</span>
                           </strong>
                           {h.reasons.map((r) => (
                             <small key={r.kind}>{reason(r)}</small>
@@ -443,7 +436,7 @@ function SpeechRecording({
       {row?.state === 'ready' && !paused ? (
         <>
           <p className="draft-state">
-            <Icon name="lock" /> Private Deepgram draft · {speechLanguages[row.language as keyof typeof speechLanguages]}
+            <Icon name="lock" /> Private Deepgram draft in {speechLanguages[row.language as keyof typeof speechLanguages]}
           </p>
           <form
             className="memory-query"
@@ -480,10 +473,7 @@ function SpeechRecording({
       ) : (
         !paused && (
           <>
-            <p>
-              Only this recording’s mono audio goes to Deepgram. We opt out of training and storage of
-              audio and transcripts. Request metadata may remain.
-            </p>
+            <p className="cs-note"><Icon name="sound" /><span>Only this recording’s mono audio goes to Deepgram. We opt out of training and storage of audio and transcripts. Request metadata may remain.</span></p>
             <Choices label="Spoken language" disabled={busy} value={language} onChange={choose}
               options={Object.entries(speechLanguages).map(([value, label]) => ({ value, label }))} />
             <div className="memory-query">
