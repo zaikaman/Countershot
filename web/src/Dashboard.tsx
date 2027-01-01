@@ -33,7 +33,8 @@ export function Sidebar({
   eligible,
   busy,
   logout,
-}: Props & { page: string; busy: boolean; logout: () => void }) {
+  touring,
+}: Props & { page: string; busy: boolean; logout: () => void; touring: boolean }) {
   const ask = !!profile || session.role === 'a',
     box = !ask && pair.boxSelected;
   const nav = (id: string, title: string, icon: Parameters<typeof Icon>[0]['name'], count?: number) => (
@@ -46,6 +47,7 @@ export function Sidebar({
   return (
     <WorkspaceNav
       page={page}
+      touring={touring}
       compact={!!profile}
       actions={
         <button className="cs-quiet" aria-label="Sign out" disabled={busy} onClick={logout}>

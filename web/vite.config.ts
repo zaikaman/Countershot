@@ -61,6 +61,14 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
+      // Ship the notice with the bundled tours, within the visitor asset allowlist.
+      ...(!isSample && {
+        rolldownOptions: {
+          output: {
+            postBanner: '/*! Driver.js\n' + readFileSync(path.join(repoRoot, 'node_modules/driver.js/license'), 'utf8') + '\n*/',
+          },
+        },
+      }),
       outDir: path.resolve(repoRoot, isDemo ? 'dist/web-demo' : isSample ? 'dist/web-sample' : 'dist/web'),
       ...(isDemo ? { assetsInlineLimit: 0 } : {}),
       emptyOutDir: true,

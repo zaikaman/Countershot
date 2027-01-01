@@ -12,7 +12,7 @@ if (!update && process.argv.length !== 2) throw Error('Expected no arguments or 
 const retained = new Map();
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 if (update && digest(fs.readFileSync('package-lock.json', 'utf8').replaceAll('\r\n', '\n')) !==
-    '0a726cae449bb8748226a0429a5db86fd264afe957b8fab81108c44758dab1f2')
+    'dfa4266bdeef0bdd52b06815234e2c715e439a8caa0e89b6692af1224f8fcde3')
   throw Error('Rehearse the new runtime and review its dependency lock before automatic rollout');
 function include(file) {
   if (files.has(file)) return;

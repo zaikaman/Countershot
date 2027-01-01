@@ -1216,6 +1216,47 @@ test('a moment without a partner opens private search at the same instant', asyn
   }
 });
 
+test('welcome tour shows real destinations, closes and replays without changing permissions', async ({ page }, info) => {
+  const service = await boot();
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(service.origin + '/signup');
+    await signup(page, 'Mira');
+    const writes: string[] = [];
+    page.on('request', req => {
+      if (req.method() !== 'GET') writes.push(new URL(req.url()).pathname);
+    });
+    const start = button(page, 'Take a tour');
+    await start.press('Enter');
+    const tour = page.locator('.cs-tour');
+    const next = tour.getByRole('button', { name: 'Next', exact: true });
+    for (const [index, title] of ['Library', 'Discoveries', 'Wishes', 'Events'].entries()) {
+      await expect(tour).toContainText((index + 1) + ' of 4');
+      await expect(page.locator('#workspace-navigation .driver-active-element')).toHaveText(title);
+      await expect(tour).toBeInViewport({ ratio: 1 });
+      if (index === 0) await snap(page, info, 'workspace-tour');
+      if (index < 3) await next.click();
+    }
+    await tour.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(start).toBeFocused();
+    await expect(tour).toHaveCount(0);
+    if (info.project.use.isMobile) await expect(button(page, 'Menu')).toHaveAttribute('aria-expanded', 'false');
+    await start.press('Enter');
+    await expect(tour).toContainText('Start in Library');
+    await page.keyboard.press('Escape');
+    await expect(start).toBeFocused();
+    expect(writes).toEqual(['/api/account']);
+    await page.getByRole('link', { name: 'Add my videos' }).click();
+    await expect(page.getByRole('heading', { name: 'Your library' })).toBeVisible();
+    await visit(page, 'Home');
+    await expect(start).toBeVisible();
+    await expect(tour).toHaveCount(0);
+  } finally {
+    await page.close();
+    await service.stop();
+  }
+});
+
 test('Home distinguishes an unavailable library from first use and keeps search in Discoveries', async ({ page }) => {
   const service = await boot();
   try {

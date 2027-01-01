@@ -27,6 +27,7 @@ export interface SampleMoment {
 
 type Props = {
   children?: React.ReactNode;
+  headerAction?: React.ReactNode;
   afterPlayback?: React.ReactNode;
   onViewed?: () => void;
   feature?: SampleMoment;
@@ -270,7 +271,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 
 export function Solo({
   client, page, recordings, selected, tracks, name, overview, choose, prepared, feature,
-  afterPlayback, onViewed, children,
+  afterPlayback, onViewed, children, headerAction,
 }: Props) {
   const { searches } = usePeople();
   const [state, setState] = useState<SoloState | null>(null);
@@ -285,7 +286,7 @@ export function Solo({
     { selection: string } & ({ value: SoloResult } | { error: string }) | null
   >(null);
   const [question, setQuestion] = useState(feature?.question ?? '');
-  const [listened, setListened] = useState(false);
+  const [started, setStarted] = useState(false);
   const [playhead, setPlayhead] = useState(feature?.startMs ?? 0);
   const [allowed, allow] = useState<string>();
   const [cursor, setCursor] = useState<{ version: string; ms: number }>();
@@ -449,6 +450,7 @@ export function Solo({
   const currentAnswer = state?.enabled && state.status !== 'collection' && answer?.selection === selection ? answer : null;
   const result = currentAnswer && 'value' in currentAnswer ? currentAnswer.value : null;
   const matchedFeature = feature && result?.match;
+  const intro = feature && !started && !broken && searches !== 0;
   const valid =
     startMs >= 0 &&
     startMs <= at &&
@@ -587,6 +589,7 @@ export function Solo({
     <div className={feature ? 'solo sample-moment' : discovery ? 'solo discoveries' : 'solo'}>
       <div className="dash-head">
         {prepared && page === 'wishes' ? <h2>Private library wishes</h2> : <h1>{title}</h1>}
+        {headerAction}
         {!prepared && (!home || recordings.length > 0) && (
           <a className="cs-button cs-button--secondary" href="#recordings">
             <Icon name="plus" />
@@ -594,7 +597,7 @@ export function Solo({
           </a>
         )}
       </div>
-      {feature && <p className="sample-setting">You caught the pop. Who caught the cheering?</p>}
+      {feature && <p className="sample-setting">You’re Alex. You filmed the parents but missed the family’s reaction.</p>}
       {issue && (
         <div role="alert" className="cs-alert">
           {issue}{' '}
@@ -679,7 +682,7 @@ export function Solo({
                     key={selected.versionId}
                     ref={source}
                     className="cs-video"
-                    controls={!feature || listened || broken}
+                    controls={!intro}
                     playsInline
                     src={media(selected)}
                     aria-label={'Your recording, ' + selected.perspectiveLabel}
@@ -700,7 +703,7 @@ export function Solo({
                       )
                         setTarget(undefined);
                     }}
-                    onPlay={() => setListened(true)}
+                    onPlay={() => setStarted(true)}
                     onError={() => setBroken(true)}
                     onPause={(e) => {
                       if (source.current === e.currentTarget) savePosition(Math.round(e.currentTarget.currentTime * 1000));
@@ -720,17 +723,20 @@ export function Solo({
                       else setAt(pos);
                     }}
                   />
-                  {feature && !listened && !broken && (
+                  {intro && (
                     <button type="button" className="cs-button sample-listen" onClick={() => {
                       const video = source.current;
                       if (!video) return;
                       video.focus({ preventScroll: true });
-                      void video.play().catch(() => setMessage('Press Play on the video to listen.'));
+                      void video.play().catch(() => {
+                        setStarted(true);
+                        setMessage('Press Play on the video to listen.');
+                      });
                     }}>
                       <Icon name="play" /> Play the countdown
                     </button>
                   )}
-                  {caption && (!feature || listened) && <p className="cs-caption-overlay">{caption.text}</p>}
+                  {caption && !intro && <p className="cs-caption-overlay">{caption.text}</p>}
                 </div>
                 {broken && (
                   <p role="alert">
@@ -782,13 +788,19 @@ export function Solo({
                 </div>
                 {!discovery && <div className="solo-title">
                   <h2>{selected.perspectiveLabel}</h2>
-                  {feature && (
+                  {feature && !intro && (
                     <button className="cs-quiet" disabled={busy} onClick={() => {
                       if (source.current) mark(Math.min(duration - 1, Math.round(source.current.currentTime * 1000)));
                     }}>Mark this frame</button>
                   )}
+                  {feature && at !== feature.instantMs && (
+                    <button className="pop-reset" disabled={busy} onClick={() => {
+                      setManual(null);
+                      mark(feature.instantMs);
+                    }}>Return to pop</button>
+                  )}
                   <span className="cs-tabular">
-                    {feature ? 'Marked at ' + sec(at) : sec(at) + ' / ' + sec(duration)}
+                    {feature ? (at === feature.instantMs ? 'Pop marked at ' : 'Marked at ') + sec(at) : sec(at) + ' / ' + sec(duration)}
                   </span>
                 </div>}
                 {canSearch && (
@@ -809,7 +821,20 @@ export function Solo({
                 )}
               </div>
               {!singleIntro && (!canSearch || searchOpen) && <div className="solo-panel" data-found={!!matchedFeature}>
-                {selected.visualOnly ? (
+                {intro ? (
+                  <div className="sample-brief">
+                    <h2>{feature.question}</h2>
+                    <ol>
+                      <li><Icon name="play" /><span><strong>Start with Alex’s video</strong>Play the countdown and listen for the pop.</span></li>
+                      <li><Icon name="sound" /><span><strong>Find the other camera</strong>Search Alex’s videos for the same sound.</span></li>
+                      <li><Icon name="frames" /><span><strong>Watch both sides</strong>See who jumped when it popped.</span></li>
+                    </ol>
+                    <button className="sample-skip" type="button" onClick={() => {
+                      setStarted(true);
+                      requestAnimationFrame(() => document.getElementById('solo-question')?.focus());
+                    }}>Skip to search</button>
+                  </div>
+                ) : selected.visualOnly ? (
                   <>
                     <h2>Watch without sound</h2>
                     <p>No audio track. This video stays private and can’t be matched by sound.</p>
@@ -819,6 +844,14 @@ export function Solo({
                   introduction
                 ) : (
                   <>
+                    {feature && !matchedFeature && searches !== 0 && (
+                      <div className="sample-step">
+                        <h2>Find the other camera</h2>
+                        <p>{state.planner && allowed !== state.planner && !busy
+                          ? 'Check the box if you agree to search.'
+                          : 'We’ll compare sounds near the red mark.'}</p>
+                      </div>
+                    )}
                     {searchOpen && !prepared && <>
                       <h2>Find another angle</h2>
                       <p>Pause on a sound both cameras caught.</p>
@@ -964,7 +997,7 @@ export function Solo({
                     {matchedFeature ? (
                       <div role="status" className="sample-found">
                         <h2>Found the other angle.</h2>
-                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} lined up by sound in your library.</p>
+                        <p>{sec(matchedFeature.endMs - matchedFeature.startMs)} lined up by sound. Watch the family as the balloon pops.</p>
                       </div>
                     ) : result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
                     {result?.strategy && !matchedFeature && (

@@ -5,6 +5,7 @@ import { Icon, Wordmark } from './Identity';
 import { ActivityDialog } from './ActivityDialog';
 import { People } from './workspace';
 import { Home } from './Home';
+import { Tour } from './Tour';
 import { RecordingList } from './RecordingList';
 import type { RecordingItem } from './Library';
 import type { CaptionCue } from './Captions';
@@ -229,8 +230,8 @@ function NextMemory({ recording, dismiss }: {
       <video muted playsInline preload="metadata" aria-hidden="true"
         src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
       <div>
-        <h2>What if the other video arrives tomorrow?</h2>
-        <p>With a wish, Countershot keeps looking after you leave.</p>
+        <h2>Try a wedding wish</h2>
+        <p>Alex saved a search. Switch to Jo to add a video and decide what to share.</p>
       </div>
       <a className="cs-button" href="#wishes">Open the wedding wish</a>
       <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
@@ -298,6 +299,7 @@ function SearchLog({ data, progress }: { data: Sample; progress: DemoProgress })
 }
 
 function Visit({ data, client, writing }: { data: Sample; client: DemoClient; writing: boolean }) {
+  const [touring, setTouring] = useState(false);
   const continuation = useContinuation(data);
   const [page, setPage] = useState(() =>
     !location.hash && continuation.state === 'new' ? 'reveal' : here());
@@ -346,6 +348,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       libraryChoice.current = null;
       if (saved) choose(saved);
       setPage(here());
+      setTouring(false);
       setConfirm(false);
       window.scrollTo(0, 0);
       main.current?.focus({ preventScroll: true });
@@ -494,6 +497,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
   const recent = running ?? paused ?? checks.at(-1);
   const remaining = data.choices.filter(c => !privateChecks.some(job => job.choice === c.id));
   const waiting = !refreshing && current === 'waiting';
+  const firstChoice = waiting && !checks.length ? remaining[0] : undefined;
   const suggestion = waiting && !running && !paused && remaining.length === 1 &&
     (recent?.reason === 'ambiguous' || recent?.reason === 'no_match') ? remaining[0]?.label : undefined;
   const summary = refreshing ? 'Updating the search…'
@@ -516,7 +520,9 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         <>
           {!sentToReview && !shared && <p>{current === 'closed'
             ? 'Adding a recording won’t reopen a wish.'
-            : 'New Box videos are checked against saved wishes. Alex sees only what Jo shares.'}</p>}
+            : firstChoice
+              ? <>You’re Jo now. Try <strong>Add to Box</strong> on {firstChoice.label} to check Alex’s wish. Alex sees only the seconds you share.</>
+              : 'We check new Box videos against saved wishes. Alex sees only the seconds you share.'}</p>}
           {!data.live && <small>Local test with simulated storage, search and planning.</small>}
         </>
       ) : (
@@ -527,9 +533,9 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
       </div>
       {sentToReview && <a className="cs-button cs-button--primary" href="#inbox">Open inbox</a>}
       {shared && changeView('Watch as Alex', 'wishes')}
-      {data.choices.toSorted((a, b) => a.label.localeCompare(b.label)).map((c) => {
+      {data.choices.map((c) => {
         const job = privateChecks.find((j) => j.choice === c.id);
-        const primary = waiting && !running && (!paused || job?.status === 'paused');
+        const primary = waiting && !running && (!paused || job?.status === 'paused') && (!firstChoice || c === firstChoice);
         return (
           <article className="solo-line" key={c.id} aria-labelledby={'arrival-' + c.id}>
             <video
@@ -595,7 +601,7 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         if (!wish.keepLooking || !['waiting', 'incomplete'].includes(wish.state)) return null;
         return <>
           {running || paused ? <p><strong className="latest-label">Latest check</strong>{arrivalStatus((running ?? paused)!)}</p>
-            : <p>We’ll check new videos in Jo’s Box folder, even with this tab closed.</p>}
+            : <p>Switch to Jo and add a wedding video. We’ll check Jo’s Box folder for Alex’s wish even with this tab closed.</p>}
           {!running && changeView(paused ? 'Resume as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
@@ -632,7 +638,9 @@ function Visit({ data, client, writing }: { data: Sample; client: DemoClient; wr
         <main tabIndex={-1} ref={main}>
           <div className="demo-bar">
             <span className="demo-identity"><small>{data.live ? 'Sample' : 'Local test'}</small> {person}</span>
-            {switcher}
+            {page === 'reveal' && ask && opening && originalAngle
+              ? <Tour kind="sample" open={touring} setOpen={setTouring} />
+              : switcher}
             <button className="cs-quiet" onClick={() => setConfirm(!confirm)} aria-label="Reset sample"
               aria-expanded={confirm} aria-controls={confirm ? 'demo-reset' : undefined}>
               <Icon name="reset" />

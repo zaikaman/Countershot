@@ -239,9 +239,13 @@ export function ReviewCut({ item, sampleEvent, client, onUpdate, onFinish, onBus
         <p className="cs-stage-question">{item.question || 'Did you catch this moment?'}</p>
         <p className="cs-muted">
           {recipientLabel}’s mark is at {instantOnBMs / 1000} s.{' '}
-          {exact
-            ? 'Play the whole cut to check the picture and sound.'
-            : 'Trim either end. Your preview stays private.'}
+          {sampleEvent
+            ? exact
+              ? 'Play the full preview with sound before deciding whether to share.'
+              : 'Keep or trim these seconds, then choose “Preview cut”. Only you can see it.'
+            : exact
+              ? 'Play the whole cut to check the picture and sound.'
+              : 'Trim either end. Your preview stays private.'}
         </p>
         <div className="cs-matte">
           {exact ? (

@@ -1,6 +1,7 @@
 import { Inbox } from './Inbox';
 import { groupMoments } from '@shared/moments';
 import { HomeStart } from './HomeStart';
+import { Tour } from './Tour';
 import { Home } from './Home';
 import { useInbox } from './useInbox';
 import './inbox.css';
@@ -38,6 +39,8 @@ function currentPage() {
   return location.hash.slice(1) || 'home';
 }
 function Workspace({
+  touring,
+  setTouring,
   boxDiscovery,
   boxFilms,
   session,
@@ -49,6 +52,8 @@ function Workspace({
   startConnection,
   refresh,
 }: {
+  touring: boolean;
+  setTouring: (open: boolean) => void;
   boxDiscovery: boolean;
   boxFilms: boolean;
   session: SessionInfo;
@@ -135,11 +140,12 @@ function Workspace({
     function change() {
       const versionId = local && resumeVersion();
       if (versionId) setSelection({ versionId, position: undefined });
+      setTouring(false);
       setPage(currentPage());
     }
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, [local]);
+  }, [local, setTouring]);
   // Move focus with navigation, before the first keystroke can reach a new form.
   useLayoutEffect(() => {
     const target = document.getElementById('view-' + page);
@@ -271,7 +277,7 @@ function Workspace({
   return (
     <People value={people}>
       <div className={'desk owner' + (local ? '' : ' provisioned')}>
-        <Sidebar {...shared} page={page} logout={logout} busy={busy} />
+        <Sidebar {...shared} page={page} logout={logout} busy={busy} touring={touring} />
         <main tabIndex={-1}>
           <div className="cs-sr-only" role="status" aria-live="polite">
             {announcement}
@@ -293,6 +299,7 @@ function Workspace({
                 </a>
               )}
               <Solo client={client} page={page}
+                headerAction={page === 'home' && <Tour kind="workspace" open={touring} setOpen={setTouring} />}
                 name={session.displayLabel} recordings={recordings} tracks={tracks} selected={selected}
                 overview={{
                   View: Home,
@@ -443,6 +450,7 @@ function Workspace({
 }
 
 function App() {
+  const [touring, setTouring] = useState(false);
   const [eventHash] = useState(()=>/^#event=[a-zA-Z0-9_-]{32}$/.test(location.hash)?location.hash:'');
   const [invitation] = useState(() =>
     ['/signup', '/login', '/recover'].includes(location.pathname)
@@ -472,6 +480,7 @@ function App() {
     }
   }, [session, loading]);
   const leave = useCallback((message: string | null) => {
+    setTouring(false);
     client.clearPrivateState();
     setVerified(null);
     setSession(null);
@@ -587,7 +596,8 @@ function App() {
         method: 'POST',
         body: { action: 'welcome' },
       });
-      history.replaceState(null, '', '/app#' + page);
+      setTouring(page === 'tour');
+      history.replaceState(null, '', '/app#' + (page === 'tour' ? 'home' : page));
       setProfile(data);
     } catch {
       setError('Couldn’t save setup. Try again.');
@@ -745,6 +755,8 @@ function App() {
     );
   return (
     <Workspace
+      touring={touring}
+      setTouring={setTouring}
       boxDiscovery={boxDiscovery}
       boxFilms={boxFilms}
       {...common}

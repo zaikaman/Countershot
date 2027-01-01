@@ -22,12 +22,14 @@ export function WorkspaceNav({
   children,
   footer,
   compact = true,
+  touring = false,
   actions,
 }: {
   page: string;
   children: ReactNode;
   footer: ReactNode;
   compact?: boolean;
+  touring?: boolean;
   actions?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,7 +41,7 @@ export function WorkspaceNav({
   }, []);
   return (
     <aside
-      data-open={open}
+      data-open={open || touring}
       data-compact={compact}
       onKeyDown={(e) => {
         if (
@@ -70,11 +72,11 @@ export function WorkspaceNav({
             ref={trigger}
             type="button"
             aria-controls="workspace-navigation"
-            aria-expanded={open}
+            aria-expanded={open || touring}
             onClick={() => setOpen(!open)}
           >
-            {open ? 'Close' : 'Menu'}
-            <Icon name={open ? 'close' : 'menu'} />
+            {open || touring ? 'Close' : 'Menu'}
+            <Icon name={open || touring ? 'close' : 'menu'} />
           </button>
         )}
         {actions}

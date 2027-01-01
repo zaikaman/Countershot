@@ -217,7 +217,7 @@ export function Welcome({
           <p>
             {invited ? 'Review the host and sound permissions before joining.'
               : profile.partner ? `You and ${profile.partner} can request clips. You choose which seconds to share.`
-              : 'Find another angle in your videos or ask a friend who was there.'}
+              : 'Start with two videos that caught the same sound. We’ll line them up so you can watch both angles together.'}
           </p>
           {error && (
             <p role="alert" className="cs-alert">
@@ -240,6 +240,9 @@ export function Welcome({
             </button>
             <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>
               Go to dashboard
+            </button>
+            <button disabled={busy} className="tour-trigger" onClick={() => onFinish('tour')}>
+              <Icon name="info" /> Take a tour
             </button>
             </>}
           </div>

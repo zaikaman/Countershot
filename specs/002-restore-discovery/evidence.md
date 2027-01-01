@@ -1,5 +1,15 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Guided sample and workspace
+
+Local checks on main, 1 January 2027. In Try Countershot, Alex starts with the countdown and can skip to the editable question. The mark can return to the pop. The wedding story now introduces Jo before the switch and suggests one starting video. In the account app, Welcome and Home offer a tour of Library, Discoveries, Wishes and Events. Both tours are optional. No tour step submits a search, grants permission or changes roles.
+
+Inspected Chrome at 1280 × 800 and 390 × 844. The sample search and tour fit 320 px at 200% text without horizontal overflow. Used local test providers and emulation. No physical device, live provider, hosted trial or deployment.
+
+The affected run expanded to full coverage for the lockfile. All builds, lint, web type checking, 74 unit, 19 infrastructure, 82 contract and 149 integration cases passed. Stopped the six-worker browser phase after repeated timeouts. All 10 focused Chrome cases passed at two workers, including both tours, skipping, focus return, consent, mark recovery, role isolation, wedding review, sharing, refusal and Home recovery on desktop and emulated phone. The other 13 reported desktop failures passed at three workers with unchanged timeouts. The full browser suite did not finish.
+
+Driver.js 1.14.0 is the only dependency added to main and is bundled at build time with its license. The previous visitor lock pin predated the account storage migration. Compared all 66 Express and fft.js runtime lock entries against the pinned revision, unchanged. Rehearsed the private package locally, verified the extracted files and tested startup, six recordings, Alex’s denied addition and an explicit switch to Jo. The first harness loaded two copies of the Pinecone class. Using the packaged class in the test double fixed the harness. Updated the exact lock pin to `dfa4266bdeef…`. Private and update packages gave the same local receipt `9c5ed6d53c4e…`. All six visitor update tests passed, including restoring the eight retained inputs, rejection and rollback.
+
 ## Managed account storage on 1 January 2027
 
 Migration commit `30d0e41` on main. The affected selector expanded to full verification for the lockfile. Release input `BAAD406D976F…` passed build, typecheck, lint, 74 unit, 19 infrastructure, 82 contract, 149 integration and 108 Chrome tests on desktop and emulated phone. No physical device run. Additional isolated tests using the actual Developer cluster and private Standard bucket restored synthetic records, sequences, triggers, BLOBs, account registration and sessions, denied unauthenticated reads, checked transaction rollback, uploaded a synthetic MP4, verified the first 1,024 bytes over HTTP after restart and denied playback after deletion. Anonymous object GET returned 403. Removed the test schemas and objects.
