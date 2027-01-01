@@ -1,6 +1,6 @@
 # Feature Specification: Move Countershot accounts to Sprites
 
-**Feature 003** · `main` · 2027-01-02 · Proposed for implementation  
+**Feature 003** · `main` · 2027-01-02 · Proposed for implementation
 [Plan](plan.md) · [Tasks](tasks.md) · [Acceptance matrix](verification-matrix.md)
 
 The operator wants one recognizable public address for Countershot and the entire account service running on Fly.io Sprites 2. A judge must be able to try the agent without registering. People who already trust Countershot with recordings must keep their work and control over who can see it.
