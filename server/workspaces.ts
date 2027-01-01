@@ -16,6 +16,7 @@ import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
 import { soloService } from './solo.js';
 import { eventService } from './events.js';
+import { readPilot } from './personal-agent/bindings.js';
 import { guestAccess, type GuestMailer } from './guest-access.js';
 import { ownerBox } from './owner-box.js';
 import { eventFilms, retireDisabledFilms } from './event-films.js';
@@ -60,6 +61,7 @@ export function createWorkspaces(
   demoRelease?: string,
   wakeToken?: string,
   partners: Partners = {},
+  ownerPilot = readPilot(process.env.COUNTERSHOT_OWNER_PILOT),
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');
@@ -123,7 +125,7 @@ export function createWorkspaces(
   const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
     speechDrafts(db, partners.speech, complete));
   const history = auditHistory(db, partners.audit);
-  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history);
+  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot,paused);
   const films = box && boxConfig?.exports
     ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)
     : undefined;
@@ -235,6 +237,7 @@ export function createWorkspaces(
   app.enable('strict routing');
   app.disable('x-powered-by');
   app.use(noStoreHeaders);
+  if (events.agent) app.use('/internal/owner-agent', events.agent.router(address.host,limit));
   app.post(
     '/internal/reconcile',
     (req, _res, next) => {
