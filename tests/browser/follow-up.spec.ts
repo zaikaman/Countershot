@@ -330,14 +330,15 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
     hasTouch: rightFirst,
     isMobile: rightFirst,
   });
-  const open = async () => {
+  const open = async (fresh = false) => {
     const page = await context.newPage();
     await page.goto(origin);
+    if (fresh) await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(page.getByText(/^Local test (Alex|Jo)$/)).toBeVisible({ timeout: 18000 });
     return page;
   };
   try {
-    let page = await open();
+    let page = await open(true);
     await skipFirstTour(page);
     await visit(page, 'Wishes');
     const question = 'How did he react when he turned around?';
@@ -806,6 +807,7 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
   server.on('request', demo.app);
   try {
     await page.goto(origin);
+    await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(page.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
     await skipFirstTour(page);
     await visit(page, 'Wishes');
@@ -896,6 +898,7 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
   try {
     const first = await context.newPage();
     await first.goto(origin);
+    await first.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(first.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
     await skipFirstTour(first);
     await visit(first, 'Wishes');
