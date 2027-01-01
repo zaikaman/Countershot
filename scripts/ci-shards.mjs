@@ -86,15 +86,33 @@ const DEFAULT_INTEGRATION_WEIGHT = 3.0;
  * Longest-Processing-Time-first greedy bin packing.
  * Every input item appears in exactly one shard, preserving deterministic order.
  */
-export function partitionLpt(items, shardCount) {
+export function partitionLpt(items, shardCount, options = {}) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error(`Invalid shard count: ${shardCount}`);
   }
   const shards = Array.from({ length: shardCount }, () => ({ total: 0, items: [] }));
   const ordered = [...items].sort((a, b) => b.weight - a.weight || a.key.localeCompare(b.key));
+  const isolateThreshold = options.isolateAbove ?? Infinity;
+  let startShard = 0;
+  const remaining = [];
   for (const item of ordered) {
-    let best = 0;
-    for (let i = 1; i < shards.length; i += 1) {
+    // Isolate dominant single tests on large CI matrices so Playwright's file-order
+    // scheduling never leaves them stranded at the end behind smaller specs.
+    if (
+      item.weight >= isolateThreshold &&
+      startShard < shardCount - 1 &&
+      ordered.length - startShard >= shardCount
+    ) {
+      shards[startShard].items.push(item);
+      shards[startShard].total = item.weight;
+      startShard += 1;
+    } else {
+      remaining.push(item);
+    }
+  }
+  for (const item of remaining) {
+    let best = startShard;
+    for (let i = startShard + 1; i < shards.length; i += 1) {
       if (shards[i].total < shards[best].total) best = i;
     }
     shards[best].items.push(item);
@@ -196,7 +214,8 @@ function runBrowser(args) {
   const report = JSON.parse(listed.stdout);
   const units = collectBrowserUnits(report);
   if (units.length === 0) throw new Error('Playwright discovered zero browser tests.');
-  const shards = partitionLpt(units, shard.total);
+  const isolateAbove = project && shard.total >= 6 ? 60 : Infinity;
+  const shards = partitionLpt(units, shard.total, { isolateAbove });
   assertComplete(units, shards);
 
   const selected = shards[shard.index - 1];

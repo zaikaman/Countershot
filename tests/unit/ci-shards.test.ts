@@ -18,7 +18,11 @@ interface Shard<T> {
 interface CiShardsModule {
   BROWSER_WEIGHTS: Record<string, number>;
   collectBrowserUnits: (report: unknown, weights?: Record<string, number>) => BrowserUnit[];
-  partitionLpt: <T extends { key: string; weight: number }>(items: T[], shardCount: number) => Shard<T>[];
+  partitionLpt: <T extends { key: string; weight: number }>(
+    items: T[],
+    shardCount: number,
+    options?: { isolateAbove?: number },
+  ) => Shard<T>[];
 }
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -49,6 +53,12 @@ test('partitionLpt assigns every item once with balanced load across shards', ()
   assert.ok(Math.max(...totals) - Math.min(...totals) <= 25, `Skew too large: ${totals.join(', ')}`);
   assert.deepEqual(partitionLpt(items, 4), shards);
   assert.throws(() => partitionLpt(items, 0));
+
+  const isolated = partitionLpt(items, 6, { isolateAbove: 60 }) as Shard<{ key: string; weight: number }>[];
+  assert.equal(isolated[0]!.items.length, 1);
+  assert.equal(isolated[0]!.items[0]!.key, 'a');
+  const seenIso = isolated.flatMap((s) => s.items.map((item) => item.key)).sort();
+  assert.deepEqual(seenIso, items.map((item) => item.key).sort());
 });
 
 test('collectBrowserUnits groups same-line tests atomically and matches weights by title', () => {
