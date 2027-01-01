@@ -1,5 +1,7 @@
 # Recovery by decision point
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 The release operator freezes deployments and scheduling, closes uncertain access and records the failing phase. Never start two writers. If ownership cannot be proven, stay closed.
 
 | Failure | Immediate action |

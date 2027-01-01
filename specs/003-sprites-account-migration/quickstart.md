@@ -1,5 +1,7 @@
 # Fast verification path
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 From the repository root in PowerShell, select 003 on fresh checkouts if the ignored local selector is missing or stale.
 
 ```powershell

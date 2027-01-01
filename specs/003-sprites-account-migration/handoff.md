@@ -1,5 +1,7 @@
 # Handoff
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 **Start with [T001](tasks.md#phase-1--fast-decision) on main.** Read [plan](plan.md), [risk register](risk-register.md) and only relevant contracts. Existing release identities must come from the current private receipts. Do not repeat the 002 audit or assume its last documented build still serves.
 
 **Next agent prompt**

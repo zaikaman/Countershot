@@ -1,5 +1,7 @@
 # Feature 003 · two-agent run
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 Start both assignments at once on the prepared branches. One writer per worktree. Main is reserved for integration. Verify the branch and path before editing. Use PowerShell and full command names. No rg. Use Taste for UI work. Read [tasks](tasks.md) and only relevant contracts. Implement the local tasks, test them and commit only your own files locally. No branch changes, merges, deployment, spending, push, external contact, credentials, live trials or public access. Never run both servers on the same port, share build output or use another tree's data. Use disposable local fixtures.
 
 Leave shared specs, task checkboxes, lockfiles and configuration outside your assignment untouched. Report completed and partial task IDs, file list, test results, commit SHA and integration needs in chat. No waiting for hosted authorization while local work remains. Limit each agent to three integration, four contract and three browser workers. No full release run on either branch.

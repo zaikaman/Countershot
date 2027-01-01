@@ -1,5 +1,7 @@
 # Feature Specification: Move Countershot accounts to Sprites
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 **Feature 003** · `main` · 2027-01-02 · Proposed for implementation
 [Plan](plan.md) · [Tasks](tasks.md) · [Acceptance matrix](verification-matrix.md)
 

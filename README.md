@@ -331,7 +331,7 @@ A positive shift means the chosen instant occurs later on the second recording's
 | Guest return, late joiners, group viewing and revoked playback | [Guest](tests/browser/guest-return.spec.ts) · [Events](tests/browser/event-discovery.spec.ts) · [Workspaces](tests/browser/workspaces.spec.ts) |
 | Managed persistence, transaction failure and recovery | [Storage](tests/integration/cloud-storage.test.ts) · [Upgrade](tests/contract/workspace-upgrade.test.ts) |
 
-Use `npm run verify:quick` during development. For a targeted change, run `npm run verify:affected -- --files server/events.ts,web/src/Events.tsx`. The [verification guide](docs/test-performance.md) covers browser prerequisites and the clean release suite. The active implementation plan is [002 · Restore discovery](specs/002-restore-discovery/plan.md).
+Use `npm run verify:quick` during development. For a targeted change, run `npm run verify:affected -- --files server/events.ts,web/src/Events.tsx`. The [verification guide](docs/test-performance.md) covers browser prerequisites and the clean release suite. The active plan is [004 · Personal Sprites](specs/004-personal-sprites/plan.md). See the [implementation checklist](specs/004-personal-sprites/tasks.md) and [existing discovery architecture](specs/002-restore-discovery/plan.md).
 
 ## License
 

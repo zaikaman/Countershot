@@ -1,5 +1,7 @@
 # Tasks: Move Countershot accounts to Sprites 2
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 **003 · [parallel assignments](parallel.md) · integrate on main** · [Spec](spec.md) · [Plan](plan.md) · [Checks](verification-matrix.md) · [Cutover](cutover.md) · [Rollback](rollback.md)
 
 ## Fast path

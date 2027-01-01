@@ -1,5 +1,7 @@
 # Implementation Plan: Countershot accounts on Sprites 2
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 **Feature 003** · `main` · 2027-01-02 · [Specification](spec.md) · [Execution checklist](tasks.md) · [Start here](handoff.md)
 
 ## Summary

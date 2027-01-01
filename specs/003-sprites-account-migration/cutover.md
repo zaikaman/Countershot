@@ -1,5 +1,7 @@
 # Operator cutover
 
+> **Superseded by [004 · Personal Sprites](../004-personal-sprites/tasks.md).** Historical proposal only. Do not execute this migration or merge its implementation branches.
+
 **No release authorization implied.** Use this exact sequence first against isolated equivalents. Do not race the submission deadline. Keep the existing service when the measured operation, verification, reversal and submission reserve cannot all fit.
 
 1. **Before interruption.** Confirm owner, spend, approval, protected artifact, frozen tip, approved previous managed build, exact visitor pair and retained bridge. Verify current backups and private object coverage. Record rollback commands and callback registrations. Disable competing automatic deploys. Prestage the inactive artifact with service launch fenced. No production writer connection. Prepare both providers’ allowed URLs and trusted target. Check no active release, unknown costs or unresolved receipts.
