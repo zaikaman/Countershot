@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DraftPreview, type CaptionCue } from './Captions';
+import type { SoloState } from '@shared/solo';
 import { speechLanguages, type SpeechStatus, memoryModes, type MemoryHit, type MemoryMode, type MemoryStatus } from '@shared/memory';
 import { ClientApiError, type ApiClient } from './client';
 import { Icon } from './Identity';
@@ -52,8 +53,10 @@ export function MemoryFinder({
   const seq = useRef(0);
   const enabled = status.modes.length > 0;
   const prepared = status.total === status.ready;
-  const speech = !sample && status.speech && <SpeechFinder client={client} status={status.speech}
-    paused={!!status.paused} recordings={recordings.filter(r=>!r.visualOnly)}/>;
+  const speech = !sample && status.speech && (
+    <SpeechFinder client={client} status={status.speech} paused={!!status.paused}
+      recordings={recordings.filter(r => !r.visualOnly)} open={busy ? undefined : open} />
+  );
   if (!status.available && !enabled) return speech || null;
   async function setModes(modes: MemoryMode[]) {
     seq.current++;
@@ -263,11 +266,13 @@ function SpeechFinder({
   client,
   recordings,
   paused,
+  open,
 }: {
   status: SpeechStatus;
   client: ApiClient;
   recordings: RecordingItem[];
   paused: boolean;
+  open?: ((item: RecordingItem, ms: number) => void) | undefined;
 }) {
   const [id, select] = useState('');
   const [active, setActive] = useState(false);
@@ -301,11 +306,15 @@ function SpeechFinder({
         <RecordingChoices recordings={recordings} client={client} item={item}
           onChange={(next) => select(next.versionId)} />
         <SpeechRecording
-          key={item.versionId + paused}
+          key={item.recordingId + ':' + item.versionId + paused}
           item={item}
           client={client}
           status={status}
           paused={paused}
+          open={active && open ? (ms) => {
+            switchSearch();
+            open(item, ms);
+          } : undefined}
         />
       </section>
     </div>
@@ -317,11 +326,13 @@ function SpeechRecording({
   client,
   status,
   paused,
+  open,
 }: {
   item: RecordingItem;
   client: ApiClient;
   status: SpeechStatus;
   paused: boolean;
+  open?: ((ms: number) => void) | undefined;
 }) {
   const { versionId } = item;
   const [local, setLocal] = useState<SpeechStatus>();
@@ -329,7 +340,9 @@ function SpeechRecording({
   const [language, choose] = useState('es');
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
-  const [draft, preview] = useState<{ cues: CaptionCue[]; hits: number[]; phrase: string }>();
+  const [draft, preview] = useState<{
+    cues: CaptionCue[]; hits: number[]; phrase: string; revision: string; query: number;
+  }>();
   const sequence = useRef(0);
   const [sending, send] = useState(false);
   // Expose withdrawal while a slow submission is still waiting for the provider.
@@ -360,6 +373,26 @@ function SpeechRecording({
     if (row?.revision !== current(status)?.revision) preview(undefined);
   }
   const revision = row?.revision ?? '';
+  const validHit = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && ms < item.durationMs;
+  async function useHit(ms: number, signal: AbortSignal) {
+    if (!open || !draft || !revision || draft.revision !== revision || !draft.hits.includes(ms) || !validHit(ms)) return;
+    fail('');
+    try {
+      // The signed-in owner's current snapshot includes only their own speech versions.
+      const { data } = await client.request<SoloState>('/api/solo', { signal });
+      if (signal.aborted) return;
+      const latest = data.memory?.speech && current(data.memory.speech);
+      if (data.status === 'collection' || data.memory?.paused || latest?.state !== 'ready' ||
+          latest.revision !== draft.revision) {
+        preview(undefined);
+        fail('Speech access changed. Refresh your recordings and search again.');
+        return;
+      }
+      open(ms);
+    } catch {
+      if (!signal.aborted) fail('Couldn’t check this recording. Try again.');
+    }
+  }
   async function act(action: 'find' | 'deepgram' | 'withdraw', phrase = '') {
     const n = ++sequence.current;
     send(action === 'deepgram');
@@ -374,7 +407,14 @@ function SpeechRecording({
           method: 'POST',
           body,
         });
-        if (sequence.current === n) preview({ ...data, phrase });
+        if (sequence.current === n) {
+          const hits = data.hits.filter(validHit);
+          if (hits.length !== data.hits.length) {
+            fail('This draft has invalid timing. Refresh your recordings and try again.');
+            return;
+          }
+          preview({ cues: data.cues, hits, phrase, revision, query: n });
+        }
       } else {
         const { data } = await client.request<SpeechStatus>(path, { method: 'POST', body });
         if (sequence.current === n) setLocal(data);
@@ -418,6 +458,9 @@ function SpeechRecording({
                 className="cs-input"
                 type="search"
                 name="phrase"
+                autoComplete="off"
+                readOnly={busy}
+                onChange={() => preview(undefined)}
                 maxLength={200}
                 placeholder="Leave blank to review all lines"
               />
@@ -426,7 +469,9 @@ function SpeechRecording({
               {busy ? 'Searching…' : 'Search draft'}
             </button>
           </form>
-          {draft && <DraftPreview {...draft} src={mediaPath(item)} />}
+          {draft && draft.revision === revision && (
+            <DraftPreview key={draft.query} {...draft} src={mediaPath(item)} onUse={open ? useHit : undefined} />
+          )}
         </>
       ) : row?.state === 'working' ? (
         <p role="status">Preparing your private draft…</p>

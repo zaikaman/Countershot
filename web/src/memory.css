@@ -172,6 +172,16 @@
 .speech-preview video { display: block; width: 100%; max-height: 29svh; background: #181819; border-radius: .9rem .9rem 0 0; }
 .speech-line { padding:.65rem; min-height:3rem; background:#181819; color:white; text-align:center; }
 .speech-preview .memory-buttons { margin-block: 1rem; max-height:12rem; overflow:auto; }
+.speech-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+}
+@container (max-width: 24rem) {
+  .speech-selection button { width: 100%; }
+}
 
 .speech-tools .cs-input { background: white; }
 .speech-tools .draft-state { display: flex; align-items: center; gap: .45rem; font-weight: 600; color: #22409b; }

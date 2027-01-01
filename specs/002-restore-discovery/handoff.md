@@ -1,5 +1,9 @@
 # Discovery handoff • 31 December 2026 UTC
 
+**Agent 2 · sponsor phase 2.** [Phase 1 local checks](evidence.md#selected-phrase-to-camera-mark) passed 18 integration tests and 104 Chrome cases. **Use this instant** transfers only the recording and selected time to the editor. Keep camera search and planner consent separate.
+
+Preserve the owner, version and revision checks on `POST /api/solo/memory/speech`. Only explicit `deepgram` sends audio. Keep `find` local with `{ cues, hits }` in integer milliseconds, including zero, and invalidate the revision on withdrawal. Transfer checks the current owner’s `GET /api/solo` for an unpaused, ready `memory.speech.items` entry with the same version and revision. No route, schema or provider configuration changed. Start with local connector contract tests and preserve direct routing pending the [private connector checks](contracts/partners.md#service-boundaries). No hosted checks or switch authorized.
+
 **WorkOS staging on 1 January.** [Real email entry checks](evidence.md#live-staging-email-entry) passed on an isolated loopback account server. Confirmed AuthKit enabled on port 4100 and [fixed stale session rejection](evidence.md#workos-after-idle-expiry). The next `npm run dev` restart loads the permanent fix. Production first-use checks remain separate.
 
 **WorkOS signup on main.** [Local first-use checks](evidence.md#first-use-workos-signup-and-linking) replace the earlier setup redirect. At the next authorized release, confirm Magic Auth signup is enabled and test a new owner, inline password linking and return on the account host. Preserve the [passwordless migration guard on rollback](../../docs/operations.md#production-and-rollback). Local staging remains opt-in.

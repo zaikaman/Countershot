@@ -1,5 +1,13 @@
 # Discovery foundations • 31 December 2026 UTC
 
+## Selected phrase to camera mark
+
+1 January 2027 UTC, local account on main from `cefeb6b`. In Chrome at 1280×800 and emulated 390×844, the owner switched from seat-01 to a room-01 speech draft, picked the second hit at 10.9 s and played past 12 s. **Use this instant** paused the draft and focused the room-01 mark at 10.9 s. Checked reduced motion, keyboard adjustment to 11 s, long text at 320 px and a second transfer at 0 s. The local speech double supplied the words and times. No search or planning call ran on transfer.
+
+Before searching, compared 25 fps frames of the seated participant lifting her head around 10.9 s in room-01 and 12.9 s in seat-01. The [cleared AMI excerpts](../../docs/release.md) give a +2 s reference. After separate consent and **Search my library**, the original sound matcher selected seat-01 within 100 ms, excluding room-03. Both views played with only room-01 unmuted. The planner was a double. This verifies camera timing independently of the synthetic phrase. Private captures stay under ignored `dist/restore-002/phrase/`.
+
+At 07:02 UTC, affected verification for all nine files passed builds (account `index-D26R4OGB.js`), lint, web types, 18 integration tests and 104 Chrome cases with no retries or skips. Covered missing and invalid hits, stale revision, owner loss, paused Box scope, withdrawal, cancelled checks after selection changes, preserved authored captions and local speech with a test processor. Camera and planner payload checks found no draft text. No physical handset, hosted provider or deployment checks.
+
 ## WorkOS after idle expiry
 
 1 January 2027. The restarted local account server reported AuthKit enabled. Reproduced HTTP 403 at WorkOS start when a 30-minute idle session expired before its eight-hour directory entry. Removed the single confirmed idle entry on the development host. A clean Chrome profile with a stale cookie reached the real WorkOS staging email field from port 4100 with HTTP 200 at sign-in start. No code requested in this check.

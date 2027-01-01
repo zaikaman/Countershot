@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { plannerConsentId } from '../../server/agent/planner.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import type { SoloResult, SoloState } from '../../shared/solo.js';
+import type { SpeechStatus } from '../../shared/memory.js';
 import { ownerScanReader, extractPcmWindow } from '../../server/media/audio.js';
 
 test('automatic scans reuse one authorized recording and normalize overlapping slices independently', async () => {
@@ -51,6 +52,7 @@ test('personal search survives restart, verifies an eight-second request and ref
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const origin = 'http://127.0.0.1:' + address.port;
+  let speechCalls = 0;
   let calls = 0,
     down = false;
   const open = () =>
@@ -62,7 +64,20 @@ test('personal search survives restart, verifies an eight-second request and ref
         calls++;
         if (down) throw Error('Down');
         assert.deepEqual(Object.keys(signals).sort(), ['intent', 'variation']);
+        assert.doesNotMatch(JSON.stringify(signals), /privado/i);
         return calls === 2 ? 'lead' : 'whole';
+      },
+    }, undefined, undefined, undefined, {
+      speech: {
+        key: 'unit',
+        seconds: 20,
+        send: async () => {
+          speechCalls++;
+          const words = [0, 10.9].map(start => ({ word: 'privado', start, end: start + 0.3 }));
+          return Response.json({ results: { channels: [
+            { alternatives: [{ transcript: 'privado privado', words }] },
+          ] } });
+        },
       },
     });
   let service = open();
@@ -93,7 +108,7 @@ test('personal search survives restart, verifies an eight-second request and ref
       assert.equal(result.status, status, value);
       return JSON.parse(value) as T;
     }
-    async function upload(name: string, video = fs.readFileSync('fixtures/cleared/' + name + '.mp4')) {
+    async function recording(name: string, video = fs.readFileSync('fixtures/cleared/' + name + '.mp4')) {
       const result = await fetch(origin + '/api/recordings', {
         method: 'POST',
         headers: {
@@ -106,12 +121,15 @@ test('personal search survives restart, verifies an eight-second request and ref
       });
       const text = await result.text();
       assert.equal(result.status, 201, text);
-      const item = JSON.parse(text) as { recordingId: string; visualOnly?: boolean; friends: string[] };
+      const item = JSON.parse(text) as { recordingId: string; versionId: string; visualOnly?: boolean; friends: string[] };
       if (name === 'silent') {
         assert.equal(item.visualOnly, true);
         assert.deepEqual(item.friends, []);
       }
-      return item.recordingId;
+      return item;
+    }
+    async function upload(name: string, video?: Buffer<ArrayBuffer>) {
+      return (await recording(name, video)).recordingId;
     }
     async function prepared(count: number) {
       for (let i = 0; i < 300; i++) {
@@ -122,15 +140,33 @@ test('personal search survives restart, verifies an eight-second request and ref
       }
       assert.fail('Index did not finish');
     }
-    return { api, upload, prepared };
+    return { api, upload, recording, prepared };
   }
-  const { api, upload, prepared } = await account('solo-one');
+  const { api, upload, recording, prepared } = await account('solo-one');
   const other = await account('solo-two');
   assert.equal((await api()).enabled, false);
-  const sourceId = await upload('room-01');
+  const { recordingId: sourceId, versionId } = await recording('room-01');
+  const pathSpeech = '/memory/speech';
+  const requestDraft = { versionId, revision: '', action: 'deepgram', language: 'es', phrase: '' };
+  await other.api(pathSpeech, requestDraft, 409);
+  assert.equal(speechCalls, 0);
+  const draft = await api<SpeechStatus>(pathSpeech, requestDraft);
+  const revision = draft.items[0]!.revision;
+  const find = { ...requestDraft, action: 'find', revision, phrase: 'privado' };
+  const { hits } = await api<{ hits: number[] }>(pathSpeech, find);
+  assert.deepEqual(hits, [0, 10900]);
+  const snapshot = await api();
+  assert.deepEqual(snapshot.memory?.speech, draft);
+  assert.doesNotMatch(JSON.stringify(snapshot), /privado/);
+  assert.deepEqual(snapshot.wishes, []);
+  assert.deepEqual((await other.api()).memory?.speech?.items, []);
+  await other.api(pathSpeech, find, 409);
+  await api(pathSpeech, { ...find, revision: '' }, 409);
+  assert.equal(calls, 0);
+  assert.equal(speechCalls, 1);
   const query = {
     sourceId,
-    instantMs: 11000,
+    instantMs: hits[1]! + 100,
     question: 'Who laughed at the drawing?',
     modelConsent: plannerConsentId('solo-provider'),
   };
@@ -151,6 +187,7 @@ test('personal search survives restart, verifies an eight-second request and ref
   await other.api('/search', query, 400);
   await api('/search', { ...query, modelConsent: 'solo-provider' }, 403);
   await api('/search', { ...query, modelConsent: undefined }, 403);
+  await api('/search', { ...query, phrase: find.phrase }, 400);
   assert.equal(calls, 0);
   down = true;
   await api('/search', query, 503);
@@ -161,6 +198,14 @@ test('personal search survives restart, verifies an eight-second request and ref
   assert.equal(miss.expanded, true);
   assert.equal(miss.status, 'miss');
   assert.ok(miss.wish);
+  assert.equal(miss.wish.instantMs, 11000);
+  assert.doesNotMatch(JSON.stringify(miss), /privado/);
+  await api(pathSpeech, { ...requestDraft, revision, action: 'withdraw' });
+  await api(pathSpeech, find, 409);
+  const withdrawn = (await api()).memory!.speech!.items[0]!;
+  assert.notEqual(withdrawn.revision, revision);
+  assert.equal(withdrawn.state, 'off');
+  assert.equal(speechCalls, 1);
   const url = '/wishes/' + miss.wish.id;
   const keep = { action: 'keep', deadlineAt: new Date(Date.now() + 3600000).toISOString() };
   await other.api(url, keep, 409);

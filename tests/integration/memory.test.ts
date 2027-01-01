@@ -338,6 +338,9 @@ test('a constant backdrop can suggest a scene but cannot locate an action', () =
 test('only current owner consent sends mono PCM, publishes searchable timed drafts and erases them', async (t) => {
   const db = library();
   db.exec('ALTER TABLE personal_videos ADD COLUMN revision INTEGER DEFAULT 1');
+  const authored = JSON.stringify([{ startMs: 1000, endMs: 2000, text: 'Authored caption' }]);
+  db.prepare('UPDATE caption_tracks SET cues_json=?').run(authored);
+  let permitted = true;
   let calls = 0,
     aborted = false;
   const speech = speechDrafts(
@@ -353,6 +356,7 @@ test('only current owner consent sends mono PCM, publishes searchable timed draf
         assert.equal(target.searchParams.get('channels'), '1');
         assert.ok(!target.href.includes('room-01'));
         assert.ok(init!.body instanceof Uint8Array && init!.body.byteLength <= 20000 * 32);
+        assert.doesNotMatch(Buffer.from(init!.body).toString('utf8'), /Authored caption|alegría/);
         if (calls === 1) return new Response('', { status: 429 });
         if (calls === 3)
           await new Promise<void>((resolve) =>
@@ -380,7 +384,7 @@ test('only current owner consent sends mono PCM, publishes searchable timed draf
         });
       },
     },
-    () => true,
+    () => permitted,
   );
   t.after(() => db.close());
   const act = (revision: string, user = 'one') => speech.analyze(user, 'one', revision, 'es', () => {});
@@ -389,13 +393,20 @@ test('only current owner consent sends mono PCM, publishes searchable timed draf
   await assert.rejects(act(''), /unavailable/);
   assert.throws(() => speech.read('one', 'one', '', 'hola'));
   const revision = () => speech.status('one')!.items[0]!.revision;
+  const failed = revision();
   await act(revision());
+  assert.throws(() => speech.read('one', 'one', failed, 'alegría'), /changed/);
+  permitted = false;
+  assert.throws(() => speech.read('one', 'one', revision(), 'alegría'), /changed/);
+  permitted = true;
   assert.throws(() => speech.read('two', 'one', revision(), 'hola'));
   const result = speech.read('one', 'one', revision(), 'QUE alegria');
   assert.deepEqual(result.hits, [1000]);
   assert.equal(result.cues[0]!.endMs, 1500);
   assert.deepEqual(speech.read('one', 'one', revision(), 'alegría').hits, [1100]);
-  speech.remove('one', 'one', revision());
+  const ready = revision();
+  speech.remove('one', 'one', ready);
+  assert.throws(() => speech.read('one', 'one', ready, 'alegría'), /changed/);
   assert.throws(() => speech.read('one', 'one', revision(), 'hola'));
   await assert.rejects(act(''));
   const pending = act(revision());
@@ -403,10 +414,34 @@ test('only current owner consent sends mono PCM, publishes searchable timed draf
   speech.remove('one', 'one', revision());
   await assert.rejects(pending);
   assert.ok(aborted);
-  assert.equal(db.prepare('SELECT cues_json FROM caption_tracks').get()!.cues_json, '[]');
+  assert.equal(db.prepare('SELECT cues_json FROM caption_tracks').get()!.cues_json, authored);
   assert.equal(db.prepare('SELECT words FROM private_speech').get()!.words, null);
+  await act(revision());
+  const lost = revision();
+  db.exec("UPDATE personal_videos SET username='two' WHERE version_id='one'");
+  for (const owner of ['one', 'two']) {
+    assert.deepEqual(speech.status(owner).items, []);
+    assert.throws(() => speech.read(owner, 'one', lost, 'alegría'), /changed/);
+  }
+  assert.equal(db.prepare('SELECT cues_json FROM caption_tracks').get()!.cues_json, authored);
   db.exec('DELETE FROM personal_videos');
   assert.equal(db.prepare('SELECT count(*) n FROM private_speech').get()!.n, 0);
+});
+
+test('configured local speech still finds a mark without a cloud draft', async t => {
+  const db = library();
+  const service = memorySearch(db, Date.now, async input => {
+    if ('question' in (input as object)) return { words, visual: null };
+    assert.deepEqual(input, { file, duration: 20000, modes: ['speech'], captions: [] });
+    return [{ ...evidence[0]!, kind: 'speech' }];
+  }, undefined, () => true, speechDrafts(db, undefined, () => true));
+  t.after(async () => { await service.stop(); db.close(); });
+  service.configure('one', ['speech']);
+  await until(() => service.status('one').ready === 1);
+  assert.deepEqual(service.status('one').speech, { enabled: false, items: [] });
+  assert.deepEqual(await service.find('one', 'oops', () => {}), [
+    { versionId: 'one', at: 4100, reasons: [{ kind: 'speech', text: 'Oops.' }] },
+  ]);
 });
 test('word timing is complete, plain and bounded even for dense speech', () => {
   const many = Array.from({ length: 401 }, (_, i) => ({

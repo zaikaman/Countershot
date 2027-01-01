@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from './Identity';
 import { ClientApiError, type CountershotClient } from './client';
 
@@ -280,18 +280,50 @@ export function SharedCaptions({cues, view, elapsed, enabled}: {
   return <p className="cs-shared-caption">{active ? active.text : null}</p>;
 }
 
+type UseHit = (ms: number, signal: AbortSignal) => Promise<void>;
+
+// Keyed by the chosen occurrence. Leaving the preview or changing the selection
+// cancels the scope check, even if the owner comes back to the same timestamp.
+function UseInstant({ ms, onUse }: { ms: number; onUse: UseHit }) {
+  const pending = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
+  async function transfer() {
+    const controller = new AbortController();
+    pending.current = controller;
+    setChecking(true);
+    try {
+      await onUse(ms, controller.signal);
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
+  return (
+    <div className="speech-selection">
+      <strong className="cs-tabular">Selected · {ms / 1000} s</strong>
+      <button type="button" className="cs-button cs-button--primary" disabled={checking}
+        onClick={() => void transfer()}>
+        {checking ? 'Checking access…' : 'Use this instant'}
+      </button>
+    </div>
+  );
+}
+
 export function DraftPreview({
   src,
   cues,
   hits,
   phrase,
+  onUse,
 }: {
   src: string;
   cues: CaptionCue[];
   hits: number[];
   phrase: string;
+  onUse?: UseHit | undefined;
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const [selectedHitMs, selectHit] = useState<number | undefined>(phrase ? hits[0] : undefined);
   const [at, seek] = useState(hits[0] ?? 0);
   const current = cues.find((c) => c.startMs <= at && c.endMs > at);
   return (
@@ -304,7 +336,7 @@ export function DraftPreview({
         playsInline
         src={src}
         onLoadedMetadata={(e) => {
-          e.currentTarget.currentTime = (hits[0] ?? 0) / 1000;
+          e.currentTarget.currentTime = (selectedHitMs ?? at) / 1000;
         }}
         onTimeUpdate={(e) => seek(Math.round(e.currentTarget.currentTime * 1000))}
       />
@@ -321,9 +353,10 @@ export function DraftPreview({
           <button
             type="button"
             className="cs-quiet"
-            aria-current={current && ms >= current.startMs && ms < current.endMs ? 'time' : undefined}
+            aria-current={(phrase ? ms === selectedHitMs : current?.startMs === ms) ? 'time' : undefined}
             key={i}
             onClick={() => {
+              if (phrase) selectHit(ms);
               if (video.current) {
                 video.current.currentTime = ms / 1000;
                 seek(ms);
@@ -331,10 +364,13 @@ export function DraftPreview({
               }
             }}
           >
-            {(ms / 1000).toFixed(2)} s{!phrase && ' · ' + cues[i]!.text}
+            {(ms / 1000).toFixed(ms % 10 ? 3 : 2)} s{!phrase && ' · ' + cues[i]!.text}
           </button>
         ))}
       </div>
+      {onUse && selectedHitMs !== undefined && (
+        <UseInstant key={selectedHitMs} ms={selectedHitMs} onUse={onUse} />
+      )}
     </div>
   );
 }

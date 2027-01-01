@@ -292,6 +292,7 @@ export function Solo({
   const [manual, setManual] = useState<[string, string] | null>(null);
   const [broken, setBroken] = useState(false);
   const source = useRef<HTMLVideoElement>(null);
+  const marker = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<{ version: string; at: number }>();
   const [view, setView] = useState(selected?.versionId);
   // A delayed timeupdate or replayed render for the previous player cannot
@@ -323,9 +324,10 @@ export function Solo({
     if (!video) return;
     video.pause();
     if (video.readyState >= 1) video.currentTime = target.at / 1000;
-    video.focus({ preventScroll: true });
-    video.scrollIntoView({ block: 'start' });
-  }, [target, selected?.versionId]);
+    const control = prepared ? video : marker.current;
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView({ block: prepared ? 'start' : 'center' });
+  }, [target, selected?.versionId, prepared]);
   const request = useRef({ id: 0 });
   const revision = recordings.map((r) => r.versionId).join();
   const withSound = recordings.filter((r) => !r.visualOnly).length;
@@ -561,11 +563,12 @@ export function Solo({
       recordings={recordings}
       configure={(modes) => change('memory/settings', { modes })}
       open={(item, ms) => {
+        setEditingSearch(false);
         setManual(null);
         setResult(null);
         setMessage('');
         allow(undefined);
-        if (item.versionId === selected?.versionId) mark(ms);
+        if (item.versionId === selected?.versionId) setAt(ms);
         else choose(item);
         setTarget({ version: item.versionId, at: ms });
       }}
@@ -671,7 +674,7 @@ export function Solo({
                 {discovery && (
                   <div className="solo-title">
                     <h2><Icon name="camera" />{selected.perspectiveLabel}</h2>
-                    <span className="cs-tabular">{sec(at)} / {sec(duration)}</span>
+                    <span className="cs-tabular">{at / 1000} s / {sec(duration)}</span>
                   </div>
                 )}
                 <div className="cs-matte">
@@ -742,10 +745,11 @@ export function Solo({
                 )}
                 <div className="cs-marker-bar" data-checking={!!feature && busy}>
                   <input
+                    ref={marker}
                     type="range"
                     aria-label="Mark an instant"
                     disabled={busy}
-                    aria-valuetext={sec(at)}
+                    aria-valuetext={discovery ? at / 1000 + ' s' : sec(at)}
                     min="0"
                     step="1"
                     max={duration - 1}

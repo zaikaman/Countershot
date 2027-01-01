@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createWorkspaces } from '../../server/workspaces.js';
 import type { GuestMailer } from '../../server/guest-access.js';
 import { testPlanner } from '../support/workspace-planner.js';
+import type { SoloResult, SoloState } from '../../shared/solo.js';
 import { clearedUpload, type ClearedAlias } from '../support/discovery.js';
 
 const button = (p: Page, name: string | RegExp) =>
@@ -64,7 +65,7 @@ async function uploadClip(p: Page, alias: ClearedAlias) {
   await expect(p.getByRole('heading', { name: alias })).toBeVisible({ timeout: 20000 });
 }
 
-async function boot(enabled = true, mail?: GuestMailer) {
+async function boot(enabled = true, mail?: GuestMailer, repeated = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-partners-'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -72,13 +73,20 @@ async function boot(enabled = true, mail?: GuestMailer) {
   if (!addr || typeof addr === 'string') throw Error('missing address');
   const origin = 'http://127.0.0.1:' + addr.port;
   const calls = { auth: 0, speech: 0, audit: [] as string[] };
+  const plans: string[] = [];
   const service = createWorkspaces(
     root,
     origin,
     undefined,
     mail,
     undefined,
-    testPlanner,
+    {
+      ...testPlanner,
+      async relay(signals, signal) {
+        plans.push(JSON.stringify(signals));
+        return testPlanner.relay!(signals, signal);
+      },
+    },
     undefined,
     undefined,
     undefined,
@@ -102,18 +110,23 @@ async function boot(enabled = true, mail?: GuestMailer) {
             seconds: 90,
             send: async (url) => {
               expect(new URL(String(url)).searchParams.get('language')).toBe('es');
-              if (++calls.speech === 1) return new Response(null, { status: 429 });
+              if (++calls.speech === 1 && !repeated) return new Response(null, { status: 429 });
+              const words = repeated ? [
+                { word: 'Eco', start: 0, end: 0.4 },
+                { word: 'Eco', start: 10.9, end: 11.2 },
+                { word: 'extraordinariamente'.repeat(3), start: 11.2, end: 11.8 },
+              ] : [
+                { word: 'Hola', start: 1, end: 1.32 },
+                { word: 'mundo', start: 1.32, end: 1.95 },
+              ];
               return Response.json({
                 results: {
                   channels: [
                     {
                       alternatives: [
                         {
-                          transcript: 'Hola mundo',
-                          words: [
-                            { word: 'Hola', start: 1, end: 1.32 },
-                            { word: 'mundo', start: 1.32, end: 1.95 },
-                          ],
+                          transcript: words.map(w => w.word).join(' '),
+                          words,
                         },
                       ],
                     },
@@ -137,6 +150,7 @@ async function boot(enabled = true, mail?: GuestMailer) {
   return {
     origin,
     calls,
+    plans,
     root,
     async stop() {
       server.closeAllConnections();
@@ -449,6 +463,206 @@ test('V8 changing recording and language alone sends no audio', async ({ page },
     await page.getByRole('radio', { name: /room-01/ }).check();
     await expect(page.getByRole('radio', { name: 'Spanish' })).toBeChecked();
     expect(service.calls.speech).toBe(0);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('V8 a selected speech occurrence opens its recording and needs a separate camera search', async ({ page }, info) => {
+  test.setTimeout(90000);
+  const service = await boot(true, undefined, true);
+  const searches: unknown[] = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/solo/search')) searches.push(request.postDataJSON());
+  });
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signup(page, service.origin, 'Jo', 'phrase-jo');
+    await uploadClip(page, 'room-01');
+    await uploadClip(page, 'room-03');
+    await uploadClip(page, 'seat-01');
+    await visit(page, 'Discoveries');
+    await button(page, 'seat-01').click();
+    await expect(page.getByLabel('Your recording · seat-01')).toBeVisible();
+    await button(page, 'Turn on private discovery').click();
+    const find = button(page, 'Find another angle');
+    await find.click({ timeout: 35000 });
+    const consent = page.getByRole('checkbox', { name: /Allow a third-party AI service/ });
+    await consent.check();
+    await button(page, 'Close search').click();
+    const speech = button(page, 'Search spoken words by language');
+    await speech.click();
+    await page.getByRole('radio', { name: /room-01/ }).check();
+    await button(page, 'Send audio to Deepgram').click();
+    const phrase = page.getByLabel('Spoken phrase');
+    await phrase.fill('eco');
+    await phrase.press('Enter');
+    const use = button(page, 'Use this instant');
+    await expect(button(page, '0.00 s')).toHaveAttribute('aria-current', 'time');
+    const second = button(page, '10.90 s');
+    await second.press('Enter');
+    const draft = page.getByLabel('Private draft preview');
+    await expect(draft).toBeFocused();
+    await expect(page.locator('.speech-line')).toContainText('extraordinariamente');
+    await snap(page, info, 'second-hit');
+    if (info.project.use.isMobile) {
+      await page.setViewportSize({ width: 320, height: 700 });
+      await snap(page, info, 'second-hit-small');
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    await draft.press('Space');
+    await expect.poll(() => draft.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(12);
+    await expect(page.locator('.speech-line')).toBeEmpty();
+    await expect(second).toHaveAttribute('aria-current', 'time');
+    await use.press('Enter');
+    const mark = page.getByRole('slider', { name: 'Mark an instant' });
+    await expect(mark).toBeFocused();
+    await expect(mark).toHaveValue('10900');
+    await expect(mark).toHaveAttribute('aria-valuetext', '10.9 s');
+    await expect(draft).toHaveJSProperty('paused', true);
+    const source = page.getByLabel('Your recording · room-01');
+    await expect(source).toHaveJSProperty('currentTime', 10.9);
+    await expect(source).toHaveJSProperty('paused', true);
+    expect(await page.evaluate(() => JSON.stringify([
+      location.href, history.state, localStorage, sessionStorage,
+    ]))).not.toMatch(/"eco"|extraordinariamente/i);
+    await snap(page, info, 'transferred-mark');
+    await mark.press('ArrowRight');
+    await expect(mark).toHaveValue('11000');
+    await find.click();
+    await expect(page.getByLabel('Name your wish (optional)')).toHaveValue('');
+    await expect(consent).not.toBeChecked();
+    const search = button(page, 'Search my library');
+    await expect(search).toBeDisabled();
+    await consent.check();
+    expect(searches).toEqual([]);
+    expect(service.plans).toEqual([]);
+    expect(service.calls.speech).toBe(1);
+    const response = page.waitForResponse(r => r.url().endsWith('/api/solo/search'));
+    await search.click();
+    const result = await (await response).json() as SoloResult;
+    expect(searches).toEqual([{
+      sourceId: result.match?.sourceId, instantMs: 11000, startMs: 7000, endMs: 15000,
+      question: '', modelConsent: expect.any(String),
+    }]);
+    expect(service.plans).toHaveLength(1);
+    expect(service.plans[0]).not.toMatch(/eco|extraordinariamente/i);
+    // The seated participant lifts her head at ~10.9 / 12.9 s, independent of the stub words.
+    expect(result.status).toBe('matched');
+    expect(Math.abs(result.match!.offsetMs - 2000)).toBeLessThan(100);
+    await page.locator('.solo-panel').getByRole('button', { name: 'Show both sides' }).click();
+    const player = page.getByRole('dialog', { name: 'Both sides' });
+    await expect(player.getByText('Playing', { exact: true })).toBeVisible();
+    await expect(player.locator('figcaption')).toHaveText(['room-01', 'seat-01']);
+    await expect(player.locator('video').first()).toHaveJSProperty('muted', false);
+    await expect(player.locator('video').last()).toHaveJSProperty('muted', true);
+    await expect.poll(() => player.locator('video').evaluateAll(([first, second]: HTMLVideoElement[]) =>
+      first.paused || second.paused ? Infinity : Math.abs(second.currentTime - first.currentTime - 2),
+    )).toBeLessThan(0.1);
+    await snap(page, info, 'pair');
+    await button(page, 'Back to my video').click();
+    await button(page, 'Close search').click();
+    await speech.click();
+    await phrase.fill('absent');
+    await phrase.press('Enter');
+    await expect(page.getByText(/No matching phrase/)).toBeVisible();
+    await expect(use).toHaveCount(0);
+    await phrase.fill('eco');
+    await phrase.press('Enter');
+    await use.click();
+    await expect(mark).toBeFocused();
+    await expect(source).toHaveJSProperty('currentTime', 0);
+    await expect(mark).toHaveValue('0');
+    await find.click();
+    await expect(page.locator('.solo-panel')).not.toContainText('Show both sides');
+    await expect(consent).not.toBeChecked();
+    expect(searches).toHaveLength(1);
+    expect(service.plans).toHaveLength(1);
+    expect(service.calls.speech).toBe(1);
+  } finally {
+    await service.stop();
+  }
+});
+
+test('V8 speech transfer rejects stale scope and cancels late checks', async ({ page }) => {
+  test.setTimeout(60000);
+  const service = await boot(true, undefined, true);
+  try {
+    await signup(page, service.origin, 'Jo', 'scope-jo');
+    await uploadClip(page, 'seat-01');
+    await uploadClip(page, 'room-01');
+    await visit(page, 'Discoveries');
+    await button(page, 'seat-01').click();
+    await button(page, 'Search spoken words by language').click();
+    const room = page.getByRole('radio', { name: /room-01/ });
+    await room.check();
+    await button(page, 'Send audio to Deepgram').click();
+    const phrase = page.getByLabel('Spoken phrase');
+    const use = button(page, 'Use this instant');
+    const search = async () => {
+      await phrase.fill('eco');
+      await phrase.press('Enter');
+      await expect(use).toBeVisible();
+    };
+    const scope = '**/api/solo';
+    await page.route('**/api/solo/memory/speech', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), hits: [-1, 0.5, 20000] } });
+    }, { times: 1 });
+    await phrase.fill('eco');
+    await phrase.press('Enter');
+    await expect(page.getByText(/invalid timing/)).toBeVisible();
+    await expect(use).toHaveCount(0);
+    for (const reason of ['revision', 'missing', 'paused']) {
+      await search();
+      await page.route(scope, async route => {
+        if (route.request().headers()['x-countershot-poll']) return route.continue();
+        const response = await route.fetch();
+        const json = await response.json() as SoloState;
+        const items = json.memory!.speech!.items;
+        if (reason === 'revision') items[0]!.revision = 'replaced';
+        if (reason === 'missing') items.length = 0;
+        if (reason === 'paused') json.memory!.paused = true;
+        await route.fulfill({ response, json });
+      });
+      await use.click();
+      await expect(page.getByText(/Speech access changed/)).toBeVisible();
+      await expect(use).toHaveCount(0);
+      await page.unroute(scope);
+    }
+    await search();
+    for (const change of ['hit', 'query', 'back', 'recording', 'withdraw']) {
+      const release = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      await page.route(scope, async route => {
+        if (route.request().headers()['x-countershot-poll']) return route.continue();
+        const response = await route.fetch();
+        started.resolve();
+        await release.promise;
+        await route.fulfill({ response });
+      });
+      await use.click();
+      await started.promise;
+      const cancelled = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/solo'));
+      if (change === 'hit') await button(page, '10.90 s').click();
+      if (change === 'query') await phrase.fill('different');
+      if (change === 'back') await button(page, 'Back to camera matching').click();
+      if (change === 'recording') await page.getByRole('radio', { name: /seat-01/ }).check();
+      if (change === 'withdraw') await button(page, 'Withdraw and erase speech').click();
+      await cancelled;
+      release.resolve();
+      await page.unrouteAll({ behavior: 'wait' });
+      if (change === 'back') await button(page, 'Search spoken words by language').click();
+      await expect(button(page, 'Back to camera matching')).toBeVisible();
+      if (change === 'recording') await room.check();
+      if (change === 'recording' || change === 'query') await search();
+    }
+    await expect(page.getByText(/Speech withdrawn/)).toBeVisible();
+    await expect(use).toHaveCount(0);
+    await button(page, 'Back to camera matching').click();
+    await expect(page.getByLabel('Your recording · seat-01')).toBeVisible();
+    expect(service.plans).toEqual([]);
+    expect(service.calls.speech).toBe(1);
   } finally {
     await service.stop();
   }
