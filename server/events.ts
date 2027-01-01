@@ -21,6 +21,8 @@ import { unauth } from './workspace-accounts.js';
 import type {ModelSetup} from './agent/model.js';
 import {plannerConsentId} from './agent/planner.js';
 import {planSelection} from './agent/selection.js';
+import {bindPilot, type Pilot} from './personal-agent/bindings.js';
+import {dispatch} from './personal-agent/dispatch.js';
 
 type Member = { id: string; event: string; username: string };
 type Gathering = { id: string; title: string; host: string; revision: number; until: number | null };
@@ -108,6 +110,7 @@ export function eventService(
   complete: (user: string) => boolean = () => true,
   externalWake = false,
   history?: ReturnType<typeof import('./reconciliation.js').auditHistory>,
+  pilot?: Pilot,
 ) {
   if(model && (!model.provider || !model.model || model.mode!=='relay'|| !model.relay))throw Error('Event agent unavailable');
   const dir = path.join(root, 'event-cuts');
@@ -244,6 +247,30 @@ export function eventService(
   const previews = new Map<string, [number, number][]>();
   const working = new Set<string>();
   let stopped = false;
+  if (pilot && (sampleExpiry || !model)) throw Error('Invalid pilot context');
+  const binding = pilot && bindPilot(db,pilot,clock());
+  const reserved = !sampleExpiry && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_scope'").get()
+    ? one<{event:string}>('SELECT event FROM owner_scope')?.event : undefined;
+  const live = () => !!binding && !stopped && group(binding.p.event)?.revision===binding.p.eventRevision &&
+    members(binding.p.event).length===2 && binding.p.installations.every(i=>
+      members(binding.p.event).some(m=>m.username===i.owner));
+  const permitted = (w:Wish) => w.event!==reserved || (!!binding && live() && binding.p.expires>clock() &&
+    binding.active('requester') && binding.active('contributor'));
+  const agent = binding && dispatch(db,binding,model!,{
+    live, complete, videos, index:getIndexed,
+    publish(id,strategy,corpus,match,recovered) {
+      const w = wish(id)!;
+      const d = data(w);
+      d.strategy = strategy;
+      if (match) {
+        const m = members(w.event).find(m=>m.username===binding.identity('contributor').owner)!;
+        const video = videos(m.username).find(v=>v.versionId===match.targetVersionId)!;
+        propose(w,m,video,d.instantMs+match.offsetMs,match.startMs+match.offsetMs,match.endMs+match.offsetMs);
+      }
+      change({...w,data:JSON.stringify(d)},'waiting','Checked the latest event recordings.',null,corpus,0,
+        w.expiry,recovered?'retry':'scheduled');
+    },
+  },clock);
   function cleanup() {
     db.prepare('DELETE FROM event_wishes WHERE expiry<=?').run(clock());
     db.prepare(`DELETE FROM event_wishes WHERE origin='auto'
@@ -315,7 +342,7 @@ export function eventService(
         const mine = isWish && w.member === me.id,
           rawDetails = JSON.parse(w.data) as { created: number } & Partial<EventWish>,
           all = clips(w.id);
-        const available = all.filter((c) => canSee(c, me));
+        const available = permitted(w) ? all.filter((c) => canSee(c, me)) : [];
         if (
           sampleExpiry &&
           isWish &&
@@ -332,12 +359,13 @@ export function eventService(
             ...details,
             revision: w.revision,
             expiry: w.expiry,
-            nextCheck: w.due,
+            nextCheck: w.event===reserved && permitted(w)
+              ? one<{next:number}>('SELECT next FROM owner_delegation WHERE wish=?',w.id)?.next ?? null : w.due,
             status: shared ? 'shared' : details.status,
           });
         }
         const own = all.find((c) => c.member === me.id && c.state !== 'declined');
-        if (own) {
+        if (own && (permitted(w) || own.state==='approved')) {
           const video = videos(user).find((v) => v.versionId === own.version);
           if (video)
             view.reviews.push({
@@ -426,7 +454,7 @@ export function eventService(
     );
   const nextAutomatic = () => (externalWake ? nextWake(clock()) : clock() + 30000);
   async function scan(w: Wish, lease?: Lease) {
-    if (w.origin !== 'wish' || !w.member || !w.version) return lease?.commit('retired');
+    if (w.event===reserved || w.origin !== 'wish' || !w.member || !w.version) return lease?.commit('retired');
     const trigger = lease ? 'scheduled' : w.attempts ? 'retry' : 'immediate';
     const finish = (outcome: Outcome, write: () => void) =>
       lease ? lease.commit(outcome, write) : atomic(db, write);
@@ -577,7 +605,7 @@ export function eventService(
     }
   }
   async function scanEvent(eventId: string, lease?: Lease) {
-    if (sampleExpiry || !group(eventId)) return lease?.commit('retired');
+    if (eventId===reserved || sampleExpiry || !group(eventId)) return lease?.commit('retired');
     const row = scanState(eventId);
     if (!row) return lease?.commit('retired');
     const finish = (outcome: Outcome, write: () => void) =>
@@ -974,9 +1002,21 @@ export function eventService(
           nextCheck: now,
           history: [{ at: now, trigger: 'manual', message: 'Looking for the same sound.' }],
         };
+        if (id===reserved) {
+          current(binding && live() && binding.active('requester') && binding.active('contributor') &&
+            binding.p.expires>now && binding.identity('requester').owner===user &&
+            binding.identity('requester').recordings.includes(v.sha256));
+          d.automatic = true;
+          d.expiry = Math.min(d.expiry,binding.p.expires);
+        }
         db.prepare(
           "INSERT INTO event_wishes(id,event,member,version,origin,data,revision,expiry,due) VALUES(?,?,?,?,'wish',?,1,?,?)",
-        ).run(d.id, id, me.id, v.versionId, JSON.stringify(d), d.expiry, now);
+        ).run(d.id, id, me.id, v.versionId, JSON.stringify(d), d.expiry, id===reserved?null:now);
+        if (id===reserved) {
+          db.prepare("INSERT INTO owner_delegation(wish,scope,stage,next) VALUES(?,?,'request',?)")
+            .run(d.id,binding!.scope,now);
+          return;
+        }
         setImmediate(queue);
       } else {
         current(a.revision === g.revision);
@@ -1002,6 +1042,7 @@ export function eventService(
       if (!w || w.origin !== 'wish' || !w.member || member(w.member)?.username !== user) throw denied();
       current(a.revision === w.revision);
       const d = data(w);
+      if (w.event===reserved && a.action!=='cancel') current(permitted(w) && a.action!=='offer');
       if (a.action === 'offer') {
         const v = videos(user).find((v) => v.versionId === w.version);
         current(v);
@@ -1023,12 +1064,17 @@ export function eventService(
           d.automatic = true;
         }
         db.prepare('UPDATE event_wishes SET data=? WHERE id=?').run(JSON.stringify(d), w.id);
-        change({ ...w, data: JSON.stringify(d) }, 'searching', 'Checking again.', clock(), '', 0, expiry);
+        if (w.event===reserved) {
+          current(expiry<=binding!.p.expires);
+          db.prepare("UPDATE owner_delegation SET stage='request',next=?,attempts=0 WHERE wish=?").run(clock(),w.id);
+        }
+        change({ ...w, data: JSON.stringify(d) }, 'searching', 'Checking again.', w.event===reserved?null:clock(), '', 0, expiry);
         setImmediate(queue);
       }
     } else {
       const c = owned(clip(text(a.clipId, 64)), user, a.revision);
       if (a.action === 'approve') {
+        current(permitted(wish(c.wish)!));
         const event = member(c.member)!.event;
         current(group(event)?.revision === a.eventRevision);
         requireValid(
@@ -1069,6 +1115,7 @@ export function eventService(
   }
   async function prepare(req: Request, user: string, a: Extract<EventAction, { action: 'prepare' }>) {
     const c = owned(clip(text(a.clipId, 64)), user, a.revision);
+    current(permitted(wish(c.wish)!));
     current(c.state === 'pending' && !working.has(c.id));
     const v = videos(user).find((v) => v.versionId === c.version);
     current(v);
@@ -1098,6 +1145,7 @@ export function eventService(
       current(await recordingIsIntact(v));
       self(req);
       owned(clip(c.id), user, c.revision);
+      current(permitted(wish(c.wish)!));
       atomic(db, () => {
         keepMedia(db, dest);
         current(db.prepare(
@@ -1149,7 +1197,7 @@ export function eventService(
     const c = clip(String(req.params.id));
     if (!c || !c.file || !c.hash || c.state === 'declined') throw denied();
     const w = wish(c.wish);
-    if (!w) throw denied();
+    if (!w || !permitted(w)) throw denied();
     const owner = member(c.member);
     if (!owner) throw denied();
     const m = members(owner.event).find((m) => m.username === user);
@@ -1226,6 +1274,7 @@ export function eventService(
     );
   });
   return {
+    agent,
     router,
     self,
     filmSource(user: string, id: string, other?: string) {
@@ -1234,7 +1283,7 @@ export function eventService(
       if (!c || c.state !== 'approved' || member(c.member)?.username !== user) throw denied();
       const w = wish(c.wish);
       const m = member(c.member);
-      if (!w || !m) throw denied();
+      if (!w || !m || !permitted(w)) throw denied();
       const e = group(m.event);
       if (!e) throw denied();
       function cut(item: Clip) {
@@ -1277,6 +1326,7 @@ export function eventService(
       stopped = true;
       clearInterval(timer);
       await pending;
+      await agent?.stop();
       await Promise.allSettled([...inflight]);
       cleanup();
     },

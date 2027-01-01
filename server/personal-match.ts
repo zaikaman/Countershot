@@ -169,67 +169,74 @@ export async function findAngle(
   clock = Date.now,
   read = extractPcmWindow,
 ): Promise<Pick<SoloResult, 'status' | 'match'>> {
+  const queryLandmarks = await queryFeatures(source.video, window, read);
+  guard();
+  if (!queryLandmarks.length) return { status: 'weak', match: null };
+  const check = comparison(source, collection, window, queryLandmarks);
+  const batches: BatchComparisonResult[] = [];
+  for (const page of check.pages) {
+    guard();
+    batches.push(await comparePage(page));
+  }
+  guard();
+  return check.finish(batches, clock);
+}
+
+export const comparePage = (page: import('./personal-agent/protocol.js').Page) =>
+  getDefaultAnalysisWorkerPool().runCompare({kind:'compare', ...page, thresholds});
+
+export function comparison(source: IndexedVideo, collection: IndexedVideo[], window: SelectionBounds,
+  queryLandmarks: StoredLandmark[], alias = (version: string) => version) {
   const { startMs, endMs, instantMs } = window;
   const candidates = collection.filter(
     (c) => c.video.versionId !== source.video.versionId && c.video.sha256 !== source.video.sha256,
   );
   const lengthMs = endMs - startMs;
   const instantRelMs = instantMs - startMs;
-  const queryLandmarks = await queryFeatures(source.video, window, read);
-  guard();
-  if (!queryLandmarks.length) return { status: 'weak', match: null };
   const pages = candidates.flatMap(({ video, landmarks }) => {
     const list = [];
     for (let t = 0; t < video.durationMs; t += 20000) {
       list.push({
-        candidateAlias: video.versionId,
+        candidateAlias: alias(video.versionId),
         landmarks: landmarks.filter((l) => l.tMs >= t && l.tMs < t + 30000),
       });
       if (t + 30000 >= video.durationMs) break;
     }
     return list;
   });
-  const batches: BatchComparisonResult[] = [];
-  for (const [batchIndex, page] of pages.entries()) {
-    guard();
-    batches.push(
-      await getDefaultAnalysisWorkerPool().runCompare({
-        kind: 'compare',
-        queryLandmarks,
-        instantRelMs,
-        lengthMs,
-        batchIndex,
-        batchTotal: pages.length,
-        candidates: [page],
-        thresholds,
-      }),
-    );
+  function finish(batches: BatchComparisonResult[], clock: () => number): Pick<SoloResult,'status'|'match'> {
+    if (batches.length !== pages.length || batches.some((b,i) => b.batchIndex !== i ||
+      b.batchTotal !== pages.length || b.results.length !== 1 ||
+      b.results[0]?.candidateAlias !== pages[i]!.candidateAlias)) return {status:'incomplete',match:null};
+    if (!queryLandmarks.length) return {status:'weak',match:null};
+    const result = mergeCandidateBatches(batches, thresholds, new Set());
+    if (result.status !== 'matched') return { status: result.status, match: null };
+    const winner = candidates.find((c) => alias(c.video.versionId) === result.topCandidateAlias);
+    if (!winner || result.shiftMs === null) return { status: 'incomplete', match: null };
+    const bounds = deriveProposalBoundsOnB(result.shiftMs, lengthMs, instantRelMs, winner.video.durationMs);
+    if (!bounds) return { status: 'weak', match: null };
+    const offsetMs = result.shiftMs - startMs;
+    const a = source.video.captureMs, b = winner.video.captureMs;
+    const match: SoloMatch = {
+      ...(a !== undefined && b !== undefined && Math.abs(a - b - offsetMs) <= 1000
+        ? { clocksAgree: true as const } : {}),
+      sourceId: source.video.recordingId,
+      sourceVersionId: source.video.versionId,
+      targetId: winner.video.recordingId,
+      targetVersionId: winner.video.versionId,
+      instantMs,
+      startMs: bounds.startB - offsetMs,
+      endMs: bounds.endB - offsetMs,
+      offsetMs,
+      supportCount: result.supportCount,
+      weightedScore: result.weightedScore,
+      competingScore: result.competingScore,
+      foundAt: new Date(clock()).toISOString(),
+    };
+    if (similarFrames(source.pictures, winner.pictures, match)) return { status: 'copy', match: null };
+    return { status: 'matched', match };
   }
-  guard();
-  const result = mergeCandidateBatches(batches, thresholds, new Set());
-  if (result.status !== 'matched') return { status: result.status, match: null };
-  const winner = candidates.find((c) => c.video.versionId === result.topCandidateAlias);
-  if (!winner || result.shiftMs === null) return { status: 'incomplete', match: null };
-  const bounds = deriveProposalBoundsOnB(result.shiftMs, lengthMs, instantRelMs, winner.video.durationMs);
-  if (!bounds) return { status: 'weak', match: null };
-  const offsetMs = result.shiftMs - startMs;
-  const a = source.video.captureMs, b = winner.video.captureMs;
-  const match: SoloMatch = {
-    ...(a !== undefined && b !== undefined && Math.abs(a - b - offsetMs) <= 1000
-      ? { clocksAgree: true as const } : {}),
-    sourceId: source.video.recordingId,
-    sourceVersionId: source.video.versionId,
-    targetId: winner.video.recordingId,
-    targetVersionId: winner.video.versionId,
-    instantMs,
-    startMs: bounds.startB - offsetMs,
-    endMs: bounds.endB - offsetMs,
-    offsetMs,
-    supportCount: result.supportCount,
-    weightedScore: result.weightedScore,
-    competingScore: result.competingScore,
-    foundAt: new Date(clock()).toISOString(),
-  };
-  if (similarFrames(source.pictures, winner.pictures, match)) return { status: 'copy', match: null };
-  return { status: 'matched', match };
+  return { finish, pages: pages.map((page,batchIndex) => ({
+    queryLandmarks, instantRelMs, lengthMs, batchIndex, batchTotal: pages.length, candidates: [page],
+  })) };
 }
