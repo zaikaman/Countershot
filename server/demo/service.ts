@@ -309,14 +309,34 @@ export async function demoApplication(
         ?.slice(cookie.length + 1) ?? '';
     let secret = raw;
     const read = ['GET', 'HEAD'].includes(req.method);
+    if (req.path === '/demo/resume' && req.method === 'GET') {
+      let activeVisit: Visit | undefined;
+      try {
+        activeVisit = slots.get(secret);
+      } catch {
+        /* missing, malformed, expired, retired, or stopped */
+      }
+      const localOrigin = mode !== live && localAccountOrigin ? { accountOrigin: localAccountOrigin } : {};
+      if (!activeVisit) return res.json({ active: false, ...localOrigin });
+      return res.json({
+        active: true,
+        role: activeVisit.role,
+        expiry: activeVisit.expiry,
+        ...localOrigin,
+      });
+    }
     if (req.path === '/demo/start' && req.method === 'POST') {
-      assertExactKeys(req.body, req.body?.opening === true ? ['opening'] : []);
+      assertExactKeys(
+        req.body,
+        req.body?.opening === true ? ['opening'] : req.body?.resume === true ? ['resume'] : [],
+      );
       let prior: Visit | undefined;
       try {
         prior = slots.get(secret);
       } catch {
         /* expired */
       }
+      if (!prior && req.body?.resume === true) throw denied();
       if (!prior) {
         const admission = intake();
         if (admission === 'unavailable') throw unavailable();
@@ -600,7 +620,31 @@ export async function demoApplication(
   app.use('/api', () => {
     throw forbidden();
   });
+  const entryPhotos = new Map<string, string>();
+  const entryAssetsDir = path.resolve('dist/web/assets');
+  if (fs.existsSync(entryAssetsDir)) {
+    const realEntryAssetsDir = fs.realpathSync(entryAssetsDir);
+    for (const name of fs.readdirSync(entryAssetsDir)) {
+      const match = /^(jump|reaction|parents|family|splash)-[\w-]+\.webp$/.exec(name);
+      if (!match) continue;
+      const key = match[1]!;
+      if (entryPhotos.has(key)) continue;
+      const candidate = path.join(entryAssetsDir, name);
+      if (
+        fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile() &&
+        path.dirname(fs.realpathSync(candidate)) === realEntryAssetsDir
+      ) {
+        entryPhotos.set(key, candidate);
+      }
+    }
+  }
   app.use((req, res, next) => {
+    const photo = /^\/entry-media\/(jump|reaction|parents|family|splash)\.webp$/.exec(req.path);
+    if (photo && ['GET', 'HEAD'].includes(req.method)) {
+      const file = entryPhotos.get(photo[1]!);
+      if (!file) return res.sendStatus(404);
+      return res.type('image/webp').sendFile(file, { cacheControl: false });
+    }
     if (!/^\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:css|js|svg|woff2))?$/.test(req.path))
       return res.sendStatus(404);
     next();

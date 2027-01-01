@@ -29,6 +29,13 @@ test('update pins both current web bundles and the shared server without uploadi
     'dist/server/solo.js', 'dist/server/events.js', 'dist/server/store/schema.sql']) {
     assert.equal(files[file], hash(fs.readFileSync(file)));
   }
+  for (const photo of ['jump', 'reaction', 'parents', 'family', 'splash']) {
+    const match = Object.keys(files).filter(name =>
+      new RegExp('^dist/web/assets/' + photo + '-[\\w-]+\\.webp$').test(name),
+    );
+    assert.equal(match.length, 1, 'Expected packaged landing photo ' + photo);
+    assert.equal(files[match[0]], hash(fs.readFileSync(match[0])), match[0]);
+  }
   for (const [file, expected] of Object.entries(files)) {
     const target = path.join(stage, file);
     if (/^dist\/(prepared-memory|linux)\//.test(file)) assert(!fs.existsSync(target));

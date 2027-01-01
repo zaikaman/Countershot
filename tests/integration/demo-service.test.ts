@@ -504,3 +504,180 @@ test('admission reserves both prepared decisions, preserves returns and rejects 
   fs.writeFileSync(path.join(root, 'demo', 'STOP'), '');
   assert.equal((await fetch(origin + '/health')).status, 503);
 });
+
+test('no-allocation entry checks handle full pool, valid return, duplicate start, role switch, reset, expiry and stop', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'countershot-demo-resume-'));
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const bound = server.address();
+  assert.ok(bound && typeof bound !== 'string');
+  const origin = 'http://127.0.0.1:' + bound.port;
+  const box = testFolder('501');
+  box.flags.deletion = true;
+  let offset = 0;
+  const service = await demoApplication(
+    path.join(root, 'demo'),
+    origin,
+    { boxes: [box.box], index: fakeIndex().index },
+    Date.now() + 3600000,
+    () => Date.now() + offset,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    'http://127.0.0.1:4100',
+  );
+  server.on('request', service.app);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await service.stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  // Landing page, health, ready, resume and allowlisted images allocate zero slots.
+  assert.equal((await fetch(origin + '/health')).status, 200);
+  const ready = await fetch(origin + '/ready');
+  assert.equal(ready.status, 503);
+  assert.deepEqual(await ready.json(), { ready: false, availability: 'available' });
+  const emptyResume = await fetch(origin + '/api/demo/resume');
+  assert.equal(emptyResume.status, 200);
+  assert.equal(emptyResume.headers.get('set-cookie'), null);
+  assert.equal(emptyResume.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await emptyResume.json(), { active: false, accountOrigin: 'http://127.0.0.1:4100' });
+  assert.equal((await fetch(origin + '/api/demo/resume', { headers: { cookie: 'countershot_demo=not-hex' } })).status, 200);
+  for (const name of ['jump', 'reaction', 'parents', 'family', 'splash']) {
+    const img = await fetch(origin + '/entry-media/' + name + '.webp');
+    assert.equal(img.status, 200, name);
+    assert.equal(img.headers.get('content-type'), 'image/webp');
+    assert.equal(img.headers.get('set-cookie'), null);
+    await img.body?.cancel();
+  }
+  assert.equal((await fetch(origin + '/entry-media/seat-01.webp')).status, 404);
+  assert.equal((await fetch(origin + '/entry-media/other.png')).status, 404);
+  assert.equal((await fetch(origin + '/entry-media/../package.json')).status, 404);
+  assert.equal(service.slots.unused().length, 1);
+
+  // Resume-only POST must never allocate even when called directly without a session.
+  const noSessionResumeStart = await fetch(origin + '/api/demo/start', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ resume: true }),
+  });
+  assert.equal(noSessionResumeStart.status, 401);
+  assert.equal(service.slots.unused().length, 1);
+
+  // Duplicate concurrent explicit starts with an existing session reuse one slot.
+  const firstStart = await fetch(origin + '/api/demo/start', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(firstStart.status, 200);
+  const first = (await firstStart.json()) as Session;
+  const cookie = firstStart.headers.get('set-cookie')!.split(';')[0]!;
+  assert.equal(service.slots.unused().length, 0);
+
+  // Pool is full: stranger sees full + active: false; returning visitor sees active: true.
+  const fullReady = await (await fetch(origin + '/ready')).json();
+  assert.deepEqual(fullReady, { ready: false, availability: 'full' });
+  assert.deepEqual(await (await fetch(origin + '/api/demo/resume')).json(), {
+    active: false,
+    accountOrigin: 'http://127.0.0.1:4100',
+  });
+  const strangerResume = await fetch(origin + '/api/demo/start', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ resume: true }),
+  });
+  assert.equal(strangerResume.status, 401);
+
+  const validResume = (await (await fetch(origin + '/api/demo/resume', { headers: { cookie } })).json()) as Record<
+    string,
+    unknown
+  >;
+  assert.deepEqual(Object.keys(validResume).sort(), ['accountOrigin', 'active', 'expiry', 'role']);
+  assert.equal(validResume.active, true);
+  assert.equal(validResume.role, 'a');
+
+  const [dupA, dupB] = await Promise.all([
+    fetch(origin + '/api/demo/start', {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ resume: true }),
+    }),
+    fetch(origin + '/api/demo/start', {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ resume: true }),
+    }),
+  ]);
+  assert.equal(dupA.status, 200);
+  assert.equal(dupB.status, 200);
+  assert.equal(service.slots.active().length, 1);
+
+  // Role switch reflects immediately in read-only resume check without exposing CSRF or secrets.
+  const switchRes = await fetch(origin + '/api/demo/role', {
+    method: 'POST',
+    headers: { cookie, origin, 'x-csrf-token': first.csrf, 'content-type': 'application/json' },
+    body: JSON.stringify({ role: 'b', open: true }),
+  });
+  assert.equal(switchRes.status, 200);
+  const jo = (await switchRes.json()) as Session;
+  const joResume = (await (await fetch(origin + '/api/demo/resume', { headers: { cookie } })).json()) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(joResume.active, true);
+  assert.equal(joResume.role, 'b');
+
+  // Reset retires the visit; resume reports inactive and resume-only start refuses allocation.
+  assert.equal(
+    (
+      await fetch(origin + '/api/demo/reset', {
+        method: 'POST',
+        headers: { cookie, origin, 'x-csrf-token': jo.csrf, 'content-type': 'application/json' },
+        body: '{}',
+      })
+    ).status,
+    200,
+  );
+  assert.deepEqual(await (await fetch(origin + '/api/demo/resume', { headers: { cookie } })).json(), {
+    active: false,
+    accountOrigin: 'http://127.0.0.1:4100',
+  });
+  assert.equal(
+    (
+      await fetch(origin + '/api/demo/start', {
+        method: 'POST',
+        headers: { cookie, origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ resume: true }),
+      })
+    ).status,
+    401,
+  );
+
+  // Finish cleanup, start another visit, expire it, and verify resume reports inactive.
+  await service.tick();
+  const secondStart = await fetch(origin + '/api/demo/start', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(secondStart.status, 200);
+  const secondCookie = secondStart.headers.get('set-cookie')!.split(';')[0]!;
+  offset += 61 * 60000;
+  assert.deepEqual(await (await fetch(origin + '/api/demo/resume', { headers: { cookie: secondCookie } })).json(), {
+    active: false,
+    accountOrigin: 'http://127.0.0.1:4100',
+  });
+
+  // STOP closes health, ready and resume.
+  fs.writeFileSync(path.join(root, 'demo', 'STOP'), '');
+  assert.equal((await fetch(origin + '/health')).status, 503);
+  assert.deepEqual(await (await fetch(origin + '/ready')).json(), { ready: false, availability: 'unavailable' });
+  assert.deepEqual(await (await fetch(origin + '/api/demo/resume', { headers: { cookie: secondCookie } })).json(), {
+    active: false,
+    accountOrigin: 'http://127.0.0.1:4100',
+  });
+});
