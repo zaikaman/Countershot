@@ -688,3 +688,28 @@ test('proactive zero-wish event discovery handles join, late arrival, deduplicat
   assert.equal(alexAfterIncomplete.moments.length, 1);
   assert.equal(plannerCalls, 0);
 });
+
+test('authorized pages reject partial, forged and ambiguous evidence and veto a visual copy',async()=>{
+  const {comparison,comparePage}=await import('../../server/personal-match.js');
+  const points=Array.from({length:8},(_,i)=>({hash:i+50,tMs:i*500}));
+  const video=(versionId:string,shade:number,sha256=versionId)=>({
+    video:{versionId,recordingId:versionId,durationMs:40000,sha256} as import('../../server/store/pairs.js').RecordingVersionRecord,
+    landmarks:points,pictures:new Uint8Array(2*40*144).fill(shade),
+  });
+  const source=video('source',20);
+  const run=(...pool:ReturnType<typeof video>[])=>comparison(source,pool,
+    {startMs:0,endMs:4000,instantMs:2000},points,id=>'opaque-'+id);
+  assert.equal(run(video('duplicate',200,'source')).pages.length,0);
+  const one=run(video('alternate',200));
+  const pages=await Promise.all(one.pages.map(comparePage));
+  assert.equal(pages.length,2);
+  assert.equal(one.finish(pages,Date.now).status,'matched');
+  assert.equal(one.finish(pages.slice(1),Date.now).status,'incomplete');
+  const forged=structuredClone(pages);
+  forged[0]!.results[0]!.candidateAlias='unknown';
+  assert.equal(one.finish(forged,Date.now).status,'incomplete');
+  const tied=run(video('alternate',200),video('rival',180));
+  assert.equal(tied.finish(await Promise.all(tied.pages.map(comparePage)),Date.now).status,'ambiguous');
+  const copy=run(video('reencoded',20));
+  assert.equal(copy.finish(await Promise.all(copy.pages.map(comparePage)),Date.now).status,'copy');
+});

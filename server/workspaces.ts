@@ -125,7 +125,7 @@ export function createWorkspaces(
   const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
     speechDrafts(db, partners.speech, complete));
   const history = auditHistory(db, partners.audit);
-  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot);
+  const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot,paused);
   const films = box && boxConfig?.exports
     ? eventFilms(root, db, events, ownerExport(origin, boxConfig, box.auth), room)
     : undefined;

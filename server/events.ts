@@ -111,6 +111,7 @@ export function eventService(
   externalWake = false,
   history?: ReturnType<typeof import('./reconciliation.js').auditHistory>,
   pilot?: Pilot,
+  paused: (user:string)=>Set<string> = ()=>new Set(),
 ) {
   if(model && (!model.provider || !model.model || model.mode!=='relay'|| !model.relay))throw Error('Event agent unavailable');
   const dir = path.join(root, 'event-cuts');
@@ -251,13 +252,25 @@ export function eventService(
   const binding = pilot && bindPilot(db,pilot,clock());
   const reserved = !sampleExpiry && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_scope'").get()
     ? one<{event:string}>('SELECT event FROM owner_scope')?.event : undefined;
+  if (reserved && !binding) atomic(db,()=>db.exec('DELETE FROM owner_work WHERE receipt IS NULL'));
   const live = () => !!binding && !stopped && group(binding.p.event)?.revision===binding.p.eventRevision &&
     members(binding.p.event).length===2 && binding.p.installations.every(i=>
       members(binding.p.event).some(m=>m.username===i.owner));
-  const permitted = (w:Wish) => w.event!==reserved || (!!binding && live() && binding.p.expires>clock() &&
-    binding.active('requester') && binding.active('contributor'));
+  const eligible = (owner:string) => {
+    const denied = paused(owner);
+    return videos(owner).filter(v=>!denied.has(v.versionId) && v.isCurrent && !v.supersededAt);
+  };
+  const permitted = (w:Wish) => {
+    if (w.event!==reserved) return true;
+    if (!binding || !live() || binding.p.expires<=clock() ||
+        !binding.active('requester') || !binding.active('contributor')) return false;
+    const a=binding.identity('requester'),b=binding.identity('contributor');
+    return eligible(a.owner).some(v=>v.versionId===w.version && a.recordings.includes(v.sha256)) &&
+      clips(w.id).every(c=>member(c.member)?.username===b.owner &&
+        eligible(b.owner).some(v=>v.versionId===c.version && b.recordings.includes(v.sha256)));
+  };
   const agent = binding && dispatch(db,binding,model!,{
-    live, complete, videos, index:getIndexed,
+    live, complete, videos:eligible, index:getIndexed,
     publish(id,strategy,corpus,match,recovered) {
       const w = wish(id)!;
       const d = data(w);
@@ -1005,7 +1018,10 @@ export function eventService(
         if (id===reserved) {
           current(binding && live() && binding.active('requester') && binding.active('contributor') &&
             binding.p.expires>now && binding.identity('requester').owner===user &&
-            binding.identity('requester').recordings.includes(v.sha256));
+            eligible(user).some(item=>item.versionId===v.versionId) && binding.identity('requester').recordings.includes(v.sha256));
+          // This trial reserves one paid plan. Cancellation cannot reset its budget.
+          current(db.prepare('UPDATE owner_scope SET planned_wish=? WHERE event=? AND planned_wish IS NULL')
+            .run(d.id,id).changes===1);
           d.automatic = true;
           d.expiry = Math.min(d.expiry,binding.p.expires);
         }

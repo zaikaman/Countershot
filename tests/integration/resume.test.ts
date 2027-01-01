@@ -288,3 +288,41 @@ test('US2 an idle connection cannot hold a saved wish volume open during worker 
     await stopped;
   }
 });
+
+test('owner worker reconciles lost acknowledgement without storing peer evidence and clears an expired task',async t=>{
+  const {wake}=await import('../../server/personal-agent/worker.js');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'owner-wake-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
+  const file=path.join(dir,'pending.json');
+  const identity={origin:'http://127.0.0.1:12345',token:'c'.repeat(43),role:'contributor' as const,
+    generation:1,expires:Date.now()+900000};
+  const task={work:randomUUID(),role:identity.role,scope:'b'.repeat(64),lease:randomUUID(),
+    generation:1,revision:1,expires:Date.now()+60000};
+  let request='',effect='';
+  await assert.rejects(wake(dir,identity,async (route,body)=>{
+    if (route==='claim') {
+      request=(body as {request:string}).request;
+      return task;
+    }
+    if (route==='page') return {batchIndex:0,batchTotal:1,lengthMs:4000,instantRelMs:1500,
+      queryLandmarks:[{hash:12345,tMs:80}],candidates:[{candidateAlias:'f'.repeat(64),landmarks:[]}]};
+    effect=(body as {effect:string}).effect;
+    throw Error('lost receipt');
+  }));
+  const raw=fs.readFileSync(file,'utf8');
+  assert.doesNotMatch(raw,/12345|landmarks|candidate|batches|token|hash|lease/i);
+  assert.equal(JSON.parse(raw).delivering,true);
+  assert.equal(JSON.parse(raw).effect,effect);
+  let count=0;
+  await wake(dir,identity,async (route,body)=>{
+    assert.equal(route,'claim');
+    if (count++) return;
+    assert.equal((body as {request:string}).request,request);
+    return {receipt:randomUUID(),effect};
+  });
+  assert.equal(fs.existsSync(file),false);
+  await assert.rejects(wake(dir,identity,async()=>{throw Error('offline');}));
+  assert.equal(fs.existsSync(file),true);
+  await wake(dir,{...identity,expires:Date.now()-1},async()=>assert.fail());
+  assert.deepEqual(fs.readdirSync(dir),[]);
+});

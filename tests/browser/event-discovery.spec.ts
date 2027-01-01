@@ -1,3 +1,4 @@
+import { install } from '../integration/owner-fixture.js';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { createServer } from 'node:http';
 import fs from 'node:fs';
@@ -17,10 +18,19 @@ async function boot() {
   const addr = server.address();
   if (!addr || typeof addr === 'string') throw Error('No address');
   const origin = 'http://127.0.0.1:' + addr.port;
-  const service = createWorkspaces(root, origin, undefined, undefined, undefined, testPlanner);
+  let service = createWorkspaces(root, origin, undefined, undefined, undefined, testPlanner);
   server.on('request', service.app);
   return {
     origin,
+    async enroll(event: string, revision: number) {
+      server.off('request', service.app);
+      await service.stop();
+      const agents = await install(root,origin,event,revision);
+      service = createWorkspaces(root,origin,undefined,undefined,undefined,testPlanner,
+        undefined,undefined,undefined,{},agents.pilot);
+      server.on('request',service.app);
+      return agents;
+    },
     async stop() {
       server.closeAllConnections();
       server.close();
@@ -70,15 +80,15 @@ async function uploadClip(p: Page, alias: ClearedAlias) {
   await expect(p.getByRole('heading', { name: alias })).toBeVisible({ timeout: 20000 });
 }
 
-async function trimAndPlayPreview(p: Page) {
+async function trimAndPlayPreview(p: Page, margin = 0.5) {
   const startInput = p.getByLabel('Start (seconds)');
   const endInput = p.getByLabel('End (seconds)');
   const min = Number(await startInput.getAttribute('min'));
   const maxStart = Number(await startInput.getAttribute('max'));
   const minEnd = Number(await endInput.getAttribute('min'));
   const maxEnd = Number(await endInput.getAttribute('max'));
-  const startVal = Math.max(min, Number((maxStart - 0.5).toFixed(3)));
-  const endVal = Math.min(maxEnd, Number(Math.max(minEnd + 0.5, startVal + 1.2).toFixed(3)));
+  const startVal = Math.max(min, Number((maxStart - margin).toFixed(3)));
+  const endVal = Math.min(maxEnd, Number(Math.max(minEnd + margin, startVal + 1.2).toFixed(3)));
   await startInput.fill(String(startVal));
   await endInput.fill(String(endVal));
   await button(p, 'Prepare preview').click();
@@ -233,6 +243,90 @@ test('proactive event discovery enforces owner-only previews, declines, late-joi
     await jo.keyboard.press('Escape');
   } finally {
     await Promise.all([alexCtx.close(), joCtx.close(), kaiCtx.close(), tamCtx.close()]);
+    await service.stop();
+  }
+});
+
+test('private workers finish a wish with both pages closed, then Jo controls synchronized playback',async ({browser},info)=>{
+  test.setTimeout(90000);
+  const service=await boot();
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [a,b]=contexts;
+  try {
+    const first=await a.newPage(), second=await b.newPage();
+    await signup(first,service.origin,'Alex','ev-alex');
+    await signup(second,service.origin,'Jo','ev-jo');
+    await visit(first,'Events');
+    await first.getByRole('link',{name:'Create event',exact:true}).last().click();
+    await first.getByLabel('Event name').fill('Private workshop');
+    await first.getByLabel(/Allow automatic sound comparisons/).check();
+    await button(first,'Create event').click();
+    await button(first,'Create invitation link').click();
+    await second.goto(await first.getByLabel('Invitation link',{exact:true}).inputValue());
+    await second.getByLabel(/Allow automatic sound comparisons/).check();
+    await button(second,'Join event').click();
+    await expect(second.getByRole('heading',{name:'Private workshop'})).toBeVisible();
+    const home=async()=> (await (await b.request.get(service.origin+'/api/events')).json()).events[0];
+    const event=await home();
+    await Promise.all([first.close(),second.close()]);
+    const agents=await service.enroll(event.id,event.revision);
+    const url=service.origin+'/app#events/'+event.id;
+    const requester=await a.newPage(),contributor=await b.newPage();
+    await Promise.all([requester.goto(url),contributor.goto(url)]);
+    await uploadClip(requester,'room-01');
+    await uploadClip(contributor,'seat-01');
+    await visit(requester,'Events');
+    await requester.getByRole('link',{name:/Private workshop/}).click();
+    await requester.getByRole('link',{name:'Find another angle'}).click();
+    const slider=requester.getByRole('slider',{name:/Marked instant/});
+    await slider.press('Home');
+    for(let n=0;n<5;n++) await slider.press('PageUp');
+    const sliderValue=await slider.inputValue();
+    await requester.getByLabel('Private note').fill('Who drew this?');
+    await requester.getByLabel(/Allow a third-party AI service/).check();
+    await button(requester,'Search this event').click();
+    await expect(requester.getByText('Who drew this?')).toBeVisible();
+    await Promise.all([requester.close(),contributor.close()]);
+    expect(contexts.flatMap(c=>c.pages())).toHaveLength(0);
+    // Compressed local exec schedule. No hosted automation or provider calls.
+    for (const run of [agents.alex,agents.jo]) await new Promise<void>((resolve,reject)=>{
+      setTimeout(()=>run().then(()=>resolve(),reject),100);
+    });
+    expect(contexts.flatMap(c=>c.pages())).toHaveLength(0);
+    expect((await home()).reviews).toHaveLength(1);
+    const alex=await a.newPage(),jo=await b.newPage();
+    await Promise.all([alex.goto(url),jo.goto(url)]);
+    await expect(alex.getByRole('heading',{name:'Your searches'})).toBeVisible();
+    await expect(alex.getByRole('heading',{name:'For your review'})).toHaveCount(0);
+    await expect(button(alex,'Show both sides')).toHaveCount(0);
+    await jo.getByRole('link',{name:/Alex’s moment/}).click();
+    await expect(jo.getByText('Who drew this?')).toHaveCount(0);
+    const preview=await trimAndPlayPreview(jo,2.5);
+    expect((await alex.request.get(service.origin+preview)).status()).toBe(404);
+    await jo.getByRole('checkbox',{name:/Alex.*@ev-alex/}).check();
+    await button(jo,'Review sharing').click();
+    await button(jo,'Approve and share').click();
+    await expect(button(jo,'Withdraw access')).toBeVisible();
+    await expect(button(alex,'Show both sides')).toBeVisible({timeout:15000});
+    await button(alex,'Show both sides').click();
+    const dialog=alex.getByRole('dialog');
+    await expect(dialog.locator('video')).toHaveCount(2);
+    await dialog.getByRole('button',{name:'Play',exact:true}).click();
+    await expect.poll(()=>dialog.locator('video').evaluateAll(nodes=>nodes.every(n=>
+      !(n as HTMLVideoElement).paused && (n as HTMLVideoElement).currentTime>0))).toBe(true);
+    const times=await dialog.locator('video').evaluateAll(nodes=>nodes.map(n=>(n as HTMLVideoElement).currentTime));
+    const approved=(await home()).reviews[0];
+    const origin=Number(sliderValue)-approved.instantMs+approved.startMs;
+    expect(Math.abs(Math.abs(times[0]!-times[1]!)*1000-origin)).toBeLessThan(150);
+    await snap(alex,info,'owner-agent-playback');
+    await button(jo,'Withdraw access').click();
+    const start=Date.now();
+    await button(jo,'Yes, withdraw').click();
+    await expect(dialog).toBeHidden({timeout:2000});
+    expect(Date.now()-start).toBeLessThan(2000);
+    await expect(alex.getByText(/Playback stopped/)).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map(c=>c.close()));
     await service.stop();
   }
 });
