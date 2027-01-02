@@ -41,7 +41,7 @@ const sample: DriveStep[] = [
     element: '.sample-moment .cs-matte',
     popover: {
       title: 'Watch the parents',
-      description: 'Listen for the balloon pop or follow the captions.',
+      description: 'You play Alex in a shared sample. Play the countdown and listen for the pop, or follow the captions.',
     },
   },
   {
@@ -55,13 +55,30 @@ const sample: DriveStep[] = [
     element: '.sample-moment .solo-panel',
     popover: {
       title: 'Search Alex’s videos',
-      description: 'If the sounds line up, you can watch both cameras together.',
+      description: 'Search for the pop and play both angles. Then visit Home to see what the agent found on its own.',
+    },
+  },
+];
+
+const agent: DriveStep[] = [
+  {
+    element: '.home-agent',
+    popover: {
+      title: 'A second pair of ears',
+      description: 'You chose the pop. The sample agent also checks an earlier part of the countdown automatically. Open a discovery to hear both cameras in sync.',
+    },
+  },
+  {
+    element: '.home-wedding',
+    popover: {
+      title: 'A wish can wait',
+      description: 'Open the wedding wish and play Jo to add a camera. Even with this tab closed, the agent can check for a match. Only Jo can share a clip.',
     },
   },
 ];
 
 type TourProps = {
-  kind: 'sample' | 'workspace';
+  kind: 'sample' | 'workspace' | 'agent';
   open: boolean;
   setOpen: (open: boolean) => void;
   returnTo?: string;
@@ -75,7 +92,7 @@ export function Tour({ kind, open, setOpen, returnTo }: TourProps) {
     if (kind === 'sample') document.querySelector<HTMLVideoElement>('.sample-moment .cs-video')?.pause();
     let mounted = true;
     const tour = driver({
-      steps: kind === 'sample' ? sample : workspace,
+      steps: { sample, workspace, agent }[kind],
       animate: false,
       waitForElement: 2500,
       disableActiveInteraction: true,
@@ -106,7 +123,7 @@ export function Tour({ kind, open, setOpen, returnTo }: TourProps) {
         requestAnimationFrame(() => {
           // Driver already restores focus when it can. Don't take it back from
           // a workspace control the user reached before this frame.
-          if (returnTo && document.activeElement !== document.body) return;
+          if (document.activeElement !== document.body && document.activeElement !== target) return;
           target?.focus();
         });
       },

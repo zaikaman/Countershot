@@ -1,8 +1,18 @@
 # Countershot release audit
 
-## Dedicated library candidate
+## Dedicated library deployment · January 2, 2027 UTC
 
-[Local verification](../specs/004-personal-sprites/evidence.md) and [deployment gates](../server/personal-agent/README.md#dedicated-library-workers) cover permanent personal assignments. No live creation, limit changes, infrastructure writes or release are part of this work. The USD 30 gross Fly constraint, individual caps, cleanup margin and existing provider restrictions below still apply.
+[UTC receipts](../specs/004-personal-sprites/evidence.md) cover the restricted two-owner release on `ba741b6`. The operator approved metered personal capacity beyond the earlier USD 30 aggregate, with an initial USD 1 per new Sprite. Existing limits, no purchases, provider restrictions, cleanup and monitoring remain in force. The operator later requested preserving the first two workers and a separate handoff for 13 more. A read-only check at 04:59 UTC confirmed 15 configured resources on v73 with 3 assignments and 12 remaining. The incoming operator handled expansion.
+
+| Task | Verified boundary |
+|---|---|
+| T031 | 04:12:09. Backup, existing cohort and reservations checked. 481 clean checks and 15 CI jobs. Recovery image `122a07316e38` tested disabled. |
+| T032 | 04:14:56. Two labelled clean disks, approved caps, verified worker, private service, empty journals, off-policy and swapped access denied. |
+| T033 | 04:21:16. [Paired deployment](https://github.com/zaikaman/Countershot/actions/runs/53247065715) on the original Machine. v70 image `78435fc5c424`, pin `40eceeb41517`. v72 enabled two restricted bindings after 200/503 for one contested slot. Eight historical decisions confirmed at 04:33:58. |
+| T034 | Open. Wrong AMI arrival yielded no match. Scheduled recovery completed at 04:47 and 04:54 with one 1,990 ms match per agent. Desktop and emulated phone playback passed. Pause, resume and peer withdrawal remain open. |
+| T035 | Open. By 04:59 all 15 live proxies were single-target and expire January 15 at 23:59:56 UTC. No old-key rejection proof. |
+| T036 | Open. Disabled staging passed. No post-enrollment rollback. |
+| T037 | Open. No retirement or account deletion. Costs provisional at 04:33 UTC. |
 
 ## Release 004 · January 2027
 

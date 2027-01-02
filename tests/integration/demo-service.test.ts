@@ -11,6 +11,7 @@ import { clearedMedia, requireEmptyInput } from '../../server/demo/inputs.js';
 import { findAngle, indexVideo } from '../../server/personal-match.js';
 import { fakeIndex } from '../support/pinecone.js';
 import { testFolder } from '../support/demo-box.js';
+import type { SoloState } from '../../shared/solo.js';
 import type { DemoProgress } from '../../shared/demo-checks.js';
 import type { EventHome } from '../../shared/events.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -262,6 +263,24 @@ test('two independent visitors, no arbitrary input, stale role and reset, and no
   assert.equal(prepared.reviews[0]!.state, 'pending');
   assert.equal(prepared.wishes.length, 0);
   const otherSearch = await events(two);
+  const library = async (v: typeof one) => {
+    const response = await call('solo', v.cookie, v.csrf);
+    assert.equal(response.status, 200);
+    return await response.json() as SoloState;
+  };
+  let scan = await library(two);
+  for (let i = 0; scan.status === 'indexing' && i < 80; i++) {
+    await delay(250);
+    scan = await library(two);
+  }
+  assert.equal(scan.status, 'ready');
+  assert.equal(scan.discoveries.length, 1);
+  const automatic = scan.discoveries[0]!;
+  assert.equal(automatic.sampleComparisons, 5);
+  assert.equal(automatic.instantMs, 7100);
+  assert.ok(Math.abs(automatic.offsetMs + 2000) < 100);
+  assert.deepEqual((await library(two)).discoveries, [automatic]);
+  assert.deepEqual((await library(switched)).discoveries, []);
   const saved = (await (await call('wishes', two.cookie, two.csrf)).json()) as {
     items: { keepLooking: boolean; state: string }[];
   };

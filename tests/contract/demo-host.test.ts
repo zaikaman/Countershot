@@ -1,10 +1,26 @@
 import { test } from 'node:test';
+import { requesterCheck } from '../../server/demo/checks.js';
+import type { ContributorCheck } from '../../shared/demo-checks.js';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { demoOrigin, demoListener, probeDemo, visitorAvailability, visitorWindow } from '../../server/demo/host.js';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import { verifyPreparedIndexes } from '../../server/demo/query.js';
+
+test('the requester sees check timing and outcome without contributor details', () => {
+  const queued = '2027-01-02T00:00:00.000Z';
+  const publicCheck = {
+    status: 'completed', queued, attempt: 1, retry: null, started: queued, checked: queued,
+    outcome: 'waiting', uncertain: 1, reason: 'ambiguous',
+  } as const;
+  const contributor: ContributorCheck = {
+    ...publicCheck, choice: 'seat-02', arrived: queued, comparedRecordings: 1,
+  };
+  assert.deepEqual(requesterCheck(contributor), publicCheck);
+  const future = { ...contributor, privateNote: 'never expose' };
+  assert.deepEqual(requesterCheck(future), publicCheck);
+});
 
 test('visitor startup requires both personal catalogs and excludes the withheld arrival', () => {
   const files: Record<string, string> = {};

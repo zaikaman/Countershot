@@ -304,7 +304,10 @@
 .chapters section { min-height: 70svh; padding-block: 4rem; display: grid; align-content: center; }
 .chapters { padding-block: 15svh; }
 .visit-scope { display: flex; align-items: center; gap: .55rem; margin-right: auto; color: var(--muted); text-align: left; }
-.chapters .ts-button, .last-shot button { margin-top: 2rem; justify-self: start; }
+.chapters .ts-button, .last-actions { margin-top: 2rem; justify-self: start; }
+.last-shot p { max-width: 31ch; }
+.last-actions { display: flex; gap: .75rem 1.6rem; flex-wrap: wrap; }
+.last-actions button { min-height: 44px; gap: .5rem; }
 .late-shot { grid-template-columns: 1fr 1.2fr; padding-block: 10vw; overflow: clip; }
 .late-prints { display: grid; padding: 5% 0; place-items: center; }
 .late-prints img {
@@ -455,7 +458,9 @@
 }
 @media (max-width: 380px) {
   .cover .cs-header { gap: .2rem; padding-block: .55rem; }
-  .cover .cs-header > div { gap: .45rem; }
+  .cover .cs-header > div { gap: .4rem; }
+  .front .cover .cs-wordmark { font-size: .95rem; }
+  .sample-note { text-wrap: balance; }
   .cover .cs-header a { font-size: .76rem; }
   .cover .cs-header .account-link { padding-inline: .5rem; }
   .cover-actions { gap: .42rem; }

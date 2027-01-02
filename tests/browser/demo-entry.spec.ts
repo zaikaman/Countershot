@@ -41,7 +41,7 @@ test('plain visitor URLs, previews, queries, hashes and reloads never allocate a
       const cta = page.getByRole('button', { name: 'Try Countershot' }).first();
       await expect(cta).toBeEnabled();
       await expect(page.locator('body')).toContainText(/no sign-up|no account/i);
-      await expect(page.locator('body')).not.toContainText('Opening your private sample');
+      await expect(page.locator('body')).not.toContainText('Opening the shared sample');
       expect(starts).toEqual([]);
       expect(forbidden).toEqual([]);
     }
@@ -53,7 +53,7 @@ test('plain visitor URLs, previews, queries, hashes and reloads never allocate a
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('sprite-landing.jpg'), scale: 'css', animations: 'disabled' });
-    await expect(page.locator('.cover-copy')).toContainText('Match videos by sound and watch the same moment from two angles, in sync.');
+    await expect(page.locator('.cover-copy')).toContainText('Your video agent finds other angles by sound and keeps looking while you’re away.');
     const width = () => page.locator('.reaction-shot').evaluate(el => el.getBoundingClientRect().width);
     const original = await width();
     await page.evaluate(() => window.scrollTo(0, innerHeight * .67));
@@ -153,7 +153,7 @@ test('unavailable visitor Sprite shows honest outage status and allows recovery 
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
     await expect(page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/login');
-    await expect(page.getByRole('link', { name: 'Create account' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/signup');
+    await expect(page.getByRole('link', { name: 'Get my own Sprite' }).first()).toHaveAttribute('href', 'http://127.0.0.1:4100/signup');
     expect(starts).toBe(0);
   } finally {
     await demo.stop();
@@ -266,7 +266,7 @@ test('reset waits for a verified empty space and resumes after status interrupti
     await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     const title = page.getByRole('heading', { name: 'The big reveal' });
     await expect(title).toBeVisible({ timeout: 12000 });
-    await skipFirstTour(page);
+    await expect(page.locator('.cs-tour')).toHaveCount(0);
     const previous = demo.slots.active()[0]!.generation;
     const reset = page.getByRole('button', { name: 'Reset sample' });
     await reset.first().click();
@@ -348,7 +348,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     front.on('request', app.app);
     await page.route('**/demo-status', (route) => route.abort());
     await page.goto(ownerOrigin);
-    await expect(page.locator('.cover-copy')).toContainText('Match videos by sound and watch the same moment from two angles, in sync.');
+    await expect(page.locator('.cover-copy')).toContainText('Your video agent finds other angles by sound and keeps looking while you’re away.');
     await expect(page.locator('.late-shot')).toContainText('check new recordings while you’re away');
     await expect(page.locator('.cover video')).toHaveCount(0);
     await expect(page.locator('.cover').getByRole('status')).toContainText('sample is unavailable');
@@ -357,7 +357,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await page.unroute('**/demo-status');
     await page.route('**/demo-status', route => route.fulfill({ json: { availability: 'unavailable' } }), { times: 1 });
     await page.getByRole('button', { name: 'Check again' }).click();
-    const signup = page.locator('.cover').getByRole('link', { name: 'Create account' });
+    const signup = page.locator('.cover').getByRole('link', { name: 'Get my own Sprite' });
     await expect(signup).toHaveAttribute('href', '/signup');
     const entry = page.getByRole('link', { name: 'Try Countershot' });
     await expect(entry).toBeInViewport();
@@ -365,7 +365,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(entry).toHaveAttribute('rel', 'noreferrer');
     await expect(page.locator('.sample-note')).toContainText('No sign-up or uploads needed');
     await entry.press('Enter');
-    const openSample = page.getByRole('button', { name: 'Open Alex’s sample' });
+    const openSample = page.getByRole('button', { name: 'Try Countershot' });
     await expect(openSample).toBeFocused({ timeout: 12000 });
     await expect(openSample).toBeInViewport();
     await page.keyboard.press('Enter');
@@ -374,6 +374,9 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     expect(await page.evaluate(() => document.referrer)).toBe('');
     const guide = page.getByRole('button', { name: 'Show me how' });
     const tour = page.locator('.cs-tour');
+    await expect(tour).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Play the countdown' })).toBeInViewport();
+    await guide.press('Enter');
     await expect(tour).toContainText('Watch the parents');
     await expect(tour).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.cs-matte.driver-active-element')).toBeVisible();
@@ -394,9 +397,10 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await expect(tour).toHaveCount(0);
     await expect(page.getByText('Local test Alex')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Explore Alex’s home' })).toBeVisible();
-    await expect(page.locator('#workspace-navigation [role=group]')).toHaveCount(3);
+    await expect(page.locator('#workspace-navigation [role=group]')).toHaveCount(2);
+    await expect(page.locator('#workspace-navigation a > span')).toHaveText(['Home', 'Library', 'Discoveries', 'Wishes', 'Events', 'Inbox']);
     await expect(page.locator('#workspace-navigation a[href="#account"]')).toHaveCount(0);
-    const continuation = page.getByRole('link', { name: 'Open the wedding wish' });
+    const continuation = page.getByRole('link', { name: 'Meet Alex’s agent' });
     await expect(continuation).toHaveCount(0);
     await expect(page.locator('video')).toHaveCount(1);
     await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
@@ -457,8 +461,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await reveal.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => reveal.locator('video').evaluateAll(vs => vs.every(v => (v as HTMLVideoElement).muted))).toBe(true);
     await expect(reveal.getByText(/Balloon pops/)).toBeVisible({ timeout: 8000 });
-    await expect(reveal.getByRole('link', { name: 'Open the wedding wish' })).toBeInViewport({ ratio: 1 });
-    await expect(reveal.getByRole('heading', { name: 'What if the other camera arrives later?' })).toBeVisible();
+    await expect(reveal.getByRole('link', { name: 'Meet Alex’s agent' })).toBeInViewport({ ratio: 1 });
+    await expect(reveal.getByRole('heading', { name: 'What else did the cameras catch?' })).toBeVisible();
     if (info.project.use.isMobile) {
       const phone = page.viewportSize()!;
       await page.setViewportSize({ width: 360, height: 780 });
@@ -474,24 +478,48 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     await reveal.getByRole('button', { name: 'Jump to chosen moment' }).press('Enter');
     await expect(continuation).toBeVisible();
     await continuation.press('Enter');
+    const agent = page.locator('.home-agent');
+    await expect(agent).toContainText('Alex’s Countershot agent');
+    await expect(agent).toContainText('Shared sample');
+    await expect(agent).toContainText(/\d+ sound comparisons/);
+    await expect(agent).not.toContainText(/verified|Manage agent/);
+    await expect(agent.getByRole('link', { name: 'Get my own Sprite' })).toHaveAttribute('href', ownerOrigin + '/signup');
+    const agentTour = page.getByRole('button', { name: 'Take a tour' });
+    await agentTour.press('Enter');
+    await expect(tour).toContainText('sample agent');
+    await tour.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(tour).toContainText('Only Jo');
+    await page.keyboard.press('Escape');
+    await expect(agentTour).toBeFocused();
+    await agentTour.click();
+    await skipFirstTour(page);
+    await page.getByRole('link', { name: /Open the wedding wish/ }).press('Enter');
     await expect(page.getByText(/Prepared sample wish/)).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Add recordings as Jo' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel wish' })).toHaveCount(1);
     await navigate(page, 'Home');
-    await page.getByRole('button', { name: 'Dismiss wedding suggestion' }).press('Enter');
-    await expect(page.getByRole('heading', { name: 'Hello, Alex' })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Hello, Alex' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Recent recordings' })).toBeVisible();
     await expect(page.locator('.home-strip button')).toHaveCount(6);
     await expect.poll(() => page.locator('.home-pair video').evaluateAll(videos =>
       videos.length === 2 && videos.every(video => (video as HTMLVideoElement).readyState >= 2))).toBe(true);
     await page.screenshot({ path: info.outputPath('home.png'), scale: 'css' });
+    for (const width of info.project.use.isMobile ? [320, 390] : [768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: width < 390 ? 700 : 900 });
+      await expect(agent.getByRole('link')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.home-wedding a')).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    if (viewport) await page.setViewportSize(viewport);
     await page.getByRole('link', { name: 'Open the big reveal' }).click();
     await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeVisible();
     await page.getByRole('button', { name: 'Skip to search' }).press('Enter');
     await expect(question).toBeFocused();
     await expect(page.getByRole('checkbox', { name: /Allow a third-party AI service/ })).not.toBeChecked();
     await expect(find).toBeDisabled();
+    await page.getByRole('button', { name: 'Dismiss agent suggestion' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'The big reveal' })).toBeFocused();
     await expect(continuation).toHaveCount(0);
     await expect(page.getByText(/Footage & credits|Baby Vazquez|Raging Yoni-Hawk|Xuanami|Used with permission|AI-generated|Unsplash/i)).toHaveCount(0);
     await navigate(page, 'Library');
@@ -543,7 +571,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     const expiry = await deadline.getAttribute('datetime');
     expect(expiry).toBeTruthy();
     await navigate(page, 'Discoveries');
-    await expect(page.getByText(/Prepared discovery/)).toBeVisible({ timeout: 12000 });
+    await expect(page.getByText(/Automatic discovery from a prepared/)).toBeVisible({ timeout: 12000 });
     await expect(page.getByRole('button', { name: 'Show both sides' })).toBeVisible({ timeout: 12000 });
     await expect(page.locator('.discovery-pair video')).toHaveCount(2);
     await expect(page.locator('canvas.cs-marker-range')).toBeVisible();
@@ -695,7 +723,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       await stranger.page.getByRole('link', { name: 'Sign in' }).first().click();
       await expect(stranger.page).toHaveURL(ownerOrigin + '/login');
       await stranger.page.goBack();
-      await stranger.page.getByRole('link', { name: 'Create account' }).first().click();
+      await stranger.page.getByRole('link', { name: 'Get my own Sprite' }).first().click();
       await expect(stranger.page).toHaveURL(ownerOrigin + '/signup');
       await expect(stranger.page.getByLabel('Your name')).toBeVisible();
     } finally {
@@ -703,7 +731,7 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     }
     await fresh.getByRole('link', { name: 'Back to Countershot' }).click();
     await expect(fresh).toHaveURL(ownerOrigin + '/');
-    await fresh.locator('.cover').getByRole('link', { name: 'Create account' }).click();
+    await fresh.locator('.cover').getByRole('link', { name: 'Get my own Sprite' }).click();
     await fresh.getByLabel('Your name').fill('Kai');
     await fresh.getByLabel('Username').fill('kai-today');
     await fresh.getByLabel('Password', { exact: true }).fill('private test account only');
@@ -755,7 +783,7 @@ test('the optional harder recording needs its own consent and keeps the original
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(demo.origin);
     await page.getByRole('button', { name: 'Try Countershot' }).first().click();
-    await button('Skip tour').click();
+    await expect(button('Play the countdown')).toBeVisible();
     await expect(page.getByLabel('Your recording, The parents')).toBeVisible();
     expect(requests.filter(p => p === '/api/demo/start')).toHaveLength(1);
     expect(requests.filter(p => p === '/api/demo/session')).toHaveLength(1);
@@ -841,7 +869,8 @@ test('the optional harder recording needs its own consent and keeps the original
     await expect(page.getByLabel('Your question')).toHaveValue('Who jumped first?');
     await expect(button('Show both sides')).toBeVisible();
     expect(requests.filter(p => p === '/api/solo/search')).toHaveLength(4);
-    await link('Open the wedding wish').click();
+    await link('Meet Alex’s agent').click();
+    await page.getByRole('link', { name: /Open the wedding wish/ }).click();
     await expect(page.getByText(/You play both roles/)).toBeVisible();
     await expect(button('Add recordings as Jo')).toBeVisible();
   } finally {
@@ -980,7 +1009,7 @@ test('a late visitor poll cannot restore a previous role or an expired visit', a
   }
 });
 
-test('two visitor profiles isolate wrong and correct arrivals, role evidence, approval and withdrawal', async ({ browser }) => {
+test('two visitor profiles isolate wrong and correct arrivals, role evidence, approval and withdrawal', async ({ browser }, info) => {
   test.setTimeout(90000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-wedding-e2e-'));
   const demo = await startDevDemo(root, 'http://127.0.0.1:4100', 2);
@@ -1016,11 +1045,14 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     // Wrong arrival first: stays waiting, no review created.
     await p1.getByRole('article', { name: 'Before the countdown' }).getByRole('button', { name: 'Add to Box' }).click();
     await expect(p1.getByText(/Several timings fit. No clear match yet. Try Garden camera/)).toBeVisible({ timeout: 20000 });
+    await expect(p1.locator('.demo-result')).toContainText('Waiting for another camera');
     await expect(p1.locator('.demo-result')).toContainText('Compared 1 recording');
 
     // Correct arrival next: sent for private review.
     await p1.getByRole('article', { name: 'Garden camera' }).getByRole('button', { name: 'Add to Box' }).click();
     await expect(p1.getByText(/Only Jo can review the clip/)).toBeVisible({ timeout: 25000 });
+    await expect(p1.locator('.demo-result')).toContainText('Private review ready');
+    await expect(p1.locator('.demo-arrivals')).toContainText('Timing unclear');
     await expect(p1.locator('.demo-result')).toContainText('Compared 2 recordings');
 
     // Verify Alex never receives Jo's comparison count or choice label.
@@ -1058,7 +1090,16 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await expect.poll(() =>
       dialog.locator('video').evaluateAll((vs) => vs.map((v) => (v as HTMLVideoElement).muted)),
     ).toEqual([false, true]);
-    await dialog.getByRole('button', { name: 'Back to wish' }).click();
+    const conversion = dialog.getByRole('link', { name: 'Get my own Sprite' });
+    await expect(conversion).toBeVisible({ timeout: 12000 });
+    await expect(conversion).toHaveAttribute('href', 'http://127.0.0.1:4100/signup');
+    await expect(dialog.locator('.wedding-finale')).toContainText('Limited trials');
+    await p1.setViewportSize(info.project.use.isMobile ? { width: 320, height: 700 } : { width: 1024, height: 768 });
+    await expect(conversion).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Manage access as Jo' })).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await dialog.getByRole('button', { name: 'Manage access as Jo' }).press('Enter');
+    await expect(p1.getByRole('button', { name: 'Revoke access' })).toBeVisible();
 
     // Profile 2 remains untouched and still has no approved wedding share.
     await p2.goto(demo.origin + '/#wishes');
@@ -1066,11 +1107,12 @@ test('two visitor profiles isolate wrong and correct arrivals, role evidence, ap
     await expect(p2.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
 
     // Jo revokes access; Alex keeps history and loses playback.
-    await switchRole(p1, 'Jo');
-    await navigate(p1, 'Inbox');
+
     await expect(p1.getByRole('button', { name: 'Revoke access' })).toBeVisible({ timeout: 15000 });
     await p1.getByRole('button', { name: 'Revoke access' }).click();
     await expect(p1.getByRole('button', { name: 'Revoke access' })).toHaveCount(0, { timeout: 15000 });
+    await expect(p1.getByText('Alex can no longer play the clip.')).toBeVisible();
+    await expect(p1.getByRole('link', { name: 'Get my own Sprite' })).toHaveAttribute('rel', 'noreferrer');
     await switchRole(p1, 'Alex');
     await expect(p1.getByRole('button', { name: 'Show both sides' })).toHaveCount(0);
     await expect(p1.getByRole('button', { name: 'How the search is going' })).toBeVisible();

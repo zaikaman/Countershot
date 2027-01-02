@@ -43,7 +43,6 @@ type Props = {
   challengeAt?: number | undefined;
   children?: React.ReactNode;
   headerAction?: React.ReactNode;
-  introRef?: React.Ref<HTMLDivElement>;
   afterPlayback?: React.ReactNode;
   onViewed?: () => void;
   feature?: SampleMoment;
@@ -287,7 +286,7 @@ function CollectionPause({ client, refresh }: { client: CountershotClient; refre
 
 export function Solo({
   client, page, recordings, selected, tracks, name, overview, choose, prepared, feature, openingState, openingPending,
-  afterPlayback, onViewed, children, headerAction, introRef, replay, rememberReplay, challengeAt,
+  afterPlayback, onViewed, children, headerAction, replay, rememberReplay, challengeAt,
 }: Props) {
   const challenge = challengeAt !== undefined;
   const { searches } = usePeople();
@@ -861,7 +860,7 @@ export function Solo({
               </div>
               {!singleIntro && (!canSearch || searchOpen) && <div className="solo-panel" data-found={!!matchedFeature}>
                 {intro ? (
-                  <div className="sample-brief" ref={introRef}>
+                  <div className="sample-brief">
                     <h2>{feature.question}</h2>
                     <p><Icon name="sound" />Listen for the pop or follow the captions.</p>
                     <button className="sample-skip" type="button" onClick={() => {
@@ -1087,9 +1086,10 @@ export function Solo({
                 });
               }}>
               <div className="row-title">
-                <h2>{prepared && hits.length ? 'Prepared discovery' : 'Matching moments'}</h2>
+                <h2>Matching moments</h2>
                 {pending.length > 0 && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}
               </div>
+              {prepared && hits.length > 0 && <p className="cs-hint">Automatic discovery from a prepared part of the countdown. Choose “Find another angle” to search a moment yourself.</p>}
               {state.agentHeld && !hits.length ? (
                 <p role="status">Automatic checks are on hold. <a href="#account">Check your Sprite in Account</a></p>
               ) : state.status === 'collection' && !hits.length ? (

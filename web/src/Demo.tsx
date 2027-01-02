@@ -4,7 +4,7 @@ import { WorkspaceSections, WorkspaceNav } from './WorkspaceNav';
 import { Icon, Wordmark } from './Identity';
 import { ActivityDialog } from './ActivityDialog';
 import { People } from './workspace';
-import { Home } from './Home';
+import { AgentPanel, Home } from './Home';
 import { Tour } from './Tour';
 import { RecordingList } from './RecordingList';
 import type { RecordingItem } from './Library';
@@ -18,7 +18,7 @@ import { RequestMoment, type PlaybackPosition } from './RequestMoment';
 import { WishStatus, type WishSummary } from './WishStatus';
 import { ReviewInbox } from './ReviewInbox';
 import { SharedViews } from './SharedViews';
-import type { DemoCheck, DemoProgress } from '@shared/demo-checks';
+import { arrivalHeading, type DemoCheck, type DemoProgress } from '@shared/demo-checks';
 import type { SoloState } from '@shared/solo';
 import './demo.css';
 
@@ -244,7 +244,7 @@ function Admission({
       <main className="demo-wait">
         <Wordmark />
         <div role="status" aria-atomic="true">
-          <h1>{issue ? 'We couldn’t open the sample' : 'Opening your private sample…'}</h1>
+          <h1>{issue ? 'We couldn’t open the sample' : 'Opening the shared sample…'}</h1>
           {(issue || waiting || slow) && (
             <p>{issue || waiting || 'This is taking longer than usual. Keep this tab open.'}</p>
           )}
@@ -281,10 +281,7 @@ function ReturnLink({ local }: { local?: string | undefined }) {
   ) : null;
 }
 
-// Only presentation preferences are stored here. The tour is per browser,
-// while the wedding suggestion belongs to one visit.
-const sampleTourKey = 'countershot.sample.tour';
-
+// Only the presentation preference for this visit belongs in browser storage.
 function useContinuation(data: Sample) {
   const visit = data.prepared?.created + '/' + data.expiry;
   const key = 'countershot.sample.continuation';
@@ -319,15 +316,15 @@ function NextMemory({ recording, dismiss }: {
       section.current.scrollIntoView({ block: 'nearest' });
   }, []);
   return (
-    <section ref={section} className="next-memory" aria-label="Wedding wish">
+    <section ref={section} className="next-memory" aria-label="Alex’s agent">
       <video muted playsInline preload="metadata" aria-hidden="true"
-        src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
+        src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=7.1`} />
       <div>
-        <h2>What if the other camera arrives later?</h2>
-        <p>Can Jo’s camera show his reaction?</p>
+        <h2>What else did the cameras catch?</h2>
+        <p>See what the agent checks on its own.</p>
       </div>
-      <a className="cs-button" href="#wishes">Open the wedding wish</a>
-      <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
+      <a className="cs-button" href="#home">Meet Alex’s agent</a>
+      <button aria-label="Dismiss agent suggestion" onClick={(event) => {
         const dialog = event.currentTarget.closest('dialog');
         const target = dialog?.querySelector<HTMLButtonElement>('.cs-transport-row button')
           ?? document.querySelector<HTMLButtonElement>('.sample-moment .solo-panel[data-found=true] .cs-button--primary')
@@ -405,25 +402,13 @@ function Visit({ data, client, writing, reopen, onRestart }: {
   const [page, setPage] = useState(() =>
     !location.hash && continuation.state === 'new' && data.role === 'a' &&
     (data.current === 'waiting' || data.current === 'preparing') && !data.checks.length ? 'reveal' : here());
-  // The opening controls arrive after the library request. Never start over
-  // a loading error, a direct link, or a visit already doing other work.
-  const firstOpening = useRef(!location.hash && page === 'reveal' && data.role === 'a' &&
-    (data.current === 'waiting' || data.current === 'preparing') && !data.checks.length);
-  const introReady = useCallback((element: HTMLDivElement | null) => {
-    if (!element || !firstOpening.current) return;
-    firstOpening.current = false;
-    try {
-      if (localStorage.getItem(sampleTourKey)) return;
-      localStorage.setItem(sampleTourKey, 'shown');
-    } catch { /* Storage is optional. Only show once in this page. */ }
-    setTouring(true);
-  }, []);
   const [issue, setIssue] = useState('');
   const [behind, setBehind] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [closed, setClosed] = useState('');
   const [switching, setSwitching] = useState(false);
+  const arrivalResult = useRef<HTMLDivElement>(null);
   const drawing = page === 'events/drawing';
   const eventRoute = page.startsWith('events/') && !drawing;
   const harderRecording = data.role === 'a'
@@ -463,11 +448,9 @@ function Visit({ data, client, writing, reopen, onRestart }: {
   const person = ask ? 'Alex' : 'Jo';
   const other = ask ? 'Jo' : 'Alex';
   const feature = data.event.find((item) => item.perspectiveLabel === 'The first look');
-  const nextMemory = !checks.length && current === 'waiting' && feature && (
-    continuation.state === 'dismissed'
-      ? <a className="demo-link" href="#wishes">Wedding wish</a>
-      : <NextMemory recording={feature} dismiss={continuation.dismiss} />
-  );
+  const countdown = data.catalog.recordings.find(item => item.perspectiveLabel === 'Before the countdown');
+  const nextMemory = countdown && continuation.state !== 'dismissed' &&
+    <NextMemory recording={countdown} dismiss={continuation.dismiss} />;
   const harder = data.prepared && harderRecording &&
     searches !== 0 && <a className="demo-link demo-challenge" href="#challenge">Try a harder recording</a>;
   useEffect(() => {
@@ -477,7 +460,6 @@ function Visit({ data, client, writing, reopen, onRestart }: {
       if (saved) choose(saved);
       setPage(here());
       setFirstPage(false);
-      firstOpening.current = false;
       setTouring(false);
       setConfirm(false);
       window.scrollTo(0, 0);
@@ -588,7 +570,11 @@ function Visit({ data, client, writing, reopen, onRestart }: {
         method: 'POST',
         body: action === 'role' ? { role: ask ? 'b' : 'a', open: true } : action === 'add' ? { choice } : {},
       });
-      if (action !== 'add') {
+      if (action === 'add') {
+        // The submitted button disappears once the queue accepts the recording.
+        arrivalResult.current?.focus({ preventScroll: true });
+        arrivalResult.current?.scrollIntoView({ block: 'nearest' });
+      } else {
         const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
         const rolePage = eventRoute ? workshop.slice(1) : ask ? joPage : 'wishes';
         if (action === 'reset' || action === 'end') {
@@ -672,6 +658,41 @@ function Visit({ data, client, writing, reopen, onRestart }: {
       <SearchLog data={data} progress={progress} />
     </ActivityDialog>
   );
+  const signup = account && <a href={account + '/signup'} rel="noreferrer">Get my own Sprite</a>;
+  const sampleAgent = (state: SoloState | null) => {
+    const scan = state?.discoveries[0];
+    const comparisons = scan?.sampleComparisons;
+    const status = !state ? null
+      : state.status === 'interrupted' ? 'The library check was interrupted.'
+      : state.status === 'indexing' ? 'Checking the countdown…'
+      : scan ? 'Matched a prepared part of the countdown automatically.'
+      : 'No automatic match yet.';
+    return (
+      <>
+        <AgentPanel title="Alex’s Countershot agent" action={signup}>
+          <p><strong>{data.live ? 'Shared demo Sprite.' : 'Shared sample running locally.'}</strong>{' '}
+            A private Fly Sprite can check your videos and saved wishes while you’re away.</p>
+          {status && <div className="cs-metadata">
+            <span>{status}</span>
+            {comparisons !== undefined && <span>{comparisons} sound {comparisons === 1 ? 'comparison' : 'comparisons'}</span>}
+            {scan && <time dateTime={scan.foundAt}>{time(scan.foundAt)}</time>}
+          </div>}
+        </AgentPanel>
+        <section className="home-list home-wedding">
+          <a href="#wishes" className="wedding-link">
+            {feature && <span className="home-mark">
+              <video muted playsInline preload="metadata" aria-hidden="true"
+                src={`/api/recordings/${feature.recordingId}/media?version=${feature.versionId}#t=5.2`} />
+            </span>}
+            <span>{shared ? 'Watch the wedding' : 'Open the wedding wish'}
+              <small>{summary || 'Still looking for a camera that caught his reaction.'}</small>
+            </span>
+            <Icon name="arrow" />
+          </a>
+        </section>
+      </>
+    );
+  };
   const showArrivals = !ask && (activePage === 'home' || drawing);
   const arrivals = (
     <section className="demo-arrivals">
@@ -681,24 +702,25 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           {!sentToReview && !shared && <p>{current === 'closed'
             ? 'Adding a recording won’t reopen a wish.'
             : firstChoice
-              ? <>You’re Jo now. Start with <strong>{firstChoice.label}</strong>. Alex sees only what you share.</>
+              ? <>You’re Jo now. Add <strong>{firstChoice.label}</strong> first. Will the sound match Alex’s wedding wish?</>
               : 'Alex sees only what you share.'}</p>}
           {!data.live && <small>Local test with simulated storage and search.</small>}
         </>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
-      <div className="demo-result" role="status" aria-atomic="true">
-        {summary && <>
-          {recent && waiting && <div className="arrival-heading">
-            <span className="latest-label">Latest check</span>
-            {checkedLabel && <strong>{checkedLabel}</strong>}
-          </div>}
+      <div ref={arrivalResult} tabIndex={-1} className="demo-result" role="status" aria-atomic="true" data-match={sentToReview}>
+        <div className="arrival-heading">
+          <strong>{refreshing || current === 'preparing' ? 'Updating the wish…' : arrivalHeading(current, recent)}</strong>
+          {checkedLabel && (waiting || (sentToReview && receipt?.outcome === 'review')) &&
+            <span className="latest-label">{running ? 'Recording' : 'Latest check'} <b>{checkedLabel}</b></span>}
+        </div>
+        {summary ?
           <p className="arrival-outcome">
             <Icon name={sentToReview || shared ? 'check' : running || refreshing ? 'clock' : 'info'} />
             {summary}
           </p>
-        </>}
+          : <p>The agent listens for the same sound Alex recorded at the wedding. Alex sees only what you approve.</p>}
         {receipt?.comparedRecordings !== undefined && (waiting || (sentToReview && receipt.outcome === 'review')) &&
           <div className="arrival-count">
             <span>Compared {receipt.comparedRecordings} {receipt.comparedRecordings === 1 ? 'recording' : 'recordings'}</span>
@@ -723,15 +745,19 @@ function Visit({ data, client, writing, reopen, onRestart }: {
             />
             <div>
               <h2 id={'arrival-' + c.id}>{c.label}</h2>
-              {job && <p className="arrival-state">{job.checked
-                ? <><Icon name="check" />Checked {job !== receipt && <time dateTime={job.checked}>{time(job.checked)}</time>}</>
+              {job && <p className="arrival-state">{job.status === 'completed'
+                ? <><Icon name={job.outcome === 'review' ? 'check' : 'info'} />
+                  {job.outcome === 'review' ? 'Sent for private review' : job.outcome === 'no_open_wish'
+                    ? 'No open wish' : job.reason === 'ambiguous' ? 'Timing unclear' : job.reason === 'no_match'
+                    ? 'Different sound' : 'Check finished'}
+                  {job.checked && job !== receipt && <time dateTime={job.checked}>{time(job.checked)}</time>}</>
                 : arrivalStatus(job)}</p>}
             </div>
             {!job || job.status === 'paused' ? (
               <button
                 className={primary ? 'cs-button cs-button--primary' : 'cs-button cs-button--secondary'}
                 aria-describedby={'arrival-' + c.id}
-                disabled={busy || refreshing}
+                disabled={busy || refreshing || !!running}
                 onClick={() => void act('add', c.id)}
               >
                 {job ? 'Retry' : 'Add to Box'}
@@ -780,14 +806,15 @@ function Visit({ data, client, writing, reopen, onRestart }: {
         return <>
           {recent && recent.outcome !== 'review' && <p><strong className="latest-label">Latest check</strong>{arrivalStatus(recent)}</p>}
           {queued}
-          {!recent && <p>You play both roles. Checks can continue even with this tab closed.</p>}
+          {!recent && <p>You play both roles. Alex saved this moment. The agent can check Jo’s new recordings even with this tab closed.</p>}
           {!running && changeView(paused ? 'Resume as Jo' : recent ? 'View as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
-      afterPlayback={<p className="wedding-finale">
-        Only the seconds Jo chose.{' '}
-        {account && <a href={account + '/signup'} rel="noreferrer">Create an account for your own videos</a>}
-      </p>}
+      afterPlayback={<div className="wedding-finale">
+        <p>Jo shared a clip and kept the original private.</p>
+        {signup && <p>Let your private Fly Sprite keep looking. Limited trials, subject to availability.</p>}
+        <div>{signup}{changeView('Manage access as Jo', 'inbox')}</div>
+      </div>}
       client={client}
       sessionEnd={data.expiry}
       recordings={data.event}
@@ -811,7 +838,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
     <People value={{ a: 'Alex', b: 'Jo', local: true, searches }}>
       <div className="desk owner demo">
         <WorkspaceNav page={activePage} footer={visitDeadline}>
-          <WorkspaceSections page={activePage} recordings={data.catalog.recordings.length}
+          <WorkspaceSections personal page={activePage} recordings={data.catalog.recordings.length}
             eventCount={workshopPending} inboxCount={inboxCount} />
         </WorkspaceNav>
         <main tabIndex={-1} ref={main}>
@@ -968,7 +995,12 @@ function Visit({ data, client, writing, reopen, onRestart }: {
             <>
               <ReviewInbox client={client} active sampleEvent onAnnounce={announce} onCount={setPrivatePending} />
               <SharedViews key={'grants-' + remoteChange} client={client} announce={announce}
-                watchAsRecipient={changeView('Watch as Alex', 'wishes')} />
+                watchAsRecipient={changeView('Watch as Alex', 'wishes')}
+                afterRevocation={signup && <div className="demo-result">
+                  <strong>Alex can no longer play the clip.</strong>
+                  <p>Try automatic discovery with your own videos. Opt in after signup if a trial spot is open.</p>
+                  {signup}
+                </div>} />
             </>
           )}
           {page === 'inbox' && group && (
@@ -1029,7 +1061,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           )}
           {activePage === 'home' && ask && opening && originalAngle && (
             <>
-              {(checks.length > 0 || sentToReview || shared || current === 'closed') && (
+              {page === 'reveal' && (checks.length > 0 || sentToReview || shared || current === 'closed') && (
                 <section className="demo-result" aria-label="The first look">
                   <h2>The first look</h2>
                   <p role="status">{summary}</p>
@@ -1040,12 +1072,13 @@ function Visit({ data, client, writing, reopen, onRestart }: {
               )}
               {page === 'home' ? (
                 <>
-                  {continuation.state !== 'new' && nextMemory}
                   <Solo key="home" prepared page="home" name={person} client={client}
+                    headerAction={<Tour kind="agent" open={touring} setOpen={setTouring} />}
+                    afterPlayback={<a className="demo-link" href="#wishes">Open the wedding wish <Icon name="arrow" /></a>}
                     recordings={data.catalog.recordings} tracks={data.catalog.tracks} selected={selected}
                     choose={item => { libraryChoice.current = item; }}
                     overview={{ View: Home, activity: {
-                      prepared: true, libraryStatus: 'ready', replies: 0, reviews: 0, eventReviews: workshopPending ?? 0,
+                      sampleAgent, libraryStatus: 'ready', replies: 0, reviews: 0, eventReviews: workshopPending ?? 0,
                     } }} />
                   <a className="demo-link" href="#reveal">Open the big reveal <Icon name="arrow" /></a>
                 </>
@@ -1053,11 +1086,12 @@ function Visit({ data, client, writing, reopen, onRestart }: {
                 <Solo key="reveal" prepared {...data.catalog} feature={opening} selected={originalAngle} choose={choose}
                   openingState={firstPage ? data.openingState : undefined} openingPending={data.current === 'preparing'}
                   replay={replay} rememberReplay={rememberReplay}
-                  afterPlayback={<>{nextMemory}{harder}</>} onViewed={continuation.viewed} introRef={introReady}
+                  afterPlayback={<>{nextMemory}{harder}</>} onViewed={continuation.viewed}
                   client={client} page="home" name={person}>
                   {continuation.state !== 'new' && nextMemory}
-                  {harder}
-                  <a className="demo-link" href="#home">Explore Alex’s home <Icon name="arrow" /></a>
+                  {continuation.state !== 'new' && harder}
+                  {(!nextMemory || continuation.state === 'new') &&
+                    <a className="demo-link" href="#home">Explore Alex’s home <Icon name="arrow" /></a>}
                 </Solo>
               )}
             </>

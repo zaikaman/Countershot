@@ -339,7 +339,6 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
   };
   try {
     let page = await open(true);
-    await skipFirstTour(page);
     await visit(page, 'Wishes');
     const question = 'How did he react when he turned around?';
     await expect(page.getByText(question, { exact: true })).toBeVisible();
@@ -381,6 +380,7 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
         .click();
       expect((await added).status()).toBe(202);
       await expect(page.getByText(/The check can continue with this tab closed/)).toBeVisible();
+      if (!rightFirst || i === 0) await expect(page.locator('.demo-result')).toContainText(/Recording queued|Checking Alex’s wish/);
       await expect(page.locator('.demo-result time')).toHaveAttribute('datetime',
         (await page.locator('.demo-expiry:visible time').getAttribute('datetime'))!);
       await page.close();
@@ -809,7 +809,6 @@ test('US2 cancellation or visit expiry during delivery stops a late private revi
     await page.goto(origin);
     await page.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(page.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
-    await skipFirstTour(page);
     await visit(page, 'Wishes');
     await expect(page.getByRole('button', { name: 'Cancel wish' })).toBeVisible();
     const dir = demo.slots.directory(demo.slots.active()[0]!.generation);
@@ -900,7 +899,6 @@ test('US2 visitor scheduled verification is separate from the Add to Box queue',
     await first.goto(origin);
     await first.getByRole('button', { name: 'Try Countershot' }).first().click();
     await expect(first.getByText('Local test Alex')).toBeVisible({ timeout: 18000 });
-    await skipFirstTour(first);
     await visit(first, 'Wishes');
     const drawing = first.getByRole('region', { name: 'The first look' });
     await expect(drawing.getByText(/even with this tab closed/)).toBeVisible();

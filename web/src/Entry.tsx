@@ -136,6 +136,7 @@ export function Landing({
   const available = availability === 'available';
   const account = visitor?.accountOrigin ?? '';
   const sample = useRef<HTMLButtonElement>(null);
+  const spriteSignup = signup && !restricted && (visitor ? account : demoOrigin) ? account + '/signup' : undefined;
   useEffect(() => {
     if (!visitor || section !== '#sample' || availability === 'checking') return;
     const target = available ? sample.current : document.getElementById('demo-sample-status');
@@ -146,7 +147,7 @@ export function Landing({
   const canCreate = signup && (!restricted || setupOpen);
   const start = (
     <a className="cs-button account-link" href={account + (canCreate ? '/signup' : '/login')} rel="noreferrer">
-      {canCreate ? (restricted ? 'Set up workspace' : 'Create account') : 'Sign in'}
+      {spriteSignup ? 'Get my own Sprite' : canCreate ? (restricted ? 'Set up workspace' : 'Create account') : 'Sign in'}
     </a>
   );
   return (
@@ -168,10 +169,10 @@ export function Landing({
           <h1>See what<br />you <span>missed.
             <Underline />
           </span></h1>
-          <p>Match videos by sound and watch the same moment from two angles, in sync.</p>
+          <p>Your video agent finds other angles by sound and keeps looking while you’re away.</p>
           <div className="cover-actions">
             {visitor ? (
-              <button className="cs-button ts-button" disabled={!available} onClick={visitor.onStart}
+              <button className="cs-button ts-button" disabled={!available} ref={sample} onClick={visitor.onStart}
                 aria-describedby="demo-sample-status">
                 Try Countershot <Icon name="arrow" />
               </button>
@@ -188,7 +189,7 @@ export function Landing({
           </div>
           <div className="sample-note" id={visitor ? 'demo-sample-status' : 'sample-status'} role="status">
             {!visitor && !demoOrigin ? 'The sample is unavailable.' :
-              available ? 'No sign-up or uploads needed.' :
+              available ? 'Shared demo. No sign-up or uploads needed.' :
               availability === 'checking' ? 'Checking for an open sample…' : (
                 <>
                   {canResume ? (
@@ -205,11 +206,7 @@ export function Landing({
         </div>
       </Cover>
       <main>
-        <Story sampleAction={visitor && available && section === '#sample' && (
-          <button className="cs-button ts-button" ref={sample} onClick={visitor.onStart}>
-            Open Alex’s sample <Icon name="arrow" />
-          </button>
-        )} />
+        <Story signup={spriteSignup} />
         <dialog ref={details} className="front-detail" data-film={section === '#example'}
           aria-label={{ '#how': 'How it works', '#example': 'Watch example', '#privacy': 'Privacy', '#questions': 'Before you start' }[section]}
           onCancel={e => { e.preventDefault(); dismiss(); }}>
@@ -221,12 +218,12 @@ export function Landing({
           <ol>
             {[
               [
-                'Start with your recordings',
-                'Search your own videos or invite a friend who was there.',
+                'Find an angle by sound',
+                'Mark a sound both cameras caught, or turn on automatic discovery to find moments you didn’t think to search for.',
               ],
               [
-                'Choose a few seconds',
-                'Pause on a sound both cameras caught. Countershot lines up the recordings.',
+                'Leave a wish',
+                'If a camera is missing, save the moment. Your agent can check new recordings even after you close the tab.',
               ],
               [
                 'Watch together',
@@ -274,6 +271,10 @@ export function Landing({
                 ? 'This workspace is private. The owner starts with a setup code. If a friend invited you, open their private link on your own device to join.'
                 : 'Yes. Open Discoveries to compare your own videos.',
             ],
+            ...(spriteSignup ? [[
+              'What is a personal Fly Sprite?',
+              'A private agent for one account. Sign up, then opt in if a trial is available. It compares sound patterns while you’re away. See Account for the end date and controls to pause or remove it. The shared sample doesn’t reserve a Sprite.',
+            ]] : []),
             [
               'How long does access last?',
               'Up to seven days. Either person can stop playback and searches sooner. Saved copies remain.',

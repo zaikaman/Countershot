@@ -35,6 +35,12 @@ function currentAction({ cluster }: Owners, now: number): DemoProgress['current'
   return current;
 }
 
+// Explicit allowlist. Jo's recording identity, arrival and comparison details
+// stay private even as the contributor activity gains new fields.
+export function requesterCheck({ status, queued, attempt, started, retry, checked, outcome, uncertain, reason }: DemoCheck): DemoCheck {
+  return { status, queued, attempt, started, retry, checked, outcome, uncertain, ...(reason && { reason }) };
+}
+
 export function visibleChecks(owner: Owners, visit: Visit, now: number, searches?: number): DemoProgress {
   const common = { current: currentAction(owner, now), revision: visit.revision, searches };
   const checks = owner.queue.statuses(visit.role === 'b' && common.current !== 'closed');
@@ -42,8 +48,6 @@ export function visibleChecks(owner: Owners, visit: Visit, now: number, searches
   return {
     ...common,
     role: 'a',
-    checks: checks.map(({ status, queued, attempt, started, retry, checked, outcome, uncertain, reason }): DemoCheck => ({
-      status, queued, attempt, started, retry, checked, outcome, uncertain, ...(reason && { reason }),
-    })),
+    checks: checks.map(requesterCheck),
   };
 }

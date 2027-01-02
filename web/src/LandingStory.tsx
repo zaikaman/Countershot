@@ -63,7 +63,7 @@ export function Cover({ children }: { children: ReactNode }) {
   );
 }
 
-export function Story({ sampleAction }: { sampleAction?: ReactNode }) {
+export function Story({ signup }: { signup?: string | undefined }) {
   return (
     <>
       <div className="countdown">
@@ -91,14 +91,14 @@ export function Story({ sampleAction }: { sampleAction?: ReactNode }) {
           <section>
             <h2>Just eight seconds.</h2>
             <p>Your friend can trim or decline. Approved clips play together with one soundtrack.</p>
-            {sampleAction || <a className="cs-button ts-button" href="#example"><Icon name="play" /> Watch example</a>}
+            <a className="cs-button ts-button" href="#example"><Icon name="play" /> Watch example</a>
           </section>
         </div>
       </div>
       <section className="late-shot">
         <div>
           <h2>Still waiting for the other angle?</h2>
-          <p>Save a wish. We’ll check new recordings while you’re away.</p>
+          <p>{signup ? 'Your private Fly Sprite can discover matching moments automatically.' : 'Turn on automatic discovery to find matching moments.'} Save a wish and your agent can check new recordings while you’re away.</p>
           <a href="#how">How it works</a>
         </div>
         <div className="late-prints" aria-hidden="true">
@@ -108,14 +108,18 @@ export function Story({ sampleAction }: { sampleAction?: ReactNode }) {
       <section className="your-call">
         <Icon name="lock" />
         <h2>Your library stays yours.</h2>
-        <p>You choose which videos friends can search. Originals stay private.</p>
+        <p>Originals stay private. You choose which videos friends can search and approve the exact seconds they can watch. You can take back access later.</p>
         <a href="#privacy">How sharing works</a>
       </section>
       <section className="last-shot" style={{ '--splash': 'url(' + splash + ')' } as React.CSSProperties}>
         <h2>What did you miss?</h2>
-        <button className="cs-button ts-button" onClick={() => jumpTo(document.getElementById('opening-shot'))}>
-          Back to the start <Icon name="arrow" />
-        </button>
+        {signup && <p>Set up a private Fly Sprite after signup. Trials are time-limited and subject to availability.</p>}
+        <div className="last-actions">
+          {signup && <a className="cs-button ts-button" href={signup} rel="noreferrer">Get my own Sprite</a>}
+          <button className={signup ? 'sample-example' : 'cs-button ts-button'} onClick={() => jumpTo(document.getElementById('opening-shot'))}>
+            Back to the start <Icon name="arrow" />
+          </button>
+        </div>
       </section>
     </>
   );

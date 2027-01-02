@@ -9,7 +9,7 @@ import './home.css';
 export type HomeActivity = {
   sprite?: Sprite | undefined;
   libraryStatus: 'loading' | 'failed' | 'ready';
-  prepared?: boolean;
+  sampleAgent?: (state: SoloState | null) => React.ReactNode;
   empty?: React.ReactNode;
   reviews: number;
   replies: number;
@@ -95,17 +95,31 @@ function NextStep({ state, recordings, open }: Pick<Props, 'recordings' | 'open'
   );
 }
 
+export function AgentPanel({ title, action, children, footer }: {
+  title: string;
+  action: React.ReactNode;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="home-agent" aria-labelledby="agent-heading">
+      <div className="row-title">
+        <h2 id="agent-heading"><Icon name="discover" />{title}</h2>
+        {action}
+      </div>
+      <div role="status">{children}</div>
+      {footer}
+    </section>
+  );
+}
+
 function AgentSummary({ sprite, showDiscoveries }: { sprite: Sprite; showDiscoveries: boolean }) {
   const { state, checked, verified, failed } = sprite;
   if (state === 'waiting' || state === 'available' || (!sprite.held && (state === 'expired' || state === 'removed'))) return null;
   const ready = state === 'active' && !failed;
   return (
-    <section className="home-agent" aria-labelledby="agent-heading">
-      <div className="row-title">
-        <h2 id="agent-heading"><Icon name="discover" />Your Countershot agent</h2>
-        <a href="#account">Manage agent</a>
-      </div>
-      <div role="status">
+    <AgentPanel title="Your Countershot agent" action={<a href="#account">Manage agent</a>}
+      footer={showDiscoveries && <a className="next-link" href="#discoveries">View discoveries</a>}>
         <p>
           <strong>{spriteStatus(sprite, 'Your private Fly Sprite is ready')}.</strong>{' '}
           {ready ? 'Your agent can check videos and saved wishes while Countershot is closed.'
@@ -121,13 +135,11 @@ function AgentSummary({ sprite, showDiscoveries }: { sprite: Sprite; showDiscove
             </time></span>}
           </div>
         )}
-      </div>
-      {showDiscoveries && <a className="next-link" href="#discoveries">View discoveries</a>}
-    </section>
+    </AgentPanel>
   );
 }
 
-export function Home({ state, sprite, recordings, empty, prepared, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
+export function Home({ state, sprite, recordings, empty, sampleAgent, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
   const items = new Map(recordings.map(item => [item.versionId, item]));
   const ordered = [...recordings].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const recent = ordered.slice(0, 6);
@@ -138,10 +150,11 @@ export function Home({ state, sprite, recordings, empty, prepared, reviews, repl
   return (
     <div className="home-feed">
       {sprite && <AgentSummary sprite={sprite} showDiscoveries={!!recent.length && (!latest || !!latest.wish)} />}
+      {sampleAgent?.(state)}
       {latest && (
         <section aria-labelledby="home-found">
           <div className="row-title">
-            <h2 id="home-found">{latest.wish ? 'Your wish came through' : prepared ? 'Prepared discovery' : 'Latest discovery'}</h2>
+            <h2 id="home-found">{latest.wish ? 'Your wish came through' : sampleAgent ? 'Automatic discovery' : 'Latest discovery'}</h2>
             {latest.wish ? <a href="#wishes">All wishes</a> : <a href="#discoveries">{sprite?.state === 'active' ? 'View discoveries' : 'All discoveries'}</a>}
           </div>
           <button className="home-pair" onClick={() => watch(latest.match, latest.wish?.plan)}>
@@ -155,7 +168,7 @@ export function Home({ state, sprite, recordings, empty, prepared, reviews, repl
             </span>
             <span className="home-reveal">
               <span>
-                <strong>{latest.wish?.question || 'Two cameras, one moment'}</strong>
+                <strong>{latest.wish?.question || (sampleAgent && !latest.wish ? 'Who started counting early?' : 'Two cameras, one moment')}</strong>
                 <small className="cs-metadata"><time dateTime={latest.match.foundAt}>Found {date(latest.match.foundAt)}</time><span>{clock(latest.match.endMs - latest.match.startMs)} overlap</span></small>
               </span>
               <span className="cs-button"><Icon name="play" /> Show both sides</span>

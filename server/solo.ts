@@ -9,7 +9,7 @@ import { loadThresholds } from './media/compare.js';
 import { EXTRACTOR_VERSION } from './media/features.js';
 import { ownerScanReader } from './media/audio.js';
 import { ownerViews } from './owner-edits.js';
-import { coalesceDiscoveries, findAngle, indexVideo, type IndexedVideo } from './personal-match.js';
+import { coalesceDiscoveries, comparePage, findAngle, indexVideo, type IndexedVideo } from './personal-match.js';
 import { atomic } from './store/database.js';
 import type { StoredLandmark } from './store/features.js';
 import { recordingIsIntact, type RecordingVersionRecord } from './store/pairs.js';
@@ -349,10 +349,18 @@ export function soloService(
         // camera through the same private index and acceptance checks as a fresh selection.
         const source = entries.find((entry) => entry.video.sha256 === preparedScan.sourceDigest);
         if (source) {
-          const result = await findAngle(source, candidates(source), preparedScan.window, guard, clock, undefined, delegate);
+          // Count only completed pages of this scan. Publish with the accepted match
+          // so a retry, stale library or interrupted scan cannot inflate the total.
+          let sampleComparisons = 0;
+          const result = await findAngle(source, candidates(source), preparedScan.window, guard, clock, undefined,
+            async (page, check) => {
+              const batch = await (delegate ? delegate(page, check) : comparePage(page));
+              sampleComparisons++;
+              return batch;
+            });
           guard();
           if (result.status === 'incomplete') throw busy();
-          if (result.match) matches.push(result.match);
+          if (result.match) matches.push({ ...result.match, sampleComparisons });
         }
       } else if (views.length > 1) {
         scan: for (const source of views) {

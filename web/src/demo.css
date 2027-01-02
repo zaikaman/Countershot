@@ -389,7 +389,29 @@
   border-top: 1px solid var(--line);
   margin-top: 1.6rem;
 }
-main > .next-memory { margin: 0 0 .5rem; }
+.demo .home-feed { gap: clamp(1.25rem, 2.5cqi, 2rem); }
+.demo .home-wedding .wedding-link {
+  background: #eef3ff;
+  border-radius: 1.2rem;
+  padding: .75rem 1rem;
+  color: #173fbf;
+  font-size: 1.08rem;
+}
+.demo .wedding-link:hover { background: #e2ebff; }
+.demo .home-wedding small { color: #354367; text-wrap: pretty; }
+.demo .home-wedding .home-mark { width: clamp(4rem, 13cqi, 7rem); }
+.demo .home-agent .row-title { flex-wrap: wrap; }
+.demo .home-agent .row-title a { display: inline-flex; min-height: 44px; align-items: center; }
+.demo .home-agent .cs-metadata { flex-wrap: wrap; }
+.demo .home-pair .home-still { min-height: clamp(10rem, 25cqi, 20rem); }
+.demo .home-still > span { white-space: normal; }
+.demo .home-reveal { padding: 1.2rem; }
+@container (max-width: 39rem) {
+  .demo .home-wedding .wedding-link { padding: .75rem; }
+  .demo .home-wedding .home-mark { align-self: flex-start; aspect-ratio: 1; }
+  .demo .home-pair .home-still { min-height: 9rem; }
+  .demo .home-reveal .cs-button { width: 100%; }
+}
 .next-memory video {
   display: block;
   width: 100%;
@@ -408,7 +430,6 @@ main > .next-memory { margin: 0 0 .5rem; }
 .next-memory button:hover { background: #8883; }
 .next-memory .cs-button { color: white; background: var(--blue); }
 .next-memory .cs-button:hover { background: #163cb7; }
-.demo main:has(dialog[open]) > .next-memory { display: none; }
 .cs-duet .next-memory {
   margin: .4rem 0;
   padding: .9rem 0 .5rem;
@@ -417,8 +438,36 @@ main > .next-memory { margin: 0 0 .5rem; }
 .cs-duet .next-memory p { color: #d3d2cd; }
 .cs-duet .next-memory .cs-button { background: #faf9f6; color: #141413; }
 .cs-duet .next-memory .cs-button:hover { background: #dce6ff; }
-.wedding-finale { margin: .6rem auto; text-wrap: balance; }
-.wedding-finale a { color: #c0d2ff; }
+.wedding-finale { margin: .9rem auto; text-align: center; text-wrap: balance; }
+.wedding-finale p { margin: .35rem auto; }
+.wedding-finale p + p { color: #d3d2cd; font-size: .94rem; }
+.wedding-finale > div { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1rem; margin-top: .85rem; }
+.wedding-finale a { display: inline-flex; align-items: center; padding: .6rem 1.1rem; min-height: 44px; background: white; color: #141413; border-radius: 2rem; font-weight: 650; }
+.wedding-finale a:hover { background: #dce6ff; }
+.cs-duet .wedding-finale button { color: white; background: transparent; border: 1px solid #888; }
+.cs-duet .wedding-finale button:hover { background: #343432; }
+@media (min-width: 641px) {
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-pictures video {
+    height: clamp(10rem, 100dvh - 35rem, 43dvh);
+  }
+}
+@media (max-width: 640px) {
+  .demo .cs-duet .cs-angles .cs-button { flex: 1 1 auto; }
+  .demo .cs-duet .camera-choice { white-space: normal; max-width: 32vw; overflow-wrap: anywhere; }
+  .wedding-finale { margin: .4rem auto 0; }
+  .wedding-finale > div { gap: .4rem; margin-top: .55rem; }
+  .wedding-finale > div > :is(button, a) { padding-inline: .7rem; font-size: .94rem; }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-theater-head > button,
+  .cs-duet:has(.next-memory, .wedding-finale) > div > .cs-quiet { font-size: .84rem; gap: .3rem; }
+  .cs-duet:has(.next-memory, .wedding-finale) > div > .cs-quiet .cs-icon { display: none; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-transport { margin-bottom: 0; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-transport .cs-muted { font-size: .85rem; }
+  .wedding-finale > div > :is(button, a) { padding-inline: .5rem; font-size: .875rem; }
+  .wedding-finale button .cs-icon { display: none; }
+  .demo .cs-duet:has(.wedding-finale) .cs-pictures video { height: clamp(5rem, 12dvh, 9rem); }
+}
 .wedding-wish {
   display: grid;
   grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
@@ -485,11 +534,11 @@ main > .next-memory { margin: 0 0 .5rem; }
   .next-memory h2 { font-size: 1.18rem; }
   .next-memory video { aspect-ratio: 1.15; }
   .next-memory button { margin: -.45rem -.35rem 0 0; }
-  .cs-duet:has(.next-memory) .cs-pictures video { height: clamp(5rem, 14dvh, 10rem); }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-pictures video { height: clamp(5rem, 14dvh, 10rem); }
   .cs-duet .demo-challenge { font-size: .92rem; }
-  .cs-duet:has(.next-memory) .cs-shared-caption:empty { display:none; }
-  .cs-duet:has(.next-memory) .cs-transport-row .cs-button { flex: 1 1 auto; min-width: 0; }
-  .cs-duet:has(.next-memory) .cs-transport-row input { flex-basis: 100%; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-shared-caption:empty { display:none; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-transport-row .cs-button { flex: 1 1 auto; min-width: 0; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-transport-row input { flex-basis: 100%; }
   .demo .cs-inbox .cs-section-head { gap: .5rem; }
   .demo .cs-inbox .cs-subheading { font-size: 1.55rem; }
   .demo .cs-inbox .cs-section-head .cs-button { padding-inline: .65rem; }
@@ -504,25 +553,25 @@ main > .next-memory { margin: 0 0 .5rem; }
   .demo .cs-cut-tools .cs-trim-fields label { min-width: 6rem; }
   .demo .cs-cut-tools .cs-checkbox-row { min-height: 44px; }
 }
-@media (min-width: 22rem) and (max-width: 40rem) and (orientation: portrait) {
-  .cs-duet:has(.next-memory)[open] {
+@media (max-width: 40rem) and (orientation: portrait) {
+  .cs-duet:has(.next-memory, .wedding-finale)[open] {
     display: grid;
     grid-template-columns: auto 1fr;
     padding: .65rem;
   }
-  .cs-duet:has(.next-memory) > * { grid-column: 1/-1; }
-  .cs-duet:has(.next-memory) .cs-theater-head { display: contents; }
-  .cs-duet:has(.next-memory) .cs-angles { grid-column: 1/-1; margin: .4rem 0; }
-  .cs-duet:has(.next-memory) .cs-theater-head > .cs-button {
+  .cs-duet:has(.next-memory, .wedding-finale) > * { grid-column: 1/-1; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-theater-head { display: contents; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-angles { grid-column: 1/-1; margin: .4rem 0; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-theater-head > .cs-button {
     grid-area: 1 / 1;
     padding-inline: .55rem;
   }
-  .cs-duet:has(.next-memory) > div:has(> .cs-evidence) { grid-area: 1 / 2; align-self: center; }
-  .cs-duet:has(.next-memory) > div > .cs-quiet { margin-right: 0; padding-inline: .6rem; }
+  .cs-duet:has(.next-memory, .wedding-finale) > div:has(> .cs-evidence) { grid-area: 1 / 2; align-self: center; }
+  .cs-duet:has(.next-memory, .wedding-finale) > div > .cs-quiet { margin-right: 0; padding-inline: .6rem; }
   .cs-duet .next-memory { padding-block: .65rem 0; margin-block: 0; gap: .45rem .6rem; }
   .cs-duet .next-memory p { font-size: .94rem; }
   .cs-duet .next-memory video { aspect-ratio: 1.4; }
-  .cs-duet:has(.next-memory) .cs-player-status { margin-bottom: .3rem; }
+  .cs-duet:has(.next-memory, .wedding-finale) .cs-player-status { margin-bottom: .3rem; }
 }
 
 .demo-result:not(:empty) {
@@ -537,6 +586,8 @@ main > .next-memory { margin: 0 0 .5rem; }
   line-height: 1.45;
 }
 .demo-result :is(h2, p) { margin: 0; }
+.demo-result > a { display: inline-flex; align-items: center; min-height: 44px; color: #173fbf; font-weight: 650; }
+.demo-result > a:hover { text-decoration: underline; }
 .demo-returns { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .demo .demo-challenge { display: inline-flex; margin-top: .4rem; }
 .cs-duet .demo-link { color: #d7e2ff; justify-content: center; margin: 0; }
@@ -553,8 +604,17 @@ main > .next-memory { margin: 0 0 .5rem; }
   gap: .35rem .65rem;
 }
 .arrival-heading, .arrival-count { flex-wrap: wrap; justify-content: space-between; }
-.arrival-heading strong { overflow-wrap: anywhere; }
-.arrival-heading .latest-label { margin: 0; }
+.arrival-heading strong { overflow-wrap: anywhere; font-size: 1.07rem; }
+.demo-arrivals .demo-result[data-match=true] { background: #e3f3ea; }
+.demo-arrivals .demo-result[data-match=true] .arrival-count { border-color: #c3decf; }
+.demo-arrivals .demo-result[data-match=true] .arrival-outcome .cs-icon { color: #126343; }
+.demo-arrivals .arrival-state { flex-wrap: wrap; }
+.demo-arrivals .solo-line { max-width: 48rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .demo-arrivals .demo-result { transition: background-color .25s; }
+}
+.arrival-heading .latest-label { margin: 0; display: flex; flex-wrap: wrap; gap: .2rem .6rem; }
+.arrival-heading .latest-label b { font-weight: 650; color: var(--ink); }
 .arrival-count, .arrival-state { font-size: .91rem; color: #405372; font-variant-numeric: tabular-nums; }
 .arrival-count { border-top: 1px solid #d6deed; padding-top: .6rem; }
 .arrival-outcome { align-items: flex-start; text-wrap: pretty; }

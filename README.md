@@ -4,43 +4,118 @@
 
 <h1 align="center">Countershot</h1>
 
-<p align="center"><strong>You filmed the balloon pop. Who filmed the room?</strong></p>
+<p align="center"><strong>Find the other camera, even if its video arrives tomorrow.</strong></p>
 
 <p align="center">
-  <a href="https://countershot-demo-2qpm.sprites.app/"><strong>Try Countershot on a Sprite</strong></a> ·
-  <a href="https://countershot.fly.dev/">Account sign-in</a> ·
-  <a href="#the-wedding-test">Try the wedding search</a> ·
-  <a href="#fly-sprites-and-the-hack-mas-partners">Explore the integrations</a> ·
-  <a href="#reproduce-the-result">Run the proof locally</a>
+  <a href="https://countershot.fly.dev/signup"><strong>Get a personal Sprite</strong></a> ·
+  <a href="https://countershot-demo-2qpm.sprites.app/"><strong>Try the public demo</strong></a> ·
+  <a href="https://x.com/ThinhDinh1706/status/2138995664747213071">Watch the demo</a> ·
+  <a href="#hosted-evidence">See the results</a>
 </p>
 
-Countershot is a personal video discovery agent. The signup-free sample runs on a shared **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
+You filmed the couple. Someone behind you filmed the room. **Countershot is a personal video agent that finds the moment those cameras share.** Your private Fly Sprite checks new recordings and saved searches while you're away. Come back to both angles in sync, with one soundtrack.
 
-**Try a personal Sprite without bringing footage, when enrollment is open.** [Create an account](https://countershot.fly.dev/signup), choose **Set up my Sprite**, read the permission and select **Activate my Sprite**. Choose **Try two sample videos**. When the two meeting angles appear in **Matching moments**, choose **Show both sides**. Look in **Account** for the verified comparison count. No invitation or judge code is needed.
+In a [hosted recovery test](#hosted-evidence), two owners signed out after their uploads. Both initial checks failed. Their Sprites woke on schedule, finished the searches and each found the right camera **within 10 ms of the reference offset**.
 
-You can also add your own videos of the same moment. Returning users can start in **Account → Personal Sprite**.
+[![Countershot Home shows Avery’s private Fly Sprite, eight verified comparisons and the two meeting cameras it matched.](docs/readme/sprite-home.jpg)](https://countershot.fly.dev/signup)
 
-The [January shared-worker release](specs/004-personal-sprites/evidence.md) used two private Fly Sprites for registered accounts. The new [dedicated option](docs/operations.md#dedicated-personal-sprites) is a local release candidate. With approved capacity, each owner who opts in gets a clean private Sprite with its own disk, credential and 15-minute schedule. It checks sound patterns for that library and saved wishes. The account Machine independently verifies results and controls storage, review and playback. A removed Sprite never goes to a different owner. The [earlier two-owner event trial](specs/004-personal-sprites/judge-run.md) used a different pair of dedicated Sprites. That trial is closed.
+*Eight verified comparisons. One matching pair.* [How the account server verifies the Sprite’s work](#how-a-personal-sprite-works)
+
+## Two ways to try Countershot
+
+| Start here | What you'll see | What you need |
+| --- | --- | --- |
+| **[My own Sprite](#try-a-personal-sprite)** | Add two meeting videos. Leave the page. Come back to a private match and inspect the work your Sprite completed. | A registered account and available trial capacity. The clips are included. |
+| **[Public Sprite](#try-it-without-signing-up)** | Find the other side of a balloon pop, see what the agent found on its own, then give a saved wedding search a wrong recording and a right one. Approve a clip and take it back. | One browser. No signup, uploads or API keys. |
+
+Built for [Fly.io Hack-mas](https://fly.io/hackmas/). The [public agent](infra/demo-agent.mjs) uses **Sprites connectors for Box, Pinecone and AI planning**. The account service uses separate Sprites for [personal discovery](scripts/personal-sprite.ts), [planning](infra/production-planner.mjs) and [Deepgram](scripts/speech-adapter.ts). [WorkOS](server/integrations/workos.ts) handles passwordless sign-in and receives redacted audit events directly from the account service.
+
+[Architecture](#architecture-and-recovery) · [Partner integrations](#fly-sprites-and-the-hack-mas-partners) · [Matching algorithm](#how-two-recordings-agree-on-a-moment) · [Features](#inside-the-account-workspace) · [Local setup](#run-countershot-locally) · [Tests](#reproduce-the-result) · [Credits](#footage-and-license)
+
+## Try a personal Sprite
+
+1. [Create an account](https://countershot.fly.dev/signup) and choose **Set up my Sprite**. Returning members can go to **Account → Personal Sprite**. Creating an account alone allocates nothing.
+2. Review which sound patterns your Sprite can compare and when access ends. If you agree, check the permission box and choose **Activate my Sprite**. Wait for **Your Sprite is ready**.
+3. Choose **Try two sample videos**. Countershot adds two 20-second recordings of the same meeting to your private Library. Once both finish uploading, you can close the tab. You can delete the recordings later.
+4. Open **Discoveries → Matching moments**. Look for **The drawing** and **Across the table**. Choose **Show both sides**. The cameras started two seconds apart. Watch the person at the whiteboard from both seats.
+5. Open **Account → Personal Sprite → Refresh status** to see **Verified comparisons**, **Last checked** and **Access ends**. The repository build also shows the count and time under **Home → Your Countershot agent**, above your latest match. If your hosted version lacks that panel, use Account.
+
+| Give permission | See the result | Manage your agent |
+| :---: | :---: | :---: |
+| ![Setup explains sound comparison and access expiry. The permission checkbox starts empty.](docs/readme/sprite-setup.jpg) | ![Home reports eight comparisons and shows the discovered meeting pair.](docs/readme/sprite-phone.jpg) | ![The Personal Sprite panel shows its check time, expiry, sample videos and pause and remove controls.](docs/readme/sprite-controls.jpg) |
+
+**If setup is unavailable**, use [the public Sprite](https://countershot-demo-2qpm.sprites.app/) or continue with standard account discovery. Personal enrollment depends on a finite supply of unused Sprites and a time-limited trial. The expiry in Account applies to your assignment. You can skip setup and opt in later if capacity remains.
+
+*These screenshots show the repository build in Chrome, including phone emulation. The private worker ran locally with real comparison code. The public sample used local Box, Pinecone and planner substitutes. The [hosted measurements](#hosted-evidence) come from separate runs.*
+
+## How a personal Sprite works
+
+A Sprite belongs to one opted-in owner for the life of the assignment. It has its own disk, credentials, schedule and record of completed work. **Your original videos stay with the account service.** The comparison worker receives short lists of sound landmarks and relative times. It has no need for your Box login, filenames, video frames or transcripts.
+
+```mermaid
+sequenceDiagram
+    participant U as Owner
+    participant M as Fly Machine
+    participant S as Personal Sprite
+    U->>M: Opt in to private discovery
+    M->>S: Bind an unused Sprite to this account
+    U->>M: Add recordings
+    Note over U,S: The browser can close
+    S->>M: Scheduled check for this owner
+    M->>S: Signed comparison with sound landmarks
+    S->>M: Claim this request while it is current
+    M-->>S: Confirm permission and recording versions
+    S->>S: Compare timings and update the journal
+    S-->>M: Return evidence and a signed receipt
+    M->>M: Recompute, verify and combine results
+    U->>M: Return to Home
+    M-->>U: Verified activity and any matching angles
+```
+
+### What counts as a verified comparison?
+
+1. **Assign once.** The [coordinator](server/personal-agent/dedicated.ts) checks consent, eligibility, expiry and budget before reserving a preconfigured resource. A setup retry keeps the original assignment. A used disk or signing key cannot be handed to another owner.
+2. **Wake for this owner.** New uploads can queue work immediately. A [Fly automation](infra/personal-sprites.mjs) also wakes the [worker](scripts/personal-sprite.ts) every 15 minutes. A signed tick identifies the assignment. A repeated tick in the same quarter-hour cannot advance the job twice.
+3. **Send one comparison.** The [library scanner](server/solo.ts) prepares a bounded [page of landmarks](server/personal-agent/protocol.ts) for the selected sound and one candidate. The coordinator substitutes a fresh alias and attaches a sequence number and expiry. The Sprite must claim the live request before it can compare.
+4. **Keep a receipt.** The [worker](server/personal-agent/dedicated-worker.ts) compares the landmarks. Its journal stores the assignment, state, sequence, count, time and latest receipt. It discards the sound patterns after the request.
+5. **Verify before counting.** The Machine checks the signed reply, recomputes the comparison and checks that the assignment and library are still current. Only an agreeing result increments the verified count. The [matcher](server/personal-match.ts) combines the evidence and checks for duplicate footage before a pair appears.
+
+**A comparison can be valid even when there is no match.** In the [two-account hosted test](#hosted-evidence), a wrong camera produced eight verified comparisons and zero discoveries. That distinction lets you tell a working agent with no answer from one that couldn't run.
+
+### What happens when you pause?
+
+| Control | Effect |
+| --- | --- |
+| **Pause Sprite** | Stops automatic discovery for this assignment. The agent keeps its identity and prior count. |
+| **Resume my Sprite** | Requires fresh permission. Resumes the same agent with a new assignment revision, so old work can't publish. |
+| **Remove Sprite → Confirm removal** | Ends the assignment. Removal is final for this trial. Use pause if you intend to come back. |
+| **Use standard discovery** | After removal or expiry, explicitly allow the account service to resume automatic checks without a Sprite. A worker failure never selects this option for you. |
+| **Discoveries → Turn off private discovery** | Clears discovery patterns, results and wishes while keeping original recordings in Library. |
+
+The [setup controls](web/src/Account.tsx), [Home activity](web/src/Home.tsx) and [sample importer](web/src/SampleVideos.tsx) all use the account's current state. A pending invitation takes priority over setup. Neither opening an invite nor signing in grants another viewer access.
+
+## Try it without signing up
+
+**You filmed the balloon pop. Who filmed the room?** Open [the public Sprite](https://countershot-demo-2qpm.sprites.app/) and choose **Try Countershot**. The landing page and preview don't reserve a visit. Starting the sample creates an isolated workspace with six recordings for Alex and a wedding wish already waiting. You control both Alex and Jo, fictional camera owners in a single visit.
+
+1. Choose **Play the countdown**. **Show me how** opens an optional tour. Alex filmed the parents. Listen for the pop at the red mark, **6.3 seconds**. You can move the mark, return to the pop or change the question.
+2. **Search my library.** Read the planning permission and check the box if you agree. Open **How the search worked** to see the evidence before you see the other camera.
+3. **Show both sides.** Watch the people on the right. Select **The family** to fill the player with that angle, then **Both**. The diamond returns you to the chosen instant. Let the replay finish and choose **Meet Alex’s agent**.
+4. Open **Home** to see what happened without your search. The shared agent checks a prepared interval earlier in the countdown. Its comparison count and discovery time come from that visit. Choose **Show both sides** to hear who started counting early, or **Open the wedding wish** to give the agent a new camera. **Take a tour** explains both choices.
+
+![Alex’s Home shows the shared agent, a waiting wedding wish and both sides of the early countdown.](docs/demo/after-home-1440.jpg)
+
+The shared demo never assigns you a private Sprite. **[Get my own Sprite](https://countershot.fly.dev/signup)** opens account signup. Activation requires separate consent and an available time-limited trial. [Compare the demo before and after the refresh](docs/demo/README.md).
 
 [![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot-demo-2qpm.sprites.app/)
 
 *One pop, two cameras, one soundtrack.* Countershot found [14 matching sound landmarks](#how-two-recordings-agree-on-a-moment) and estimated a 350 ms shift, **8 ms** from the measured offset of the pop.
 
-Built for [Fly.io Hack-mas](https://fly.io/hackmas/). See the [Countershot demo post on X](https://x.com/ThinhDinh1706/status/2138995664747213071). The [visitor worker](infra/demo-agent.mjs) checks saved wishes through three [Sprites connectors](server/demo/gateway.ts) for **Box**, **Pinecone** and **AI planning**. The account workspace adds private speech search through a **Deepgram connector** on a dedicated Sprite and uses **WorkOS** for sign-in and audit delivery.
-
-## Try it without signing up
-
-Open [the public Sprite](https://countershot-demo-2qpm.sprites.app/) and choose **Try Countershot**. No upload, account or API key needed. Alex and Jo are fictional roles you control within one visit. The recordings are real.
-
-1. **Play the countdown.** Alex filmed the parents. Listen for the pop at the red mark, **6.3 seconds**. You can move the mark, return to the pop or change the question.
-2. **Search my library.** Read the planning permission and check the box if you agree. Open **How the search worked** to see the evidence before you see the other camera.
-3. **Show both sides.** Watch the people on the right. Select **The family** to fill the player with that angle, then **Both**. The diamond returns you to the chosen instant. Let the replay finish to open the wedding wish.
-
 ![The big reveal in Alex’s workspace. A red mark sits under the parents’ recording and the prompt asks who jumped at the pop.](docs/readme/countdown.jpg)
 
 **Try to make it fail.** Choose **Try a harder recording** after playback. Allow planning and search the first eight seconds of **After the pop**. Several timings can fit. The library’s midpoint selection has too little distinct sound. Neither result unlocks a second angle. Return to the reveal or open the wedding wish. The [media test](tests/integration/demo-service.test.ts) also checks that a second ID for the same file cannot count as another camera.
 
-The hosted demo has five spaces and each visit lasts an hour. Return in the same browser profile before the displayed expiry. If all spaces are busy, use the retry time, choose **Watch example** on the homepage for a short preview, or [run locally](#run-countershot-locally). When you're finished, choose **Reset sample → End visit**. Resetting starts a fresh visit and prepares its searches.
+The hosted demo has five spaces and each visit lasts an hour. Return in the same browser profile before the displayed expiry. If all spaces are busy, use the retry time, choose **Watch example** on the homepage for a short preview, or [run locally](#run-countershot-locally). When you're finished, choose **Reset sample → End visit** to release the space. Choosing **Reset sample** again starts a fresh visit and runs its preparation steps.
 
 ## The wedding test
 
@@ -50,13 +125,13 @@ Alex's camera is behind the groom. Jo's is in the garden, looking straight at hi
 
 | What to do | What to look for |
 | --- | --- |
-| Open **Wishes → The first look** or follow **Open the wedding wish** after the reveal. | Alex marked 5.2 s. The saved search shows when it will check again. |
+| Open **Wishes → The first look** or follow **Open the wedding wish** on Alex’s Home. | Alex marked 5.2 s. The saved search shows when it will check again. |
 | Choose **Add recordings as Jo** or **Switch to Jo**. Try **Before the countdown → Add to Box** first. | Several timings fit. The wish stays open. Alex gets no clip. |
-| Add **Garden camera** to Box. Once it's queued, close the tab. | The worker can finish without the browser. Return through **Try Countershot** in the same profile. |
-| As Jo, open **How the search is going** and then **Inbox → The first look → Inspect privately**. | Compare the two checks. Only Jo can inspect the proposal. |
+| Add **Garden camera** to Box. Once it's queued, close the tab. | The worker can finish without the browser. Reopen the [public Sprite](https://countershot-demo-2qpm.sprites.app/) in the same profile to resume the visit. |
+| As Jo, open **How the search is going**. Close the history, then choose **Open inbox → Inspect privately** under **The first look**. | Compare the two checks. Only Jo can inspect the proposal. |
 | Trim around the mark, choose **Preview cut**, then **Play preview with sound**. | Watch to the end. Confirm that you've reviewed it and can see the requested view. Share the displayed cut with Alex, or decline. |
 | **Switch to Alex** and open **Wishes → Show both sides**. | Watch the turn from both cameras. Only the approved overlap plays. |
-| Switch back to Jo and choose **Inbox → Revoke access**. Return to Alex. | History remains. The playback button is gone. |
+| After the replay choose **Manage access as Jo → Revoke access**. Return to Alex. | History remains. The playback button is gone. |
 
 <p align="center">
   <img src="docs/readme/search-activity.jpg" width="560" alt="Jo’s search activity. Before the countdown has several possible timings. Garden camera goes to private review.">
@@ -70,20 +145,7 @@ Jo can answer a question without handing over a camera roll. In this run, the or
 | :---: | :---: | :---: |
 | ![Alex’s wish reports a 5.96-second share with a Show both sides button.](docs/readme/shared-wish.jpg) | ![Alex’s and Jo’s cameras stacked above one playhead on a phone layout.](docs/readme/wedding.jpg) | ![Alex can still open the history but the view is unavailable.](docs/readme/withdrawn.jpg) |
 
-*Screenshots throughout this README come from the local app in Chrome, including emulated phone layouts. The local run uses real recordings and matching with simulated Box, Pinecone and planning. [Hosted trial records](#hosted-evidence) are separate.*
-
-## Contents
-
-- [What makes this a personal agent](#what-makes-this-a-personal-agent)
-- [Fly Sprites and the Hack-mas partners](#fly-sprites-and-the-hack-mas-partners)
-- [How two recordings agree on a moment](#how-two-recordings-agree-on-a-moment)
-- [Inside the account workspace](#inside-the-account-workspace)
-- [Architecture and recovery](#architecture-and-recovery)
-- [Hosted evidence](#hosted-evidence)
-- [Run Countershot locally](#run-countershot-locally)
-- [Reproduce the result](#reproduce-the-result)
-
-## What makes this a personal agent
+## Three ways to find a moment
 
 The hardest part of finding a reaction is often **waiting for a video you don't know exists**. At a wedding, you might know exactly when someone turned around. You probably don't know which guest recorded it, when they'll upload it or what else is on their phone.
 
@@ -116,14 +178,14 @@ The [planner](server/agent/selection.ts) validates the choice against the author
 
 | Integration | Where it runs | What it makes possible |
 | --- | --- | --- |
-| [Fly Sprites](infra/demo-agent.mjs) | Public visitor, two [private discovery workers](scripts/discovery-sprite.ts), account planner, speech adapter and scheduled wake jobs | A saved search can continue after the tab closes. Each service has its own permissions. |
+| [Fly Sprites](infra/demo-agent.mjs) | One [private worker](scripts/personal-sprite.ts) per enrolled owner, a separate public visitor Sprite, and private planning and speech services | A saved search can continue after the tab closes. Each service has its own permissions. |
 | [Box](server/demo/inputs.ts) | Native Sprites connector for visitor arrivals. Separate owner OAuth in accounts. | A new video can answer an old question. The owner can also authorize a permanent copy separately. |
 | [Pinecone](server/integrations/pinecone.ts) | Custom Sprites connector restricted to the visitor sound index | Retrieves plausible sound windows and helps detect when an important candidate was left out. |
 | [AI planning](infra/production-planner.mjs) | Custom Sprites connectors for the visitor and account planners | CheapKeyAI receives the bounded timing and variation request. The configured model ID is `claude-haiku-5-5`. |
 | [Deepgram](scripts/speech-adapter.ts) | Native connector on a private, account-only Sprite | A spoken phrase becomes a precise starting point for another camera search. |
 | [WorkOS](server/integrations/workos.ts) | Direct server calls from the account Machine | Passwordless return through AuthKit and delivery of redacted approval and withdrawal events to Audit Logs. |
 
-### Fly.io · Where the agent lives
+### Fly.io · The public Sprite and its connectors
 
 The [visitor process](infra/demo-agent.mjs) serves the populated workspace and opens a private worker socket. A [scheduled wake](infra/demo-schedule.mjs) can reach that worker without exposing a public endpoint that accepts visitor or recording IDs. The [queue](server/demo/queue.ts) records arrivals, and [checks](server/demo/checks.ts) turn the resulting work into a history Jo can inspect.
 
@@ -191,7 +253,7 @@ The [reference measurement](specs/002-restore-discovery/evidence.md#family-and-w
 
 [Create a workspace](https://countershot.fly.dev/signup) for your own recordings. **Home** brings back recent videos and matching moments. The optional tour introduces Library, Discoveries, Wishes and Events without submitting a search or granting permission.
 
-**Personal Sprite** is optional. Opting in enables private discovery for current and future recordings, including automatic follow-up on saved wishes. The [coordinator](server/personal-agent/enrollment.ts) sends short, aliased sound patterns to an available worker. Only the count and time persist on that worker. **Pause Sprite** or **Remove Sprite** stops that processing. Standard account discovery can continue. Use **Discoveries → Turn off private discovery** to remove its patterns, results and wishes. Your original videos remain in Library.
+With your permission, the personal Sprite checks the library and follows up on saved wishes. Without a Sprite you can still turn on **standard discovery** in Discoveries. See [the controls](#what-happens-when-you-pause) for what changes when you pause, resume or remove a Sprite.
 
 ### One private library
 
@@ -199,7 +261,7 @@ Upload several videos at once, see which files failed, filter by title and open 
 
 ![An isolated local account in Discoveries. A meeting recording is marked at ten seconds and a second camera appears under Matching moments.](docs/readme/discoveries.jpg)
 
-*The [AMI meeting pair](fixtures/cleared/manifest.json) in a disposable local account. Add the second recording after saving a wish to reproduce this discovery.*
+*The [AMI meeting pair](fixtures/cleared/manifest.json) in a disposable local account. The [sample importer](web/src/client.ts) checks each file’s hash, skips clips already present and uploads missing ones with no friends selected. You can also [add the second recording later](#reproduce-a-late-arrival-in-your-own-library).*
 
 **Turn on private discovery** to compare current and future recordings. You can use **Adjust timing** to narrow a search around the mark. **Wishes** keeps results and search history. Turning off discovery removes its patterns, results and wishes while leaving the originals in your library.
 
@@ -242,25 +304,33 @@ Each contributor reviews their own exact cut and viewers. A person joining later
 
 ```mermaid
 flowchart TD
-    J[Visitor] -->|Try Countershot| V[Public visitor Sprite]
-    H[Fly Machine coordinator] -->|Admission check| V
-    R[Private requester Sprite] -->|Claim and advance| H
-    C[Private contributor Sprite] -->|Compare sound landmarks and return evidence| H
-    V -->|Native connector| B[Dedicated Box folders]
-    V -->|Custom connector| P[Pinecone sound index]
-    V -->|Custom connector| L[AI planner]
-    H -->|Account session| A[Private account workspace]
-    A -->|Timing categories| S[Planning Sprite]
-    S -->|Custom connector| L
-    A -->|Opted-in mono audio| D[Speech Sprite]
+    U[Registered owner] --> M[Account service on a Fly Machine]
+    M -->|Signed comparison| S[Dedicated personal Sprite]
+    S -->|Scheduled tick, live claim and receipt| M
+    M -->|Timing categories| A[Private planning Sprite]
+    A -->|Custom connector| L[AI planning provider]
+    M -->|Opted-in mono audio| D[Private speech Sprite]
     D -->|Native connector| G[Deepgram]
-    A -->|Sign-in and audit| W[WorkOS]
-    A -->|Owner OAuth| O[Owner Box]
-    A --> M[Fly Managed Postgres]
-    A --> T[Private Tigris media]
+    M -->|AuthKit and Audit Logs| W[WorkOS]
+    M -->|Owner OAuth| O[Owner Box]
+    M --> P[Fly Managed Postgres]
+    M --> T[Private Tigris media]
+    U2[Visitor] --> V[Public demo Sprite]
+    V -->|Native connector| B[Dedicated demo Box folders]
+    V -->|Custom connector| I[Pinecone demo index]
+    V -->|Custom connector| L
 ```
 
-**Why give each owner a Sprite?** Alex can leave a wish running without a browser. Jo can compare the sound of a new video without giving Alex access to her library. In the [private trial](specs/004-personal-sprites/judge-run.md), each agent had its own credential, disk, journal and schedule. Alex’s [worker](server/personal-agent/worker.ts) advanced the plan and computed the permitted interval. Jo’s worker compared batches of sound landmarks. The [coordinator](server/personal-agent/dispatch.ts) checked the evidence again and enforced permission at review and playback. The wrong video produced no proposal. With the correct one, the 01:15 and 01:20 UTC schedules produced one private review. Withdrawal stopped playback **205 ms** after confirmation.
+### Which computer does the work?
+
+| Task | Where it runs |
+| --- | --- |
+| Automatic discovery and saved personal wishes | For enrolled owners the [account service](server/workspaces.ts) prepares the search, the dedicated Sprite compares sound, and the Machine verifies the evidence. Standard discovery runs on the account service. |
+| A new manual library search | The [interactive search](server/solo.ts) gets an authorized plan and compares on the Machine. A manual search does not increment the Sprite counter. Saving an unanswered wish allows later background checks. |
+| Public balloon and wedding exercises | The [visitor Sprite](server/demo/service.ts) runs its own workspace and worker. Visitors share the service, with separate session state, Box folders and index namespaces. |
+| Account events, private proposals and group playback | The Machine enforces [event membership](server/events.ts), [review permissions](server/store/reviews.ts) and [group consent](server/group-sharing.ts). A personal discovery Sprite has no authority to publish footage. |
+
+**What changed.** The January 2 dedicated release replaced the two shared account discovery workers. The earlier [two-owner event pilot](specs/004-personal-sprites/judge-run.md) used separate requester and contributor Sprites and is paused. The public sample is still shared. Registration never assigns a visitor session or enrolls an owner automatically.
 
 **Browser.** React 19, TypeScript and Vite build separate account, visitor and legacy sample frontends. Shared controls keep the selected time visible across search, review and replay. Captions, keyboard controls, focus return, reduced motion and phone layouts are covered in the [browser suite](tests/browser).
 
@@ -268,13 +338,33 @@ flowchart TD
 
 **Account service.** Node 24 and Express 5 run the [workspace](server/workspaces.ts) on a [Fly Machine](fly.workspace.toml). Local development uses SQLite and files. The hosted [storage bridge](server/store/cloud.ts) keeps the synchronous SQLite interface, waits for Fly Managed Postgres to acknowledge committed changes and uses [private Tigris objects](server/store/cloud-worker.ts) for media. If acknowledgement is uncertain, the single writer stops and reconstructs from durable state.
 
-**Background work.** An independent [quarter-hour schedule](infra/workspace-schedule.cron.txt) wakes the account service even when the Machine has stopped. [Reconciliation](server/reconciliation.ts) claims due work with expiring leases, checks ownership before publishing and stores a receipt for each completed run. Replaying a completed run returns its receipt. A visitor's immediate Box arrival check is a separate trigger. Neither schedule guarantees a fixed response time.
+**Account maintenance.** In addition to the individual Sprite schedules, an independent [quarter-hour schedule](infra/workspace-schedule.cron.txt) wakes the account service even when the Machine has stopped. [Reconciliation](server/reconciliation.ts) claims due work with expiring leases, checks ownership before publishing and stores a receipt for each completed run. Replaying a completed run returns its receipt. A visitor's immediate Box arrival check is a separate trigger. The schedules determine when work can start. Completion depends on the queue and available providers.
 
 ## Hosted evidence
 
-In the [January 1 release run](specs/004-personal-sprites/evidence.md), the first frame appeared in **2.89 seconds** after Try. The balloon search took **4.98 seconds**. Jo closed the tab 114 ms after the correct Box upload was queued. The shared worker produced one private review **18.41 seconds** after queueing, before anyone returned. The earlier wrong recording produced none. We tested desktop Chrome and phone emulation. Physical phone playback remains unverified.
+### A scheduled recovery with both owners signed out
 
-The table below covers earlier runs on **December 31, 2026 and January 1, 2027**. Each link goes to the test conditions, including failures and recovery. The measurements describe individual trials.
+On **January 2, 2027**, two test accounts received different personal Sprites. Each ran a private search within its own library. The operators interrupted the callback path to test whether work would finish later without a browser. The [dedicated release record](specs/004-personal-sprites/evidence.md) includes the deployment, schedule changes, journal counts and remaining checks.
+
+| UTC | What happened | What it established |
+| --- | --- | --- |
+| 04:23–04:24 | Two accounts competed for one available Sprite. One activation succeeded. The other waited until a second resource became available. | Two distinct assignments. Repeating activation created no duplicate. |
+| 04:24 | The first owner received the wrong second recording. | Eight comparisons verified, zero matches. |
+| 04:25–04:26 | The correct angle arrived for both accounts while worker callbacks were denied. Both sessions ended. | Both immediate attempts failed. Neither published a result or switched to standard discovery. |
+| 04:30 and 04:31 | After callbacks were restored, temporarily staggered Fly automations ran. | Each scan reached six of eight windows. Repeated wakes in the same quarter-hour left progress unchanged. |
+| 04:47 and 04:54 | The original schedules completed the remaining windows. | **One private match per account at +1,990 ms**, within 10 ms of the +2,000 ms reference. The worker journals and the Machine agreed on 16 and 8 comparisons respectively. |
+| 04:59 | Both owners returned and played the result in desktop Chrome and Pixel 7 emulation. | One audible track per player. Observed player offsets were 2,003 ms and 1,997 ms. |
+
+This trial measured automatic discovery in two independent accounts. The operators supplied the meeting clips through authenticated clients. The [one-click sample and Home checks](tests/browser/dedicated.spec.ts) exercise the interface locally. Neither test establishes physical phone performance or a guaranteed completion time.
+
+### The public Sprite and the earlier event pilot
+
+- **Public wedding search.** In the [January 1 visitor run](specs/004-personal-sprites/evidence.md#public-sprite-and-account-checks--january-12-utc), Jo queued Garden camera and closed the tab 114 ms later. The Sprite produced one private review **18.41 seconds after queueing**, before anyone returned. The earlier wrong recording produced none. This was an immediate arrival check.
+- **Two-owner event pilot.** In a [separate scheduled trial](specs/004-personal-sprites/judge-run.md), the requester's Sprite advanced the search at 01:15 UTC and the contributor's compared sound at 01:20. An unauthorized preview was denied. After the owner shared the cut, withdrawal stopped playback in **205 ms** from confirmation. This measurement belongs to the pilot.
+
+### Partner and storage checks
+
+These observations come from earlier runs on December 31, 2026 and January 1, 2027. Each link describes the specific conditions.
 
 | Question | Observed result |
 | --- | --- |
@@ -303,12 +393,23 @@ npm run dev
 Open [127.0.0.1:4100](http://127.0.0.1:4100/) and choose **Try Countershot**. Keep the terminal running. The visitor workspace opens on a separate loopback origin. To make the setting persistent, put `COUNTERSHOT_DEV_PLANNER=local` in the ignored root `.env.local` file.
 
 - [Local planning](scripts/dev-planner.ts) uses deterministic window rules. Leave hosted planner credentials, production mode and storage overrides unset. [Local visitors](scripts/dev-demo.ts) use disposable Box and Pinecone implementations. Media decoding, matching, rendering and review still run.
-- The [launcher](scripts/dev.ts) also starts a paired development installation and a separate legacy sample. Accounts persist under `$HOME\.countershot\dev-workspaces`. Keep that directory private. Rebuild after source changes.
+- The [launcher](scripts/dev.ts) runs standard account discovery without provisioning a Fly Sprite. It also starts a paired development installation and a separate legacy sample. Accounts persist under `$HOME\.countershot\dev-workspaces`. Keep that directory private. Rebuild after source changes.
 - `npm start` uses the [workspace entry point](scripts/workspace.ts) and requires a configured private planner. Hosted setup and recovery are covered in [operations](docs/operations.md).
+
+### Exercise a dedicated worker locally
+
+Run these commands after the build. The integration suite launches local worker processes and uses a test inventory. The Playwright suite needs Chrome. Neither command provisions Fly resources.
+
+```powershell
+node --test dist/tests/integration/dedicated.test.js
+npx playwright test tests/browser/dedicated.spec.ts --workers=2
+```
+
+The [integration suite](tests/integration/dedicated.test.ts) covers two owners, a restart with the browser absent, expired dispatches, forged results, stale claims and removal. The [browser tests](tests/browser/dedicated.spec.ts) exercise consent, interrupted setup, retry, sample import, verified activity, pause, resume, removal and unavailable capacity on desktop and emulated phones.
 
 ### Reproduce a late arrival in your own library
 
-1. Choose **Create account**. For password signup, use at least 15 characters. Generate a single-use recovery code in **Account** and keep it somewhere private. There is no email reset for a password. A password change signs you out everywhere.
+1. Choose **Get my own Sprite** on the public site or **Create account** in local setup. For password signup, use at least 15 characters. Generate a single-use recovery code in **Account** and keep it somewhere private. There is no email reset for a password. A password change signs you out everywhere.
 2. Choose **Add my videos** and add [room-01.mp4](fixtures/cleared/room-01.mp4) alone. Turn on private discovery.
 3. Mark **10 s**, open **Find another angle**, name the wish and review the planning permission. Choose **Search my library → Keep looking**.
 4. Add [seat-01.mp4](fixtures/cleared/seat-01.mp4). Return to **Wishes**. The original question should now have a second angle. **Discoveries** also shows the automatically detected pair.
@@ -317,7 +418,7 @@ For a two-person rehearsal, use two fresh browser profiles on the same computer.
 
 ## Reproduce the result
 
-After building, run this focused check from the repository root. It reads the [same pinned inputs](server/demo/inputs.ts) as the visitor service. No browser, provider credentials or running server required.
+For the **public sample**, run this focused check from the repository root after building. It reads the [same pinned inputs](server/demo/inputs.ts) as the visitor service. No browser, provider credentials or running server required.
 
 ```powershell
 node --test --test-name-pattern="cleared discovery" dist/tests/integration/demo-service.test.js
@@ -340,6 +441,7 @@ A positive shift means the chosen instant occurs later on the second recording's
 
 | Behavior | Tests |
 | --- | --- |
+| Dedicated assignment, independent schedules and worker recovery | [Provisioning](tests/infra/personal-sprites.test.mjs) · [Coordinator](tests/integration/dedicated.test.ts) · [Setup and Home](tests/browser/dedicated.spec.ts) |
 | Connector permissions, changed grants and provider outages | [Gateway](tests/contract/demo-gateway.test.ts) · [Required planner](tests/integration/required-planner.test.ts) · [Pinecone](tests/contract/pinecone.test.ts) |
 | Session isolation, capacity, reset and stale responses | [Slots](tests/integration/demo-slots.test.ts) · [Browser journey](tests/browser/demo-entry.spec.ts) |
 | Searches that survive restart, import changes and export uncertainty | [Personal search](tests/integration/solo.test.ts) · [Box](tests/integration/owner-box.test.ts) · [Films](tests/integration/event-films.test.ts) |
@@ -349,6 +451,21 @@ A positive shift means the chosen instant occurs later on the second recording's
 
 Use `npm run verify:quick` during development. For a targeted change, run `npm run verify:affected -- --files server/events.ts,web/src/Events.tsx`. The [verification guide](docs/test-performance.md) covers browser prerequisites and the clean release suite. The active plan is [004 · Personal Sprites](specs/004-personal-sprites/plan.md). See the [implementation checklist](specs/004-personal-sprites/tasks.md) and [existing discovery architecture](specs/002-restore-discovery/plan.md).
 
-## License
+## Practical limits
 
-Countershot is licensed under the [MIT License](LICENSE).
+- Use normal-speed H.264 MP4 files under 30 MiB each, with AAC for sound. The [account library](server/personal-library.ts) holds 128 MiB. Convert MOV and HEVC before importing.
+- Shared music or repeated sounds can support several alignments. A timing match alone cannot tell whether the other camera caught the reaction you wanted.
+- Shared playback relies on short, renewable permissions. Revocation stops future access. It cannot recall buffered footage, screen recordings or an independently authorized Box copy.
+- The account service processes originals. Server operators can access stored files and backups can outlive active-library deletion. See [privacy](docs/privacy.md) and [managed storage](docs/operations.md#managed-account-storage).
+
+## Footage and license
+
+Countershot's software is licensed under the [MIT License](LICENSE). The recordings have separate permissions.
+
+| Footage | Source and edits |
+| --- | --- |
+| Personal Sprite meeting sample | [AMI Meeting Corpus, ES2011a](fixtures/cleared/manifest.json), University of Edinburgh, Idiap and TNO. Staged meeting excerpts trimmed and amplified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| Balloon reveal | *Baby Vazquez Gender Reveal* by The Raging Yoni-Hawk. [Parents](https://www.youtube.com/watch?v=fi6G7q2lTP0) and [family](https://www.youtube.com/watch?v=r5eKwq94piI) cameras. |
+| Wedding | *First Look* by Xuanami. [First camera](https://www.youtube.com/watch?v=fNvoJVP3lb4) and [garden camera](https://www.youtube.com/watch?v=viaZDZv3dcU). A posed first look. |
+
+The [reveal](fixtures/reveal/manifest.json) and [party and wedding](fixtures/party/manifest.json) excerpts are used with permission. Edits include trimming, scaling, adjusted volume, timed captions and brief muted passages. The permissions for these recordings do not extend to downstream reuse or external transcription. See [interface credits](web/DESIGN.md) for the other assets.

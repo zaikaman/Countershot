@@ -25,8 +25,10 @@ export function SharedViews({
   client,
   announce,
   watchAsRecipient,
+  afterRevocation,
 }: {
   watchAsRecipient?: React.ReactNode;
+  afterRevocation?: React.ReactNode;
   client: CountershotClient;
   announce: (message: string) => void;
 }) {
@@ -136,6 +138,7 @@ export function SharedViews({
           </li>
         ))}
       </ul>
+      {!error && items.length > 0 && items.every(item => item.status === 'revoked') && afterRevocation}
     </section>
   );
 }

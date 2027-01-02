@@ -1,5 +1,7 @@
 /** Source clock throughout. A frame at t in the source is at t + offsetMs in the other view. */
 export interface SoloMatch {
+  /** Completed sound comparisons for a prepared visitor scan. No personal Sprite receipt. */
+  sampleComparisons?: number;
   /** Automatic discovery whose playable range spans several verified windows. */
   joined?: true;
   /** Approximate agreement only. Never expose a camera timestamp. */
