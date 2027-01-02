@@ -4,6 +4,24 @@
 
 The new test uses two independent local Node processes, distinct journals and a loopback account writer. A simulated billing hold interrupted the cleared AMI scan after three verified pages. After worker and coordinator restart, the other worker could not advance it. The assigned worker completed eight pages total and one match without a browser. A repeated wake did not repeat the scan. The installer uses simulated API responses. No new hosted resource, deployment, charge, physical phone check or live schedule is claimed.
 
+The historical T023 public release, T024 event proof and shared release below remain independent observations. T025 was superseded without activation. Leave the single-use pilot closed. [T031–T037](tasks.md#dedicated-release-gates) require independent live evidence.
+
+**Local V5 coverage.** Playwright in desktop Chrome and Pixel 7 emulation exercised an unchecked permission, setup across reload, lost acknowledgement, retry on the same journal, meeting discovery, pause, resume, removal, explicit standard discovery and a second registration with no capacity. Reviewed the rendered form at 1280 and 390 pixels wide. The original browser case also checks the narrow layout, credits keyboard return, corrupt input and duplicate prevention.
+
+The local integration suite round-tripped the projection, preserved legacy counts and matches, rejected guest and over-cap requests, reopened the writer disabled, restored dispatch with the same agent and replaced a test signing key on disk. The old key failed against the current generation. Revoking permission, account-row deletion or expiry during a dispatch rejected its evidence. These were isolated local database and process checks. They do not prove managed production migration, provider deletion, live proxy rotation or hosted rollback.
+
+**Verification scope.** `npm run verify:affected -- --files` received the 31 changed paths below. The first attempt caught an undeclared global in the new infrastructure test. The corrected full selection passed in 398.85 seconds, including 76 unit, 84 contract, 161 integration, the infrastructure suite and 128 browser checks. Additional local revocation, rotation and recovery assertions were run separately and included in the clean release candidate. Two offline bundle runs produced `f7c09c7a6791663d82a59697ad3dd5a6dd7adf8a464d560487930292cf51e44b`. Rebuild and verify on the authorized release host.
+
+**Clean local release.** On January 2, 2027 from 03:22:09 to 03:31:27 UTC, one `npm run verify:release` on `6dd7032f238570922fabcd70f9b836538cc9732e` passed all **480 checks**. Unit 76, infrastructure 30 (11 Node plus 19 Pester), contract 84, integration 162 and Chrome 128. Both 64-case browser partitions passed coverage verification. Zero failures, skips or flaky results. Dependencies, builds, types and lint passed. The 481-input snapshot SHA-256 was `640AFA456A62CDAF89B24CE251F79742B0645774F44885E7C975EA80C3F33E78`. Only feature documents changed afterwards. The release excludes live providers, physical devices, held-out scoring, publication and optional container checks.
+
+### Files changed for the dedicated candidate
+
+- **Worker and coordinator** `scripts/personal-sprite.ts`, `scripts/workspace.ts`, `server/personal-agent/README.md`, `server/personal-agent/dedicated-protocol.ts`, `server/personal-agent/dedicated-worker.ts`, `server/personal-agent/dedicated.ts`, `server/solo.ts`, `server/workspaces.ts`, `shared/solo.ts`
+- **Operator tooling** `infra/owner-sprites.mjs`, `infra/personal-sprites.mjs`
+- **Account UI** `web/src/Account.tsx`, `web/src/Solo.tsx`, `web/src/dashboard.css`, `web/src/workspace.ts`
+- **Verification** `scripts/affected.ts`, `tests/browser/dedicated.spec.ts`, `tests/infra/personal-sprites.test.mjs`, `tests/integration/dedicated.test.ts`, `tests/support/personal-inventory.ts`, `tests/support/personal-service.ts`
+- **Documentation** `README.md`, `docs/operations.md`, `docs/release-audit.md`, `specs/004-personal-sprites/contracts/owner.md`, `specs/004-personal-sprites/data-model.md`, `specs/004-personal-sprites/evidence.md`, `specs/004-personal-sprites/plan.md`, `specs/004-personal-sprites/quickstart.md`, `specs/004-personal-sprites/spec.md`, `specs/004-personal-sprites/tasks.md`
+
 ## Open personal discovery · January 2 UTC
 
 [Create an account](https://countershot.fly.dev/signup) · [Personal setup and sample](judge-run.md) · [Controls and expiry](../../docs/operations.md#open-personal-discovery)

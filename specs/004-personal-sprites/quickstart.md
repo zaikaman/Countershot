@@ -4,6 +4,10 @@
 
 Use the [dedicated worker runbook](../../server/personal-agent/README.md#dedicated-library-workers) for this candidate. Run `node infra/personal-sprites.mjs` without arguments for the safe offline digest. The event commands below apply only to the historical trial.
 
+### Prompt for a separately authorized deployment pass
+
+> Continue Countershot feature 004 on D:\Countershot main. Use PowerShell with full command names and Taste for UI work. Confirm a clean tree and verify that the candidate matches the release inputs recorded in specs/004-personal-sprites/evidence.md. Read tasks.md T031–T037, server/personal-agent/README.md and docs/operations.md. Keep T025 closed and both historical pairs isolated. Preserve the account Machine, one managed writer, media, grants, visitor pairing, callbacks and provider ceilings. Check current approved scope, operator, spend, expiry, backup and rollback identity before changes. Within explicit authority, prepare clean inventory, verify identity, private service, egress, pre-existing cap and worker hashes, stage disabled, verify migration, then enable only the approved capacity. Prove distinct agents, a real browser-closed scheduled match, wrong input denial, pause, resume, revocation and withdrawal. Treat push, spending, rotation, rollback, erasure and destruction as separate permissions. Never raise limits, reuse a disk or retry uncertain creation. Do not reveal secrets or personal data. Record redacted UTC receipts and leave every unverified task open. Report remaining blockers and the next safe action.
+
 ## Private worker installation notes · January 2 UTC
 
 The trial consumed the one-event reservation. Keep its state files and operator approvals private. Never start a fresh reservation over existing bindings. The consent record for each role references the same adult operator controlling two test identities, the approved media hashes, one event revision, one wish, peer landmark processing and expiry. Do not infer any other person's approval.

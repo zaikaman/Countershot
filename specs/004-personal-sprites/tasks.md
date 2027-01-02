@@ -9,8 +9,9 @@
 | Integrator | T001, then T020–T022 once each dependency is ready | One writer on main. Keep the demo independently releasable |
 | Helium xHigh | T002 → T004–T008 | Public Sprite entry, visitor proof and approved historical walkthrough |
 | GPT-6.3 Astra High | T003 → T009–T019 | Owner enrollment, autonomous work, scoped matching and denial tests |
-| Operator with explicit approval | T023–T026 | Separate live decisions for public entry and private pilot |
-| After the competition | T027–T030 | Self-service owner provisioning |
+| Historical release | T023–T024, T026 | Public entry and single-use event proof. T025 superseded |
+| Local implementation | T027–T030 | Self-service opt-in and one dedicated Sprite per owner |
+| Operator with explicit approval | T031–T037 | Dedicated release and independent live verification still open |
 
 **Rules.** PowerShell, full names, no rg. Apply Taste for UI implementation and review. [P] means independent after the prerequisites below. No shared edits, unapproved cloud calls, outreach, spending, push, deployment, public access or resource deletion. Production main can deploy. Use permission-cleared inputs and correct provenance. Never mark a hosted task complete with simulated evidence.
 
@@ -76,7 +77,9 @@ T020–T024 and T026 describe the [verified historical releases](evidence.md). T
 - [x] T029 [US4] Implement verified-owner enrollment with reservations, idempotent creation and cleanup in `server/personal-agent/dedicated.ts` and `server/workspaces.ts`. Reuse pilot packaging in a separate operator tool. (FR-002, FR-009, FR-010)
 - [x] T030 [US4] Apply Taste in `web/src/Account.tsx` for explicit self-service controls and true status. Check the local opt-in and recovery controls on desktop and phone. (FR-008, FR-010)
 
-**Bounded implementation.** The browser cases cover registration, unchecked permission, activation, corrupt second clip, repair, duplicate prevention, automatic match, pause, resume and removal. Waiting behind two simultaneous checks and a worker billing hold are covered in integration. The new browser test covers unavailable capacity. [Enrollment](../../server/personal-agent/enrollment.ts) and [Account](../../web/src/Account.tsx) implement account opt-in without issuing any infrastructure credentials to users. The dedicated option binds clean inventory once per owner. Live rollout, actual scheduled wakes, rotation, provider retirement and hosted rollback remain open. See [evidence](evidence.md).
+**Local V5 implementation.** The browser cases cover registration, unchecked permission, activation, corrupt second clip, repair, duplicate prevention, automatic match, pause, resume and removal. Waiting behind two simultaneous checks and a worker billing hold are covered in integration. The new browser test covers unavailable capacity. [Dedicated enrollment](../../server/personal-agent/dedicated.ts) and [Account](../../web/src/Account.tsx) implement account opt-in without issuing any infrastructure credentials to users. The dedicated option binds clean inventory once per owner. Live rollout, actual scheduled wakes, rotation, provider retirement and hosted rollback remain open. See [evidence](evidence.md).
+
+**T022 rerun for Phase 7.** [The local candidate](evidence.md#dedicated-library-extension--local-only) passed affected verification and the clean release check on January 2, 2027. T027–T030 cover local work. Their hosted acceptance criteria remain below.
 
 ### Dedicated release gates
 
