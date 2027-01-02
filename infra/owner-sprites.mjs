@@ -12,13 +12,14 @@ function requireSafe(ok) {
   if (!ok) throw Error('Owner operation refused');
 }
 
-export async function artifact() {
-  const build = await rolldown({ input: 'scripts/owner-agent.ts', platform: 'node' });
+export async function artifact(discovery = false) {
+  const input = discovery ? 'scripts/discovery-sprite.ts' : 'scripts/owner-agent.ts';
+  const build = await rolldown({ input, platform: 'node' });
   try {
     const { output } = await build.generate({ format: 'esm', sourcemap: false });
     const [chunk] = output;
     const allowed = [
-      'scripts/owner-agent.ts',
+      input,
       'server/personal-agent/worker.ts',
       'server/personal-agent/protocol.ts',
       'server/agent/policy.ts',
@@ -34,7 +35,7 @@ export async function artifact() {
         chunk.imports.every((id) => id.startsWith('node:')),
     );
     const files = {
-      'owner.mjs': Buffer.from(chunk.code.replaceAll('\r\n', '\n')),
+      [discovery ? 'discovery.mjs' : 'owner.mjs']: Buffer.from(chunk.code.replaceAll('\r\n', '\n')),
       'thresholds.json': Buffer.from(
         fs.readFileSync('server/media/thresholds.json', 'utf8').replaceAll('\r\n', '\n'),
       ),
@@ -71,6 +72,28 @@ const config = {
   ephemeral_disk: false,
 };
 const privateUrl = { auth: 'sprite', private_access: 'admins' };
+// Judge accounts are assigned only preinstalled workers. This offline template
+// contains no Fly credentials and the coordinator never receives creation rights.
+export function discoveryPlan(name, operation, index, digest) {
+  requireSafe(/^cs-judge-[0-9a-f]{16}$/.test(name) && uuid(operation) && [0,1].includes(index) && isSha(digest));
+  const cwd = '/home/sprite/cs-discovery';
+  const verify = 'cd ' + cwd + ' && echo "' + digest + '  sums" | sha256sum -c --status && sha256sum -c --status sums';
+  const start = verify + ' && exec env -i NODE_EXTRA_CA_CERTS=/.fly/run/egress/extra-ca.pem ' +
+    '/home/sprite/.local/bin/node --max-old-space-size=256 discovery.mjs';
+  return {
+    create:{name,labels:['cs-op='+operation],start:false,services:{},url_settings:privateUrl,config},
+    limit:{spend_limit:{amount_cents:150}},
+    policy:{rules:[{domain:new URL(origin).hostname,action:'allow',methods:['POST'],paths:['/internal/discovery/tick']}]},
+    cwd,verify,
+    service:{process:{argv:['/bin/sh','-ec',start],cwd}, endpoint:{port:8080,protocol:'http'},restart:'always'},
+    automation:{
+      enabled:false,
+      when:{type:'cron',expression:(index ? '7,22,37,52' : '2,17,32,47')+' * 2-16 1 *',timezone:'UTC'},
+      action:{type:'exec',timeout:105,after:'sleep_if_woken',argv:['/bin/sh','-ec',start+' tick']},
+    },
+  };
+}
+
 const states = {
   install: ['provisioning'],
   resume: ['active'],

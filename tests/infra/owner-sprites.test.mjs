@@ -3,10 +3,26 @@ import process from 'node:process';
 import test from 'node:test';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { artifact, operate, plan } from '../../infra/owner-sprites.mjs';
+import { artifact, operate, plan, discoveryPlan } from '../../infra/owner-sprites.mjs';
 
 const sha = (v) => createHash('sha256').update(v).digest('hex');
 const asset = await artifact();
+
+test('isolated judge package and private service plan keep administration outside the app', async () => {
+  const bundle = await artifact(true);
+  assert.deepEqual(Object.keys(bundle.files), ['discovery.mjs','thresholds.json']);
+  assert.notEqual(bundle.digest,asset.digest);
+  assert.doesNotMatch(bundle.files['discovery.mjs'].toString(), /process\.env|api\.sprites\.dev|node:sqlite|node:child_process/);
+  const build = (index) => discoveryPlan('cs-judge-'+randomBytes(8).toString('hex'),randomUUID(),index,bundle.digest);
+  const first = build(0);
+  assert.equal(first.create.url_settings.auth,'sprite');
+  assert.equal(first.limit.spend_limit.amount_cents,150);
+  assert.equal(first.automation.enabled,false);
+  assert.notEqual(first.automation.when.expression,build(1).automation.when.expression);
+  assert.deepEqual(first.policy.rules[0].paths,['/internal/discovery/tick']);
+  assert.throws(()=>build(2));
+  assert.throws(()=>discoveryPlan('countershot-demo',randomUUID(),1,bundle.digest));
+});
 const tokens = [0, 1].map(() => randomBytes(32).toString('base64url'));
 function fixture(now = Date.now()) {
   return {

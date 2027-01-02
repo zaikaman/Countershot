@@ -7,6 +7,13 @@ export type Friend = {
   pending: number | null;
 };
 export type Profile = {
+  sprite?: {
+    state: 'active'|'paused'|'removed'|'expired'|'available'|'waiting';
+    checked: number;
+    verified: number;
+    failed: boolean;
+    expires: number;
+  };
   authKit?: 'linked'|'available';
   passwordless?: boolean;
   guest?: { email: string; notices: boolean; mail: boolean };

@@ -14,6 +14,7 @@ import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.
 import { groupSharing } from './group-sharing.js';
 import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
+import { enrollment, type Enrollment, type Pool } from './personal-agent/enrollment.js';
 import { soloService } from './solo.js';
 import { eventService } from './events.js';
 import type { Pilot } from './personal-agent/bindings.js';
@@ -62,6 +63,7 @@ export function createWorkspaces(
   wakeToken?: string,
   partners: Partners = {},
   ownerPilot?: Pilot,
+  discoveryPool?: Pool,
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');
@@ -122,8 +124,10 @@ export function createWorkspaces(
     ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
     : undefined;
   const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
+  let discovery: Enrollment | undefined;
   const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
-    speechDrafts(db, partners.speech, complete));
+    speechDrafts(db, partners.speech, complete), user => discovery?.delegate(user));
+  if (discoveryPool) discovery = enrollment(db, discoveryPool);
   const history = auditHistory(db, partners.audit);
   const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot,paused);
   const films = box && boxConfig?.exports
@@ -237,6 +241,18 @@ export function createWorkspaces(
   app.enable('strict routing');
   app.disable('x-powered-by');
   app.use(noStoreHeaders);
+  if (discovery) app.post('/internal/discovery/tick', async (req,res) => {
+    if (closing || req.headers.host !== address.host || req.originalUrl !== '/internal/discovery/tick' ||
+        ['origin','cookie','sec-fetch-site','referer','transfer-encoding'].some(k=>k in req.headers) ||
+        req.get('content-length') !== '0')
+      throw new ApiError('forbidden','Access denied.','Check service authorization.');
+    const user = discovery!.wake(req.get('authorization') ?? '');
+    if (user) {
+      limit('discovery:'+user, 2);
+      await solo.checkOwner(user);
+    }
+    res.sendStatus(204);
+  });
   if (events.agent) app.use('/internal/owner-agent', events.agent.router(address.host,limit));
   app.post(
     '/internal/reconcile',
@@ -784,6 +800,7 @@ export function createWorkspaces(
         partner: list.find((m) => m.id === id)?.partner ?? null,
         welcomed: !!me.welcomed,
         hasRecovery: !!me.recovery,
+        ...(discovery && !guest && !scope && {sprite: discovery.status(user)}),
         ...(!guest && !credential(user) && { passwordless: true }),
         ...(kit && {authKit:db.prepare('SELECT 1 FROM workos_identities WHERE username=?').get(user) ? 'linked' : 'available'}),
         ...(guest && { guest: { email: guest.email, notices: !!guests.profile(user)?.notices, mail: !!mail } }),
@@ -816,6 +833,15 @@ export function createWorkspaces(
         throw new ApiError('forbidden', 'This is a guest account.', 'Use your email link to sign in.');
       if (scope && !['consent', 'mutual', 'invite', 'cancel'].includes(String(action)))
         throw new ApiError('forbidden', 'This action requires your account.', 'Open account settings.');
+      if (action === 'sprite' && discovery) {
+        if (!credential(user) && !db.prepare('SELECT 1 FROM workos_identities WHERE username=?').get(user))
+          throw new ApiError('forbidden','A registered account is required.','Sign in again.');
+        const {current, enabled} = assertExactKeys(body,['action','current','enabled']);
+        limit('sprite-settings:'+user, 8);
+        discovery.change(user,current,enabled);
+        solo.queue();
+        return res.json(profile());
+      }
       if (action === 'welcome') db.prepare('UPDATE accounts SET welcomed=1 WHERE username=?').run(user);
       else if (!setupHash && action === 'preview') {
         const from = sender(body.invite, user);

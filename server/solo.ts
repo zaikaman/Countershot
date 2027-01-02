@@ -51,6 +51,7 @@ export function soloService(
   preparedScan?: { sourceDigest: string; window: { startMs: number; instantMs: number; endMs: number } },
   externalWake = false,
   speech?: ReturnType<typeof import('./integrations/deepgram.js').speechDrafts>,
+  delegation?: import('./personal-agent/enrollment.js').Enrollment['delegate'],
 ) {
   if (model) {
     if (!model.provider || !model.relay || model.mode !== 'relay' || !model.model)
@@ -207,6 +208,7 @@ export function soloService(
     const current = job(user);
     if (!current || current.failures >= 3 || current.due > clock()) return;
     const { corpus, guard, load } = snapshot(user, undefined, lease);
+    const delegate = delegation?.(user);
     const fresh = current.corpus === corpus;
     const todo = wishes(user).filter(
       (w) => w.wish.status === 'waiting' && w.corpus !== corpus && Date.parse(w.wish.deadlineAt) > clock(),
@@ -271,10 +273,10 @@ export function soloService(
         try {
           active();
           const eligible = candidates(source);
-          answer = await findAngle(source, eligible, window, active, clock);
+          answer = await findAngle(source, eligible, window, active, clock, undefined, delegate);
           active();
           expanded = !!focused && (answer.status === 'miss' || answer.status === 'weak');
-          if (expanded) answer = await findAngle(source, eligible, wish, active, clock);
+          if (expanded) answer = await findAngle(source, eligible, wish, active, clock, undefined, delegate);
           active();
           if (answer.status === 'miss' && hasEditAt(source, wish.instantMs))
             answer = { status: 'copy' as const, match: null };
@@ -337,7 +339,7 @@ export function soloService(
         // camera through the same private index and acceptance checks as a fresh selection.
         const source = entries.find((entry) => entry.video.sha256 === preparedScan.sourceDigest);
         if (source) {
-          const result = await findAngle(source, candidates(source), preparedScan.window, guard, clock);
+          const result = await findAngle(source, candidates(source), preparedScan.window, guard, clock, undefined, delegate);
           guard();
           if (result.status === 'incomplete') throw busy();
           if (result.match) matches.push(result.match);
@@ -361,6 +363,7 @@ export function soloService(
                 guard,
                 clock,
                 read,
+                delegate,
               );
               guard();
               if (result.status === 'incomplete') throw busy();
@@ -429,7 +432,9 @@ export function soloService(
     again = false;
   const scheduled = new Set<string>();
   async function reconcile(lease: Lease) {
-    const user = lease.subject;
+    await checkOwner(lease.subject, lease);
+  }
+  async function checkOwner(user: string, lease?: Lease) {
     if (pending || stopping || scheduled.has(user)) return;
     scheduled.add(user);
     try {
@@ -739,6 +744,7 @@ export function soloService(
     queue,
     state,
     reconcile,
+    checkOwner,
     tick,
     async stop() {
       stopping = true;

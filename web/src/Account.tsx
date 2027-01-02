@@ -230,6 +230,11 @@ export function Welcome({
                   Continue to Account
                 </button>
               ) : invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
+              {profile.sprite?.state === 'available' && (
+                <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
+                  Set up my Sprite
+                </button>
+              )}
               {ask && <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish('recordings')}>Add my videos</button>}
             <button
               disabled={busy}
@@ -246,6 +251,88 @@ export function Welcome({
         </div>
       </main>
     </div>
+  );
+}
+
+function PersonalSprite({ sprite, client, refresh }: {
+  sprite: NonNullable<Profile['sprite']>;
+  client: CountershotClient;
+  refresh: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState('');
+  const {state, checked, verified, failed} = sprite;
+  const claimed = ['active','paused','waiting'].includes(state);
+  const activate = state === 'available' || state === 'removed' || state === 'paused' || (state === 'active' && failed);
+  async function change(current: string, form?: HTMLFormElement) {
+    if (pending) return;
+    setPending(true);
+    setError('');
+    try {
+      const input = form && new FormData(form);
+      await client.request('/api/account', {
+        method: 'POST',
+        body: { action: 'sprite', current, ...(input && { enabled: input.has('permission') }) },
+      });
+      form?.reset();
+      setConfirm(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ClientApiError ? err.message + ' ' + err.action : 'Couldn’t check your Sprite. Refresh Account.');
+    } finally {
+      setPending(false);
+    }
+  }
+  const until = new Date(sprite.expires).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+  return (
+    <form id="personal-sprite" aria-busy={pending} onSubmit={e => {
+      e.preventDefault();
+      if (activate && !confirm) void change('activate',e.currentTarget);
+    }}>
+      <h2><Icon name="discover" /> Personal Sprite</h2>
+      <p role="status">{pending ? 'Saving Sprite settings…' : {
+        available: 'Find another angle automatically, even after you close this tab.',
+        active: failed ? 'Comparison interrupted. Retry or pause your Sprite.' : 'Active · Private discovery is on.',
+        paused: 'Paused · Your Sprite is off.',
+        waiting: 'Both Sprites are busy. Your check will start automatically.',
+        removed: 'Sprite access removed. Standard discovery is available.',
+        expired: 'The judging period has ended. Standard discovery is available.',
+      }[state]}</p>
+      {claimed && checked > 0 && <p className="cs-hint">{verified} verified sound {verified === 1 ? 'comparison' : 'comparisons'} · Last checked {new Date(checked).toLocaleString()}</p>}
+      {(state === 'active' || state === 'waiting') && !failed && <>
+        <p>Use two videos that heard the same sound. Your Sprite checks for new angles automatically until {until}.</p>
+        <div className="sprite-actions">
+          <a className="next-link" href="#recordings">Add videos</a>
+          <a className="next-link" href="#discoveries">View discoveries</a>
+          <button type="button" className="cs-quiet" disabled={pending} onClick={refresh}>Refresh status</button>
+        </div>
+      </>}
+      {activate && !confirm && <>
+        <p>Until {until}, a Fly Sprite can compare sound patterns from your current and future videos for matches and saved wishes. Videos and sampled frames stay with Countershot.</p>
+        <p className="cs-hint">Two Sprites take turns checking private libraries. Each checks one account at a time and saves only a count and time.</p>
+        <label className="sprite-permission"><input name="permission" type="checkbox" required />
+          Turn on private discovery and let my Sprite compare sound patterns. Only I can see my matches.
+        </label>
+        <button className="cs-button cs-button--primary" disabled={pending}>
+          {state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : 'Retry comparison'}
+        </button>
+      </>}
+      {claimed && <>
+        <p className="cs-hint">When Sprite access stops, standard discovery can continue. Turn it off in Discoveries to clear stored patterns, results and wishes.</p>
+        {confirm && <p role="alert">Stop Sprite checks for this account? You can opt in again.</p>}
+        <div className="sprite-actions">
+          {confirm ? <>
+            <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => setConfirm(false)}>Cancel</button>
+            <button type="button" className="cs-quiet" disabled={pending} onClick={() => void change('remove')}>Confirm removal</button>
+          </> : <>
+            {state !== 'paused' && <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => void change('pause')}>Pause Sprite</button>}
+            <button type="button" className="cs-quiet" disabled={pending} onClick={() => setConfirm(true)}>Remove Sprite</button>
+          </>}
+        </div>
+      </>}
+      {error && <p className="cs-alert" role="alert">{error}</p>}
+    </form>
   );
 }
 
@@ -325,6 +412,7 @@ export function Account({
     <section className="account-settings">
       <h1>Account</h1>
       <p className="cs-hint auth-state"><Icon name="person" /> Signed in as {profile.guest?.email ?? '@'+session.username}</p>
+      {profile.sprite && <PersonalSprite sprite={profile.sprite} client={client} refresh={refresh} />}
       {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
         <h2><Icon name="mail" /> Sign in with an email code</h2>
         <p>Choose “Email sign-in code” in WorkOS to verify {profile.guest ? 'your guest email' : 'your email'}. You can still sign in the usual way.</p>

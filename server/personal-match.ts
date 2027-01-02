@@ -168,6 +168,7 @@ export async function findAngle(
   guard: () => void,
   clock = Date.now,
   read = extractPcmWindow,
+  delegate?: (page: import('./personal-agent/protocol.js').Page, guard: () => void) => Promise<BatchComparisonResult>,
 ): Promise<Pick<SoloResult, 'status' | 'match'>> {
   const queryLandmarks = await queryFeatures(source.video, window, read);
   guard();
@@ -176,7 +177,7 @@ export async function findAngle(
   const batches: BatchComparisonResult[] = [];
   for (const page of check.pages) {
     guard();
-    batches.push(await comparePage(page));
+    batches.push(await (delegate ? delegate(page, guard) : comparePage(page)));
   }
   guard();
   return check.finish(batches, clock);

@@ -586,7 +586,7 @@ export function Solo({
     <>
       <ul className="cs-facts">
         <li><Icon name="sound" /><span>Compare sound and timing across current and future videos. Sampled frames help rule out copies.</span></li>
-        <li><Icon name="lock" /><span>Only you see matches. Patterns stay on this server until you remove the video or turn discovery off.</span></li>
+        <li><Icon name="lock" /><span>Only you see matches. Patterns are stored on this server until you remove the video or turn discovery off. An optional personal Sprite can compare them with your permission.</span></li>
       </ul>
       {enable}
     </>
