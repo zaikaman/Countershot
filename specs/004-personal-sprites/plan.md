@@ -2,6 +2,10 @@
 
 **004 · main · 2027-01-02** · [Spec](spec.md) · [Tasks](tasks.md) · [Parallel prompts](handoff.md)
 
+## Dedicated extension
+
+Keep the single managed writer. The [operator installer](../../infra/personal-sprites.mjs) prepares clean Sprites separately because labelled creation and spend administration exceed the authority of the public app. [Dedicated enrollment](../../server/personal-agent/dedicated.ts) assigns a prepared resource once, including across restart. Its scheduled wake checks its own due queue. Immediate arrivals and saved checks use the same authenticated worker and existing solo checkpoints. See [operating instructions](../../server/personal-agent/README.md#dedicated-library-workers). The event pilot below stays closed.
+
 ## Summary
 
 Keep the account Machine as coordinator and sole managed writer. Move the decision to advance a saved event wish and the CPU work of comparing sound into separate owner Sprites. Make the existing visitor Sprite the public competition entry. Prove two consenting owners first. Automate enrollment later.

@@ -1,5 +1,9 @@
 # 004 deployment and integration evidence
 
+## Dedicated library extension · local only
+
+The new test uses two independent local Node processes, distinct journals and a loopback account writer. A simulated billing hold interrupted the cleared AMI scan after three verified pages. After worker and coordinator restart, the other worker could not advance it. The assigned worker completed eight pages total and one match without a browser. A repeated wake did not repeat the scan. The installer uses simulated API responses. No new hosted resource, deployment, charge, physical phone check or live schedule is claimed.
+
 ## Open personal discovery · January 2 UTC
 
 [Create an account](https://countershot.fly.dev/signup) · [Personal setup and sample](judge-run.md) · [Controls and expiry](../../docs/operations.md#open-personal-discovery)

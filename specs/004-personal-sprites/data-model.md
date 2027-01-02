@@ -1,5 +1,11 @@
 # State and recovery
 
+## Dedicated library records
+
+The managed projection includes `personal_sprites` and `personal_keys`. A unique resource, operation, endpoint hash, agent and key verifier plus a partial unique owner index prevent duplicate live ownership. The writer retains old key verifiers and consumed resources through rotation, removal and account deletion. Deletion nulls the owner and queues retirement. Setup, pause and removal reconcile signed journal transitions by generation. A failed setup is retried on the same reservation. Authorization checks effective expiry even while asleep. Only verified replies advance the receipt, verified count and timestamp. The solo job still owns its cursor, wishes and matches. Existing shared records stay in place with active leases paused and detached on upgrade.
+
+## Event pilot
+
 Add only pilot state to the account store through `server/store/database.ts` and the managed projection. Test old installation → additive upgrade → compatible rollback → reopen. Keep pre-pilot data and active sessions intact. Never copy a customer store into a Sprite.
 
 | Record | Minimum data and constraints | Lifecycle |

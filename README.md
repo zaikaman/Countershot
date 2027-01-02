@@ -16,11 +16,11 @@
 
 Countershot is a personal video discovery agent. The signup-free sample runs on a shared **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
 
-**Try a personal Sprite without bringing footage.** [Create an account](https://countershot.fly.dev/signup), choose **Set up my Sprite**, read the permission and select **Activate my Sprite**. Choose **Try two sample videos**. When the two meeting angles appear in **Matching moments**, choose **Show both sides**. Look in **Account** for the verified comparison count. No invitation or judge code is needed.
+**Try a personal Sprite without bringing footage, when enrollment is open.** [Create an account](https://countershot.fly.dev/signup), choose **Set up my Sprite**, read the permission and select **Activate my Sprite**. Choose **Try two sample videos**. When the two meeting angles appear in **Matching moments**, choose **Show both sides**. Look in **Account** for the verified comparison count. No invitation or judge code is needed.
 
 You can also add your own videos of the same moment. Returning users can start in **Account → Personal Sprite**.
 
-Two private Fly Sprites take turns comparing sound patterns for registered accounts through January 15. Each handles one account at a time. The account Machine checks the results and keeps permissions, reviews and playback separate. The [earlier two-owner event trial](specs/004-personal-sprites/judge-run.md) used a different pair of dedicated Sprites. That trial is closed.
+The [January shared-worker release](specs/004-personal-sprites/evidence.md) used two private Fly Sprites for registered accounts. The new [dedicated option](docs/operations.md#dedicated-personal-sprites) is a local release candidate. With approved capacity, each owner who opts in gets a clean private Sprite with its own disk, credential and 15-minute schedule. It checks sound patterns for that library and saved wishes. The account Machine independently verifies results and controls storage, review and playback. A removed Sprite never goes to a different owner. The [earlier two-owner event trial](specs/004-personal-sprites/judge-run.md) used a different pair of dedicated Sprites. That trial is closed.
 
 [![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot-demo-2qpm.sprites.app/)
 

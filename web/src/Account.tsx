@@ -238,6 +238,11 @@ export function Welcome({
                   Continue to Account
                 </button>
               ) : invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
+              {profile.sprite?.dedicated && profile.sprite.state === 'waiting' && (
+                <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
+                  Check Sprite availability
+                </button>
+              )}
               {profile.sprite?.state === 'available' && (
                 <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
                   Set up my Sprite
@@ -274,8 +279,16 @@ function PersonalSprite({ sprite, client, refresh }: {
   const [loading, setLoading] = useState('');
   const transfer = useRef<AbortController | null>(null);
   useEffect(() => () => transfer.current?.abort(), []);
-  const claimed = ['active','paused','waiting'].includes(state);
-  const activate = state === 'available' || state === 'removed' || state === 'paused' || (state === 'active' && failed);
+  const dedicated = !!sprite.dedicated;
+  const setup = state === 'provisioning' || state === 'retiring';
+  useEffect(() => {
+    if ((!setup && !sprite.checking) || pending || confirm) return;
+    const timer = setInterval(refresh, state === 'retiring' ? 5000 : 2000);
+    return () => clearInterval(timer);
+  }, [setup, state, sprite.checking, pending, confirm, refresh]);
+  const claimed = ['active','paused','failed','provisioning'].includes(state) || (!dedicated && state === 'waiting');
+  const activate = state === 'available' || (state === 'removed' && sprite.canActivate !== false) ||
+    state === 'paused' || state === 'failed' || (state === 'active' && failed);
   async function change(current: string, form?: HTMLFormElement) {
     if (pending) return;
     setPending(true);
@@ -284,7 +297,7 @@ function PersonalSprite({ sprite, client, refresh }: {
       const input = form && new FormData(form);
       await client.request('/api/account', {
         method: 'POST',
-        body: { action: 'sprite', current, ...(input && { enabled: input.has('permission') }) },
+        body: { action: 'sprite', current, ...(input && { enabled: input.has('permission') }), ...(current==='standard' && {enabled:true}) },
       });
       form?.reset();
       setConfirm(false);
@@ -313,12 +326,16 @@ function PersonalSprite({ sprite, client, refresh }: {
     }
   }
   const interrupted = state === 'active' && failed;
-  const canAdd = (state === 'active' || state === 'waiting') && !failed;
+  const canAdd = (state === 'active' || (!dedicated && state === 'waiting')) && !failed;
   const status = {
     available: '',
-    active: interrupted ? 'Check interrupted' : 'Active',
+    active: interrupted ? 'Check interrupted' : sprite.checking ? 'Checking for matching moments' :
+      dedicated ? 'Your Sprite is ready' : 'Active',
+    provisioning: 'Setting up your Sprite',
+    failed: 'Setup interrupted',
+    retiring: 'Removing your Sprite',
     paused: 'Paused',
-    waiting: 'Queued',
+    waiting: dedicated ? 'Unavailable' : 'Queued',
     removed: 'Access removed',
     expired: 'Access expired',
   }[state];
@@ -332,7 +349,7 @@ function PersonalSprite({ sprite, client, refresh }: {
       e.preventDefault();
       if (activate && !confirm) void change('activate',e.currentTarget);
     }}>
-      <header className="sprite-head">
+      <header className="sprite-head" data-dedicated={dedicated}>
         <h2><Icon name="discover" /> Personal Sprite</h2>
         <span role="status" data-state={interrupted ? 'failed' : state}>
           {pending ? loading || 'Saving…' : status && <>
@@ -340,13 +357,22 @@ function PersonalSprite({ sprite, client, refresh }: {
             {status}
           </>}
         </span>
-        {canAdd && !confirm && (
+        {(canAdd || (dedicated && !activate)) && !confirm && (
           <button type="button" className="cs-quiet" disabled={pending} onClick={refresh}
             aria-label="Refresh status" title="Refresh status"><Icon name="reset" /></button>
         )}
       </header>
-      {state === 'expired' && <p className="cs-hint">The judging period ended. Standard discovery is still available.</p>}
-      {state === 'waiting' && !confirm && <p className="cs-hint">Your check starts when a Sprite is free.</p>}
+      {state === 'expired' && <p className="cs-hint">Sprite checks are off. Standard discovery is still available.</p>}
+      {state === 'waiting' && !confirm && <p className="cs-hint">{dedicated
+        ? 'All personal Sprites are taken. Check back later or use standard discovery.'
+        : 'Your check starts when a Sprite is free.'}</p>}
+      {state === 'failed' && !confirm && <p className="cs-hint">We couldn’t reach your Sprite. Retry setup to reconnect.</p>}
+      {state === 'retiring' && <p className="cs-hint">Access has stopped. You can leave this page.</p>}
+      {sprite.held && (state === 'removed' || state === 'expired') && <>
+        <p className="cs-hint">Automatic checks are off. You can let Countershot check your library without a Sprite.</p>
+        <button type="button" className="cs-button cs-button--secondary" disabled={pending}
+          onClick={() => void change('standard')}>Use standard discovery</button>
+      </>}
       {claimed && !confirm && (
         <dl className="sprite-stats">
           {checked > 0 && <>
@@ -384,8 +410,10 @@ function PersonalSprite({ sprite, client, refresh }: {
       </>}
       {activate && !confirm && <>
         <ul className="cs-facts">
-          <li><Icon name="sound" /><span>A Fly Sprite checks current and future videos for matching sounds, including saved wishes.</span></li>
-          <li><Icon name="lock" /><span>Videos and frames stay with Countershot. Each Sprite checks one account at a time and saves only a count and time.</span></li>
+          <li><Icon name="sound" /><span>{dedicated ? 'Your own Sprite checks current and future videos for matching sounds, even when you’re away. It also checks saved wishes.' :
+            'A Fly Sprite checks current and future videos for matching sounds, including saved wishes.'}</span></li>
+          <li><Icon name="lock" /><span>Videos and frames stay with Countershot. {dedicated ? 'Only your Sprite receives your sound patterns. It saves a record of checks, without the sound.' :
+            'Each Sprite checks one account at a time and saves only a count and time.'}</span></li>
           {!claimed && <li><Icon name="clock" /><span>Access ends <strong>{date(sprite.expires)}</strong></span></li>}
         </ul>
         <label className="sprite-permission">
@@ -393,12 +421,12 @@ function PersonalSprite({ sprite, client, refresh }: {
           <span>Allow private discovery and Sprite sound comparisons. Only I see my matches.</span>
         </label>
         <button className="cs-button cs-button--primary" disabled={pending}>
-          {state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : 'Retry comparison'}
+          {state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : state === 'failed' ? 'Retry setup' : 'Retry comparison'}
         </button>
       </>}
       {claimed && <div className="sprite-controls">
-        {confirm && <strong role="alert">Remove Sprite access? You can opt in again.</strong>}
-        <p>Standard discovery can continue. Turn it off in <a href="#discoveries">Discoveries</a> to clear patterns, results and wishes.</p>
+        {confirm && <strong role="alert">{dedicated ? 'Remove your Sprite? You won’t be able to activate another during this trial.' : 'Remove Sprite access? You can opt in again.'}</strong>}
+        <p>{dedicated ? 'Pausing or removing your Sprite stops automatic checks. Turn off private discovery in' : 'Standard discovery can continue. Turn it off in'} <a href="#discoveries">Discoveries</a> to clear patterns, results and wishes.</p>
         <div className="sprite-actions">
           {confirm ? <>
             <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => setConfirm(false)}>Cancel</button>

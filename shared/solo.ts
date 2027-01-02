@@ -60,6 +60,7 @@ export interface SoloState {
   planner?: string;
   memory?: import('./memory.js').MemoryStatus;
   enabled: boolean;
+  agentHeld?: boolean;
   discoveries: SoloMatch[];
   wishes: SoloWish[];
   indexed: number;

@@ -2,6 +2,7 @@ import { startStorage, stopStorage } from '../server/store/cloud.js';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../server/workspaces.js';
+import { readInventory } from '../server/personal-agent/dedicated.js';
 import { readPool } from '../server/personal-agent/enrollment.js';
 import { readPilot } from '../server/personal-agent/bindings.js';
 import { closeDefaultAnalysisWorkerPool } from '../server/media/analysis-worker.js';
@@ -29,7 +30,10 @@ const ownerPilot = readPilot(process.env.COUNTERSHOT_OWNER_PILOT);
 delete process.env.COUNTERSHOT_OWNER_PILOT;
 const discoveryPool = readPool(process.env.COUNTERSHOT_DISCOVERY_SPRITES);
 delete process.env.COUNTERSHOT_DISCOVERY_SPRITES;
-if (discoveryPool && (ownerPilot || origin !== 'https://countershot.fly.dev' ||
+const inventory = readInventory(process.env.COUNTERSHOT_PERSONAL_SPRITES);
+delete process.env.COUNTERSHOT_PERSONAL_SPRITES;
+if (inventory && discoveryPool) throw Error('Choose one discovery configuration.');
+if ((inventory || discoveryPool) && (ownerPilot || origin !== 'https://countershot.fly.dev' ||
     process.env.COUNTERSHOT_STORAGE !== 'managed' || process.env.CS_IMPORT_ONCE ||
     process.env.COUNTERSHOT_WAKE_INTERVAL !== '900'))
   throw Error('Discovery Sprites require the managed coordinator and schedule.');
@@ -71,7 +75,7 @@ const service = createWorkspaces(
   wakeToken,
   partners,
   ownerPilot,
-  discoveryPool,
+  inventory ?? discoveryPool,
 );
 const server = service.app.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () =>
   console.log('Countershot is ready at ' + origin),

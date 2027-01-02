@@ -52,6 +52,7 @@ export function soloService(
   externalWake = false,
   speech?: ReturnType<typeof import('./integrations/deepgram.js').speechDrafts>,
   delegation?: import('./personal-agent/enrollment.js').Enrollment['delegate'],
+  mode: (user:string)=>'standard'|'dedicated'|'blocked' = ()=>'standard',
 ) {
   if (model) {
     if (!model.provider || !model.relay || model.mode !== 'relay' || !model.model)
@@ -115,6 +116,7 @@ export function soloService(
     const current = job(user);
     const items = videos(user);
     const checked = complete(user);
+    const held = mode(user)==='blocked';
     const blocked = checked ? undefined : pausedVersions(user);
     const available = (m: SoloMatch) => !blocked?.has(m.sourceVersionId) && !blocked?.has(m.targetVersionId);
     const fresh = current?.corpus === signature(items);
@@ -130,6 +132,7 @@ export function soloService(
     });
     return {
       enabled: !!current,
+      ...(held && {agentHeld:true}),
       memory: memory.status(user),
       ...(model?.provider ? { planner: plannerConsentId(model.provider) } : {}),
       indexed,
@@ -138,13 +141,14 @@ export function soloService(
         ? 'ready'
         : !checked
           ? 'collection'
+          : held ? 'ready'
           : current.failures
             ? 'interrupted'
             : fresh && current.done
               ? 'ready'
               : 'indexing',
       nextCheckAt:
-        current && checked && current.failures < 3 && open.some((w) => w.status === 'waiting')
+        current && !held && checked && current.failures < 3 && open.some((w) => w.status === 'waiting')
           ? stamp(externalWake ? Math.max(current.due,nextWake(clock())) : Math.max(current.due, nextTick))
           : null,
       discoveries: fresh && current.done ? (JSON.parse(current.matches) as SoloMatch[]).filter(available) : [],
@@ -204,11 +208,17 @@ export function soloService(
   }
 
   async function refresh(user: string, lease?: Lease) {
-    if (!complete(user)) return;
+    const route = mode(user);
+    if (!complete(user) || route==='blocked') return;
     const current = job(user);
     if (!current || current.failures >= 3 || current.due > clock()) return;
-    const { corpus, guard, load } = snapshot(user, undefined, lease);
+    const { corpus, guard: valid, load } = snapshot(user, undefined, lease);
+    const guard = () => {
+      valid();
+      if (mode(user)!==route) throw changed();
+    };
     const delegate = delegation?.(user);
+    if (route==='dedicated' && !delegate) return;
     const fresh = current.corpus === corpus;
     const todo = wishes(user).filter(
       (w) => w.wish.status === 'waiting' && w.corpus !== corpus && Date.parse(w.wish.deadlineAt) > clock(),
@@ -433,6 +443,16 @@ export function soloService(
   const scheduled = new Set<string>();
   async function reconcile(lease: Lease) {
     await checkOwner(lease.subject, lease);
+  }
+  async function scheduledOwner(user:string) {
+    const until=clock()+85000;
+    const check=()=>{
+      if (clock()>=until || stopping || mode(user)!=='dedicated') throw changed();
+    };
+    await checkOwner(user, {
+      kind:'solo',subject:user,recovered:false,check,
+      commit(_outcome,publish) { check(); if (publish) atomic(db,publish); },
+    });
   }
   async function checkOwner(user: string, lease?: Lease) {
     if (pending || stopping || scheduled.has(user)) return;
@@ -745,6 +765,7 @@ export function soloService(
     state,
     reconcile,
     checkOwner,
+    scheduledOwner,
     tick,
     async stop() {
       stopping = true;

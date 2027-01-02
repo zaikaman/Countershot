@@ -13,14 +13,16 @@ function requireSafe(ok) {
 }
 
 export async function artifact(discovery = false) {
-  const input = discovery ? 'scripts/discovery-sprite.ts' : 'scripts/owner-agent.ts';
+  const input = discovery === 'personal' ? 'scripts/personal-sprite.ts' : discovery ? 'scripts/discovery-sprite.ts' : 'scripts/owner-agent.ts';
   const build = await rolldown({ input, platform: 'node' });
   try {
     const { output } = await build.generate({ format: 'esm', sourcemap: false });
     const [chunk] = output;
     const allowed = [
       input,
-      'server/personal-agent/worker.ts',
+      ...(discovery === 'personal'
+        ? ['server/personal-agent/dedicated-worker.ts','server/personal-agent/dedicated-protocol.ts']
+        : ['server/personal-agent/worker.ts']),
       'server/personal-agent/protocol.ts',
       'server/agent/policy.ts',
       'server/media/compare.ts',
@@ -218,7 +220,7 @@ function privateWorker(remote) {
 }
 
 // The label-creation and limit credentials never enter the worker payload.
-async function api(method, url, body, admin = false) {
+export async function api(method, url, body, admin = false) {
   const create = method === 'POST' && url === '/sprites';
   const token = create && process.env.OWNER_LABEL_CREATE_TOKEN
     ? process.env.OWNER_LABEL_CREATE_TOKEN

@@ -506,6 +506,7 @@
 @media (max-width: 37rem) {
   .sprite-stats { display: grid; gap: .4rem; justify-content: stretch; }
   .sprite-head { gap: .25rem; }
+  .sprite-head[data-dedicated=true] [role=status]:not(:empty) { order: 1; flex-basis: 100%; }
   .account-settings .sprite-head h2 { font-size: 1.14rem; }
   .sprite-actions button { padding-inline: .8rem; font-size: .93rem; }
   .sprite-stats > div { display: flex; flex-wrap: wrap; gap: 0 .5rem; justify-content: space-between; }

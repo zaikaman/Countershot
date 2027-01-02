@@ -334,6 +334,13 @@ export function analyzeAffected(options?: {
   const lintFiles = new Set<string>();
 
   for (const f of codeFiles) {
+    if (/^(server\/personal-agent\/|scripts\/personal-sprite\.ts|infra\/personal-sprites\.mjs|tests\/(infra|support)\/personal-)/.test(f)) {
+      infra = true;
+      integrationSet.add('tests/integration/dedicated.test.ts');
+      integrationSet.add('tests/integration/owner-enrollment.test.ts');
+      browserSet.add('tests/browser/dedicated.spec.ts');
+      browserSet.add('tests/browser/owner-enrollment.spec.ts');
+    }
     if (/^(server\/personal-agent\/|scripts\/owner-agent\.ts|infra\/owner-sprites\.mjs|tests\/infra\/owner-sprites\.test\.mjs|tests\/integration\/owner-fixture\.ts)/.test(f)) {
       infra = true;
       contractSet.add('tests/contract/owner-agent.test.ts');

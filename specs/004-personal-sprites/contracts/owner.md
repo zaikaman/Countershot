@@ -1,5 +1,11 @@
 # Private owner protocol · first event wish
 
+## Dedicated library extension
+
+The account POST accepts the existing Sprite action with activate, pause or remove. Activation, resume and retry require enabled permission. After removal or expiry, a separate explicit standard action permits coordinator discovery. The owner comes from the registered session. The public status exposes state, counts, check time, expiry and controls only.
+
+Each private worker accepts a signed POST to `/control` or `/compare` through its own Fly proxy grant. Bind the operation, opaque agent, monotonic generation, absolute expiry, release digest and short deadline. The disk refuses another agent. Each comparison requires a fresh sequence and a one-use POST to `/internal/discovery/claim` against the live writer guard. The HMAC receipt covers the exact request and result. Verify every page independently before advancing the solo cursor. The scheduled POST to `/internal/discovery/tick` signs the current assignment and quarter-hour. Both callbacks require the exact host, no browser metadata and empty body. Neither accepts owner selection. No event evidence is routed here.
+
 ## Allowed scope
 
 Use two specifically enrolled adult test owners, separate identities and explicitly cleared source and contributor recordings. Confirm event membership and purpose-specific permission to compare derived sound landmarks in the peer agent. Capture that authority with scope, revision and expiry. Existing planning consent alone cannot authorize a new transfer. Refuse unapproved inputs. Keep broad customer enrollment disabled.

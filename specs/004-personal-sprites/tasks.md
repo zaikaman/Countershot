@@ -56,29 +56,43 @@
 
 ## Phase 6 — Integration and release decisions
 
+T020–T024 and T026 describe the [verified historical releases](evidence.md). T023 covers the paired public release. T024 covers a single private event. Neither verifies the new personal library release. The disabled pilot and both old worker pairs stay separate.
+
 - [x] T020 Integrate the reviewed Helium diff after T008. Validate the [entry contract](contracts/entry.md) against `infra/pack-demo.mjs`, `infra/visitor-install.mjs` and `infra/sync-visitor.mjs`. Keep the current Machine workflow and credential checks. Do not merge either 003 branch. (FR-001, FR-007)
 - [x] T021 After T019, integrate the scoped Astra diff only if ready. Register missing test selection in `scripts/affected.ts` and `scripts/run-tests.ts` where required. Run default-off and opt-in checks separately. If blocked, keep the demo candidate separate. (FR-001, FR-009)
 - [x] T022 Apply `specs/004-personal-sprites/quickstart.md` to the actual candidate. Run affected verification, reuse equivalent browser results and run clean release verification once per final candidate. Review main deployment triggers and scope rollback. Record precisely which paths are included in `specs/004-personal-sprites/evidence.md`. (FR-001, FR-009)
 - [x] T023 With separate release approval after T020 and T022, coordinate the existing visitor package and account admission pin per `docs/operations.md`. Verify V1 on the public Sprite, account entry, existing visit and login. Record build and recovery pair in `specs/004-personal-sprites/evidence.md`. (FR-001, FR-007, FR-009)
 - [x] T024 With isolated live authority after T021 and T022, verify remaining spend, organizational quota and two owners' explicit permissions. Provision two private test Sprites using `infra/owner-sprites.mjs`. Prove V2–V4 with actual automation receipts, one real connector, withdrawal and rollback. Record redacted outcomes and cleanup in `specs/004-personal-sprites/evidence.md`. (FR-002, FR-003, FR-004, FR-005, FR-006, FR-009)
   - Verified a controlled pause and return to disabled dispatch. Fault injection and lost acknowledgements were exercised only in isolation. Physical device coverage and destructive retirement remain unverified.
-- [ ] T025 After T024 only with additional authorization, enable the exact tested owner pair in the approved target. Follow `specs/004-personal-sprites/quickstart.md` for staged recovery and smoke. Reconcile spend, approvals and retirement owner in `docs/release-audit.md`. A private trial can remain private. (FR-005, FR-009)
+- **T025 superseded, never executed.** The contemplated promotion of the tested pair is retired. Withdrawal, event closure and the consumed one-wish reservation rule out reactivation. Keep both bindings paused at sequence four, schedules disabled, the event fence intact and `COUNTERSHOT_OWNER_PILOT` unset. Dedicated personal libraries supersede that rollout path without expanding peer permissions. Use T031–T037 for the new release. (FR-005, FR-009)
 - [x] T026 After T023 prepare verified public links, actual demo scope and approved run evidence in `README.md` and current operational limits in `docs/operations.md`. Record any missing private proof honestly. Never advertise general enrollment early. Publication requires separate approval. (FR-007, FR-008, FR-009)
 
 ## Phase 7 — US4 · Open enrollment for private discovery
 
-**January 2 change in scope.** The operator requested open signup during judging. Two preinstalled services take exclusive comparison requests. The app has no permission to create resources. An account keeps its own consent, history and revocation controls. A permanently dedicated installation per signup and open two-owner event provisioning remain deferred.
+**Historical shared release.** The operator requested open signup during judging. Two preinstalled services take exclusive comparison requests. The app has no permission to create resources. An account keeps its own consent, history and revocation controls. The dedicated extension below replaces sharing for explicit personal activation. Account creation alone assigns nothing. General peer event provisioning stays out of scope.
 
-- [x] T027 [P] [US4] Add concurrency, quota exhaustion, guest denial, billing hold and deletion race cases in `tests/integration/owner-enrollment.test.ts`. (FR-002, FR-010)
-- [ ] T028 [P] [US4] Specify accessible opt-in, waiting, pause, revoke and failure paths in `tests/browser/owner-enrollment.spec.ts`. (FR-008, FR-010)
-- [ ] T029 [US4] Implement verified-owner enrollment with reservations, idempotent creation and cleanup in `server/personal-agent/bindings.ts` and `server/workspaces.ts`. Reuse pilot provisioning through a separately authorized limited operator service. (FR-002, FR-009, FR-010)
-- [ ] T030 [US4] Apply Taste in `web/src/Account.tsx` for explicit self-service controls and true status. Verify V5, deletion and rollback before any broader enablement. (FR-008, FR-010)
+- [x] T027 [P] [US4] Add concurrency, quota exhaustion, guest denial, billing hold and deletion race cases in `tests/integration/owner-enrollment.test.ts` and `tests/integration/dedicated.test.ts`. (FR-002, FR-010)
+- [x] T028 [P] [US4] Specify accessible opt-in, waiting, pause, revoke and failure paths in `tests/browser/owner-enrollment.spec.ts` and `tests/browser/dedicated.spec.ts`. (FR-008, FR-010)
+- [x] T029 [US4] Implement verified-owner enrollment with reservations, idempotent creation and cleanup in `server/personal-agent/dedicated.ts` and `server/workspaces.ts`. Reuse pilot packaging in a separate operator tool. (FR-002, FR-009, FR-010)
+- [x] T030 [US4] Apply Taste in `web/src/Account.tsx` for explicit self-service controls and true status. Check the local opt-in and recovery controls on desktop and phone. (FR-008, FR-010)
 
-**Bounded implementation.** The browser cases cover registration, unchecked permission, activation, corrupt second clip, repair, duplicate prevention, automatic match, pause, resume and removal. Waiting behind two simultaneous checks and a worker billing hold are covered in integration. A waiting-state browser test remains open. [Enrollment](../../server/personal-agent/enrollment.ts) and [Account](../../web/src/Account.tsx) implement account opt-in without issuing any infrastructure credentials to users. The original per-account creation, retirement and wider rollout work in T029–T030 remains open.
+**Bounded implementation.** The browser cases cover registration, unchecked permission, activation, corrupt second clip, repair, duplicate prevention, automatic match, pause, resume and removal. Waiting behind two simultaneous checks and a worker billing hold are covered in integration. The new browser test covers unavailable capacity. [Enrollment](../../server/personal-agent/enrollment.ts) and [Account](../../web/src/Account.tsx) implement account opt-in without issuing any infrastructure credentials to users. The dedicated option binds clean inventory once per owner. Live rollout, actual scheduled wakes, rotation, provider retirement and hosted rollback remain open. See [evidence](evidence.md).
+
+### Dedicated release gates
+
+The local V5 checks exercise concurrent activation, capacity, account removal in SQLite, projection restore, disabled dispatch, credential verifier changes, service restart and resume. The operator transport tests simulate Fly. Keep each hosted step open until its own redacted evidence is in [evidence.md](evidence.md) and the [audit](../../docs/release-audit.md). No step authorizes spending or deployment.
+
+- [ ] T031 Confirm live authority, head, backup, compatible disabled image, visitor fingerprints, existing reservations, quota, headroom, expiry and named shutdown operator. Pin a bounded inventory and verify the [offline plan](../../server/personal-agent/README.md#dedicated-library-workers).
+- [ ] T032 With approval prepare fresh private Sprites. Reconcile labels and IDs, verify caps, release hashes, empty journals, denied egress, anonymous and swapped credential denial, and disabled staggered automations. Retain private receipts.
+- [ ] T033 Drain old pool dispatch, stage the compatible disabled build, verify managed upgrade, login, existing histories, visitor and provider boundaries, then enable only approved capacity. Verify simultaneous opt-in and denial over capacity. No automatic assignment of legacy users.
+- [ ] T034 Prove V5 live with two registered test owners. Check different durable identities, browser-closed scheduled completions on new arrivals, real AMI evidence, a wrong recording, interrupted recovery, no duplicate receipt or fallback, pause and resume. Recheck existing approval, withdrawal and two-second playback.
+- [ ] T035 With explicit credential authority rotate one worker key and proxy grant, verify old and swapped credentials fail and the same agent resumes while the other is unaffected.
+- [ ] T036 Rehearse disabled-build rollback and recovery on the authorized target. Demonstrate no local takeover or lost history, continuing access denials, healthy visitor and one managed writer.
+- [ ] T037 With separate deletion approval verify removal and test account deletion, disable and drain schedules, erase journals and credentials, revoke grants, confirm exact resource retirement independently and reconcile lagged costs. Never destroy or reactivate historical pilot resources.
 
 ## Dependencies and delivery strategy
 
 - T001 → T002 → (T004 and T007) → T005–T006 → T008 → T020. The demo can pass T022 → T023 → T026 without waiting for private agents.
-- T001 → T003 → (T009 and T010) → T011–T013 → (T014 and T015) → T016–T019 → T021. A candidate including personal agents needs T022 → T024 before any T025. Use one combined candidate when both are ready.
-- T027 and T028 can run independently after pilot proof, then T029 → T030. No public fleet creation during the hackathon.
+- T001 → T003 → (T009 and T010) → T011–T013 → (T014 and T015) → T016–T019 → T021. The controlled pilot ended at T024. T025 has no remaining execution path.
+- T027 and T028 → T029 → T030 → fresh local T022 verification → T031–T037. Keep creation privileges off the public service.
 - Run independent checks within the total worker limits. Serialize main integration and production changes. Reuse verified results and stop at missing authorization. Never rush cutover to meet the submission deadline.

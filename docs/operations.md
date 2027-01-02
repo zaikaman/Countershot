@@ -8,7 +8,13 @@ For this release use the [paired rollout, worker restrictions and rollback](../s
 
 Track both months before credits. Compare delayed January Sprite totals with the more recent sum of individual estimates and use the higher once. Add apps, bandwidth, storage, MPG, planner reservations, speech and cleanup. The current operator allowance is up to USD 30 of existing Fly credits across the competition. Track gross Fly usage against it conservatively. Keep all narrower limits, provider approvals and cash restrictions. Do not purchase credits. The older USD 10 figures below are historical. The organization alert only notifies and individual limits do not enforce the combined allowance. Review every six hours during judging and before further paid trials. Preserve at least USD 0.75 for cleanup plus lag and provider reservations. If the next interval could exhaust headroom, use [visitor STOP and drain](#visitor-service-and-manual-shutdown) immediately, halt further paid checks and have the operator review remaining schedules, starts and storage. Keep authorization history and ledgers. Never raise limits to recover a blocked visit.
 
+### Dedicated personal Sprites
+
+Local candidate only. Follow the [operator procedure](../server/personal-agent/README.md#dedicated-library-workers) before cutover or rollback. The current approved capacity for new resources is zero until the operator confirms current usage, grants, a fixed inventory and a shutdown owner. Preserve the public visitor, both historic worker pairs, all service limits and the managed writer. The new installer never sets a Fly spend limit.
+
 ### Open personal discovery
+
+Historical shared release. Use the following configuration only on a store that has never enabled dedicated assignments.
 
 The account Machine reads `COUNTERSHOT_DISCOVERY_SPRITES` once at startup and clears it before starting workers. Keep `COUNTERSHOT_OWNER_PILOT` unset. Supply only an expiry and two private service origins, unique per-service proxy grants and independent signing keys. Never place operator or provisioning grants in the app. See [configuration checks](../server/personal-agent/enrollment.ts), [bundle and installation settings](../infra/owner-sprites.mjs) and [worker](../scripts/discovery-sprite.ts).
 

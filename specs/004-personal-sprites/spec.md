@@ -6,6 +6,8 @@ The judge opens a public Sprite, sees one camera and asks what happened out of f
 
 This replaces 003 as the active direction. Keep the working account service on its Fly Machine. Ship the smallest verifiable two-owner path first. General enrollment follows separately.
 
+**US4 extension, local only.** Explicit opt-in permanently assigns one clean, independently scheduled personal worker from a bounded inventory. Pause, retry and resume retain that identity. Removal consumes the reservation. Only the registered owner’s library and saved wishes qualify. Existing event and visitor boundaries remain separate.
+
 ## User Scenarios & Testing
 
 ### User Story 1 — Two owners have independent agents (P1)
@@ -67,7 +69,7 @@ An enrolled owner has a private agent. An event defines possible collaborators. 
 - **SC-002** Both agents perform verifiable work with both browsers closed. Under healthy conditions a due wish starts at the next quarter-hour check and completes within two scheduled intervals. One real connector operation is evidenced.
 - **SC-003** Wrong, duplicate, weak and incomplete inputs unlock zero clips. The correct pair produces one private review. Fixture alignment error remains below 100 ms. Revocation stops playback within two seconds.
 - **SC-004** Two independent visitors and one returning profile complete the appropriate journeys on desktop and phone layouts. Zero allocations on page load. Existing owner login and guest return pass.
-- **SC-005** A staged rollback preserves accounts, recordings, withdrawals, outstanding receipts and active visits. No spending beyond approved limits including the USD 10 event ceiling before credits.
+- **SC-005** A staged rollback preserves accounts, recordings, withdrawals, outstanding receipts and active visits. No spending beyond approved limits including the [current operator limits](../../docs/operations.md) before credits.
 - **SC-006** Self-service races, denial and restart produce at most one active agent per eligible owner and zero automatic purchases for unverified users.
 
 ## Assumptions

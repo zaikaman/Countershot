@@ -662,7 +662,9 @@ export function Solo({
       {state && page === 'wishes' && (
         <>
           <div className="solo-explanation">
-            {state.status === 'collection' && (paused || pending.length > 0) ? (
+            {state.agentHeld ? (
+              <p role="status">Automatic checks are on hold. <a href="#account">Check your Sprite in Account</a></p>
+            ) : state.status === 'collection' && (paused || pending.length > 0) ? (
               <>
                 <p role="status">
                   {paused ? 'Your wish is saved. Check your Box connection to watch both sides.' :
@@ -997,6 +999,8 @@ export function Solo({
                           <CollectionPause client={client} refresh={async () => { await load(); }} />
                         ) : state.status === 'interrupted' ? (
                           enable
+                        ) : state.agentHeld && state.indexed < withSound ? (
+                          <a href="#account">Check your Sprite in Account</a>
                         ) : openingPending || state.indexed < withSound ? (
                           <p role="status" className={feature ? 'sample-index' : undefined}>
                             Preparing sound <span className="cs-stamp">{state.indexed} of {state.total} ready</span>
@@ -1084,7 +1088,9 @@ export function Solo({
                 <h2>{prepared && hits.length ? 'Prepared discovery' : 'Matching moments'}</h2>
                 {pending.length > 0 && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}
               </div>
-              {state.status === 'collection' && !hits.length ? (
+              {state.agentHeld && !hits.length ? (
+                <p role="status">Automatic checks are on hold. <a href="#account">Check your Sprite in Account</a></p>
+              ) : state.status === 'collection' && !hits.length ? (
                 <>
                   <p>We’ll look for new angles once your library is up to date.</p>
                 </>

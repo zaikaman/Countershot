@@ -14,6 +14,7 @@ import { strictJsonBody, errorHandler, noStoreHeaders } from './http/middleware.
 import { groupSharing } from './group-sharing.js';
 import { readInbox } from './inbox.js';
 import { personalLibrary } from './personal-library.js';
+import { dedicated, type Inventory } from './personal-agent/dedicated.js';
 import { enrollment, type Enrollment, type Pool } from './personal-agent/enrollment.js';
 import { soloService } from './solo.js';
 import { eventService } from './events.js';
@@ -63,8 +64,9 @@ export function createWorkspaces(
   wakeToken?: string,
   partners: Partners = {},
   ownerPilot?: Pilot,
-  discoveryPool?: Pool,
+  discoveryPool?: Pool | Inventory,
   discoveryRequest?: import('./integrations/discovery.js').RequestFn,
+  discoveryClock = Date.now,
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');
@@ -125,10 +127,19 @@ export function createWorkspaces(
     ? db.prepare('SELECT 1 FROM box_sync WHERE username=?')
     : undefined;
   const complete = (user: string) => box ? box.complete(user) : !savedBox?.get(user);
-  let discovery: Enrollment | undefined;
+  let discovery: Enrollment | ReturnType<typeof dedicated> | undefined;
+  let personal: ReturnType<typeof dedicated> | undefined;
   const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
-    speechDrafts(db, partners.speech, complete), user => discovery?.delegate(user));
-  if (discoveryPool) discovery = enrollment(db, discoveryPool, discoveryRequest);
+    speechDrafts(db, partners.speech, complete), user => discovery?.delegate(user), user => personal?.mode(user) ?? 'standard');
+  const migrated = !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='personal_sprites'").get();
+  if (discoveryPool && 'slots' in discoveryPool) {
+    if (migrated) throw Error('Dedicated assignments cannot use shared discovery.');
+    discovery = enrollment(db, discoveryPool, discoveryRequest);
+  } else if (discoveryPool || migrated) {
+    personal = dedicated(db, discoveryPool, solo.queue, discoveryRequest, discoveryClock);
+    discovery = personal;
+    void personal.reconcile();
+  }
   const history = auditHistory(db, partners.audit);
   const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot,paused);
   const films = box && boxConfig?.exports
@@ -152,6 +163,7 @@ export function createWorkspaces(
     UNION ALL SELECT 'solo', username, CASE WHEN failures<3 AND (done=0 OR EXISTS(
       SELECT 1 FROM solo_wishes w WHERE w.username=solo_jobs.username AND json_extract(value,'$.deadlineAt')>strftime('%Y-%m-%dT%H:%M:%fZ','now')
       AND json_extract(value,'$.status')='waiting')) THEN due END FROM solo_jobs
+      ${personal ? 'WHERE NOT EXISTS(SELECT 1 FROM personal_sprites p WHERE p.username=solo_jobs.username AND p.standard=0)' : ''}
     UNION ALL SELECT 'pair',workspace,0 FROM members WHERE role='b'`,
   );
   async function scheduled(lease: Lease) {
@@ -190,6 +202,7 @@ export function createWorkspaces(
     }
   }
   async function maintain(allowScan = true) {
+    void personal?.reconcile();
     db.prepare('DELETE FROM access_tokens WHERE expiry<=?').run(Date.now());
     groups.sweep();
     const scan = allowScan && !wakeToken && Math.floor(Date.now() / 300000) % 3 === 0;
@@ -242,15 +255,21 @@ export function createWorkspaces(
   app.enable('strict routing');
   app.disable('x-powered-by');
   app.use(noStoreHeaders);
-  if (discovery) app.post('/internal/discovery/tick', async (req,res) => {
-    if (closing || req.headers.host !== address.host || req.originalUrl !== '/internal/discovery/tick' ||
+  if (discovery) app.post(['/internal/discovery/tick','/internal/discovery/claim'], async (req,res) => {
+    if (closing || req.headers.host !== address.host || req.originalUrl !== req.path ||
         ['origin','cookie','sec-fetch-site','referer','transfer-encoding'].some(k=>k in req.headers) ||
         req.get('content-length') !== '0')
       throw new ApiError('forbidden','Access denied.','Check service authorization.');
+    if (req.path === '/internal/discovery/claim') {
+      if (!personal) throw new ApiError('forbidden','Access denied.','Check service authorization.');
+      personal.claim(req.get('authorization') ?? '');
+      return res.sendStatus(204);
+    }
     const user = discovery!.wake(req.get('authorization') ?? '');
     if (user) {
       limit('discovery:'+user, 2);
-      await solo.checkOwner(user);
+      if (personal) await solo.scheduledOwner(user);
+      else await solo.checkOwner(user);
     }
     res.sendStatus(204);
   });
@@ -284,6 +303,7 @@ export function createWorkspaces(
         limit > 12
       )
         throw new ApiError('bad_request', 'Invalid wake.', 'Check the run ID and batch size.');
+      void personal?.reconcile();
       const receipt = await scheduler.run({ runId, limit }, scheduled);
       await history.tick();
       res.json(receipt);
@@ -839,8 +859,10 @@ export function createWorkspaces(
           throw new ApiError('forbidden','A registered account is required.','Sign in again.');
         const {current, enabled} = assertExactKeys(body,['action','current','enabled']);
         limit('sprite-settings:'+user, 8);
+        if (hosted && !personal && current==='activate' && discovery.status(user).state==='available')
+          throw new ApiError('service_unavailable','New Sprite setup is unavailable.','Try again later.');
         discovery.change(user,current,enabled);
-        solo.queue();
+        if (!personal) solo.queue();
         return res.json(profile());
       }
       if (action === 'welcome') db.prepare('UPDATE accounts SET welcomed=1 WHERE username=?').run(user);
@@ -975,6 +997,7 @@ export function createWorkspaces(
       await guests.stop();
       films?.stop();
       await box?.stop();
+      await personal?.stop();
       await solo.stop();
       await events.stop();
       await groups.stop();

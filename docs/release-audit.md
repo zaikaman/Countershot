@@ -1,5 +1,9 @@
 # Countershot release audit
 
+## Dedicated library candidate
+
+[Local verification](../specs/004-personal-sprites/evidence.md) and [deployment gates](../server/personal-agent/README.md#dedicated-library-workers) cover permanent personal assignments. No live creation, limit changes, infrastructure writes or release are part of this work. The USD 30 gross Fly constraint, individual caps, cleanup margin and existing provider restrictions below still apply.
+
 ## Release 004 · January 2027
 
 [Public Sprite](https://countershot-demo-2qpm.sprites.app/) · [Account service](https://countershot.fly.dev/) · [Live checks and limitations](../specs/004-personal-sprites/evidence.md)

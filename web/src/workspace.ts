@@ -8,7 +8,11 @@ export type Friend = {
 };
 export type Profile = {
   sprite?: {
-    state: 'active'|'paused'|'removed'|'expired'|'available'|'waiting';
+    state: 'active'|'paused'|'removed'|'expired'|'available'|'waiting'|'provisioning'|'failed'|'retiring';
+    dedicated?: boolean;
+    canActivate?: boolean;
+    held?: boolean;
+    checking?: boolean;
     checked: number;
     verified: number;
     failed: boolean;
