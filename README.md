@@ -16,7 +16,11 @@
 
 Countershot is a personal video discovery agent. The signup-free sample runs on a shared **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
 
-Registered accounts use the existing Fly Machine, Managed Postgres and private Tigris storage. [Two private Sprites](specs/004-personal-sprites/evidence.md) ran a separate trial for two registered test accounts. Their scheduled checks found a match while both accounts were signed out. The pair is paused after the trial. New visitors use the shared demo, and account creation does not provision a Sprite.
+**Try a personal Sprite without bringing footage.** [Create an account](https://countershot.fly.dev/signup), choose **Set up my Sprite**, read the permission and select **Activate my Sprite**. Choose **Try two sample videos**. When the two meeting angles appear in **Matching moments**, choose **Show both sides**. Look in **Account** for the verified comparison count. No invitation or judge code is needed.
+
+You can also add your own videos of the same moment. Returning users can start in **Account → Personal Sprite**.
+
+Two private Fly Sprites take turns comparing sound patterns for registered accounts through January 15. Each handles one account at a time. The account Machine checks the results and keeps permissions, reviews and playback separate. The [earlier two-owner event trial](specs/004-personal-sprites/judge-run.md) used a different pair of dedicated Sprites. That trial is closed.
 
 [![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot-demo-2qpm.sprites.app/)
 
@@ -112,7 +116,7 @@ The [planner](server/agent/selection.ts) validates the choice against the author
 
 | Integration | Where it runs | What it makes possible |
 | --- | --- | --- |
-| [Fly Sprites](infra/demo-agent.mjs) | Public visitor, two private pilot workers, account planner, speech adapter and scheduled wake jobs | A saved search can continue after the tab closes. Each service has its own connector permissions. |
+| [Fly Sprites](infra/demo-agent.mjs) | Public visitor, two [private discovery workers](scripts/discovery-sprite.ts), account planner, speech adapter and scheduled wake jobs | A saved search can continue after the tab closes. Each service has its own permissions. |
 | [Box](server/demo/inputs.ts) | Native Sprites connector for visitor arrivals. Separate owner OAuth in accounts. | A new video can answer an old question. The owner can also authorize a permanent copy separately. |
 | [Pinecone](server/integrations/pinecone.ts) | Custom Sprites connector restricted to the visitor sound index | Retrieves plausible sound windows and helps detect when an important candidate was left out. |
 | [AI planning](infra/production-planner.mjs) | Custom Sprites connectors for the visitor and account planners | CheapKeyAI receives the bounded timing and variation request. The configured model ID is `claude-haiku-5-5`. |
@@ -186,6 +190,8 @@ The [reference measurement](specs/002-restore-discovery/evidence.md#family-and-w
 ## Inside the account workspace
 
 [Create a workspace](https://countershot.fly.dev/signup) for your own recordings. **Home** brings back recent videos and matching moments. The optional tour introduces Library, Discoveries, Wishes and Events without submitting a search or granting permission.
+
+**Personal Sprite** is optional. Opting in enables private discovery for current and future recordings, including automatic follow-up on saved wishes. The [coordinator](server/personal-agent/enrollment.ts) sends short, aliased sound patterns to an available worker. Only the count and time persist on that worker. **Pause Sprite** or **Remove Sprite** stops that processing. Standard account discovery can continue. Use **Discoveries → Turn off private discovery** to remove its patterns, results and wishes. Your original videos remain in Library.
 
 ### One private library
 

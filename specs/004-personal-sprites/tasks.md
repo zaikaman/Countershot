@@ -65,14 +65,16 @@
 - [ ] T025 After T024 only with additional authorization, enable the exact tested owner pair in the approved target. Follow `specs/004-personal-sprites/quickstart.md` for staged recovery and smoke. Reconcile spend, approvals and retirement owner in `docs/release-audit.md`. A private trial can remain private. (FR-005, FR-009)
 - [x] T026 After T023 prepare verified public links, actual demo scope and approved run evidence in `README.md` and current operational limits in `docs/operations.md`. Record any missing private proof honestly. Never advertise general enrollment early. Publication requires separate approval. (FR-007, FR-008, FR-009)
 
-## Phase 7 — US4 · Self-service enrollment (P2, deferred)
+## Phase 7 — US4 · Open enrollment for private discovery
 
-**After the competition and successful controlled pilot.** V5 verifies two concurrent requests cannot create two resources or evade limits.
+**January 2 change in scope.** The operator requested open signup during judging. Two preinstalled services take exclusive comparison requests. The app has no permission to create resources. An account keeps its own consent, history and revocation controls. A permanently dedicated installation per signup and open two-owner event provisioning remain deferred.
 
-- [ ] T027 [P] [US4] Add concurrency, quota exhaustion, guest denial, billing hold and deletion race cases in `tests/integration/owner-enrollment.test.ts`. (FR-002, FR-010)
+- [x] T027 [P] [US4] Add concurrency, quota exhaustion, guest denial, billing hold and deletion race cases in `tests/integration/owner-enrollment.test.ts`. (FR-002, FR-010)
 - [ ] T028 [P] [US4] Specify accessible opt-in, waiting, pause, revoke and failure paths in `tests/browser/owner-enrollment.spec.ts`. (FR-008, FR-010)
 - [ ] T029 [US4] Implement verified-owner enrollment with reservations, idempotent creation and cleanup in `server/personal-agent/bindings.ts` and `server/workspaces.ts`. Reuse pilot provisioning through a separately authorized limited operator service. (FR-002, FR-009, FR-010)
 - [ ] T030 [US4] Apply Taste in `web/src/Account.tsx` for explicit self-service controls and true status. Verify V5, deletion and rollback before any broader enablement. (FR-008, FR-010)
+
+**Bounded implementation.** The browser cases cover registration, unchecked permission, activation, corrupt second clip, repair, duplicate prevention, automatic match, pause, resume and removal. Waiting behind two simultaneous checks and a worker billing hold are covered in integration. A waiting-state browser test remains open. [Enrollment](../../server/personal-agent/enrollment.ts) and [Account](../../web/src/Account.tsx) implement account opt-in without issuing any infrastructure credentials to users. The original per-account creation, retirement and wider rollout work in T029–T030 remains open.
 
 ## Dependencies and delivery strategy
 

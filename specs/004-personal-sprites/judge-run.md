@@ -4,11 +4,17 @@
 
 [Try it without signing up](https://countershot-demo-2qpm.sprites.app/). In the January 1 run the wrong Box arrival left the wedding wish open. Jo queued the correct camera at 21:43:47.476 UTC and closed the tab 114 ms later. At 21:44:05.889 the visitor agent finished the comparison. Returning in the same profile showed one private review. Jo played and approved seconds 4–10. Alex watched both angles with one soundtrack. Following withdrawal, the old media returned 404.
 
+## Try your own library
+
+[Sign up](https://countershot.fly.dev/signup) and choose **Set up my Sprite** or open **Account → Personal Sprite**. Read the permission, check the box and choose **Activate my Sprite**. Choose **Try two sample videos** to add two private copies of a staged design meeting to your Library. In **Discoveries**, wait for **The drawing** and **Across the table** to appear in **Matching moments**. Choose **Show both sides**. The camera clocks start two seconds apart. You should hear one soundtrack. You can delete the videos in Library or try your own recordings of a cheer, laugh or countdown. **Account → Refresh status** shows how many sound comparisons Countershot verified. A comparison can finish without finding a unique match.
+
+Enrollment is open to registered accounts through January 15. Two private workers handle one comparison each at a time. They keep no recordings, usernames or saved sound patterns. Your settings and results stay with your account. The account service retains the final say on playback and sharing.
+
 ## Separate private trial
 
 Two registered accounts under one operator had dedicated Sprites. The first, manually triggered checks obtained one connector-backed plan and rejected an unrelated video. The correct camera arrived at 01:08:03 UTC on January 2. Both accounts signed out. Alex's 01:15 scheduled worker computed the interval. Jo's 01:20 worker compared sound landmarks. Five total completion receipts matched the two journals before either account returned. The coordinator rechecked the evidence and permissions and produced one private review. Alex's preview was denied until Jo shared the 7.96-second excerpt. Withdrawal stopped active playback in 205 ms from confirmation.
 
-The single-use pilot is paused. [Evidence and limits](evidence.md) distinguish the two schedules from the public visitor's immediate check. There is no open enrollment.
+The single-use event pilot is paused. [Evidence and limits](evidence.md) distinguish its dedicated workers from the public sample and the pool for personal discovery.
 
 ## Historical shared visitor run · December 31, 2026 UTC
 

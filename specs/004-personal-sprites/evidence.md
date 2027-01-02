@@ -1,5 +1,18 @@
 # 004 deployment and integration evidence
 
+## Open personal discovery · January 2 UTC
+
+[Create an account](https://countershot.fly.dev/signup) · [Personal setup and sample](judge-run.md) · [Controls and expiry](../../docs/operations.md#open-personal-discovery)
+
+This release adds optional Sprite checks to personal libraries. The operator requested access without invitation codes. Two new, authenticated workers handle one sound comparison apiece at a time. The coordinator holds account state in managed storage. Each request carries a fresh alias and a bounded sound page. Each worker saves only a count and a timestamp. A verified page means the worker returned a result matching the coordinator’s independent comparison. A page alone cannot authorize playback.
+
+- Provisioned two distinct, initially empty Sprites with one CPU, 1 GB RAM, 10 GB disk maximum, automatic idle, a USD 1.50 limit each and only the account scheduler callback allowed for egress. Installed Node 24.11.1 and the same verified comparison bundle on both. The earlier dedicated event pair remains paused.
+- Both services accepted a correctly authorized test comparison. Each rejected a missing or swapped Fly proxy grant with HTTP 401 and a bad application signature with HTTP 403. Using a local account coordinator with those real services, each processed eight comparisons of the cleared AMI meeting pair and produced one match. This was a hosted worker check with local account state.
+- The account-only samples are [The drawing and Across the table](../../fixtures/cleared/manifest.json), from the AMI Meeting Corpus, ES2011a, University of Edinburgh, Idiap and TNO, trimmed and amplified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Account uploads use existing CSRF checks and empty sharing lists. The visitor archive omits the two new files.
+- A clean local run of the enrollment version before adding the meeting button passed 472 checks. After adding the button, the focused browser test initially advanced to reload before its navigation completed on desktop. Added explicit route and account-state assertions. Two runs each of desktop Chrome and emulated phone Chrome passed. A separate local mobile rehearsal registered an account, added the pair, signed out, signed back in and showed both advancing camera clocks two seconds apart, with one soundtrack. It paused and removed access and cleared both clips.
+
+The final local release at 3a006f8 passed all **472 checks**. Unit 76, infrastructure 28 (19 Pester and nine Node), contract 84, integration 158 and Chrome 126. No failures, skips or flaky results. Builds, types and lint passed. Snapshot `8C5F473D2E2AEE8E3FEB84ED107FE614D40F76789AB2225226D3ED73A9218DB2` covers 470 inputs. The subsequent handoff changes documentation only. Live credentials, physical devices and the final production rollout are outside these local checks.
+
 ## Public Sprite and account checks · January 1–2 UTC
 
 [Public demo](https://countershot-demo-2qpm.sprites.app/) · [Accounts](https://countershot.fly.dev/) · [Integrated deployment](https://github.com/zaikaman/Countershot/actions/runs/53203412220)
@@ -73,6 +86,6 @@ Treat the agents' totals as handoff context. Astra reported 87 local passes. Hel
 - Local untracked receipt directory `dist/verification/356a4d07088344a18a0e851c851a0cf2` contains results.json, inputs.sha256, infrastructure.log, browser.json and browser-coverage.log. The runner's infrastructure count reports Pester separately from the eight passing Node cases in the log. No credentials or personal data are needed to reproduce the tests. The five landing images and all eight retained visitor inputs are covered by the local manifest. Pilot artifact and visitor manifest fingerprints matched the independent builds above.
 - Existing regression coverage includes password, guest and simulated WorkOS return, invitations, registration, session isolation, media and speech search, scheduled discovery, permission checks, two-party playback, approval, withdrawal, deletion, film creation and simulated Box saves. No live providers were used. Reviewed routes include account Box /api/box/callback and separate /api/box/films/callback, AuthKit /auth/workos/callback, direct WorkOS /audit_logs/events, the private planner /ready and /plan to the approved custom /v1/chat/completions route, and the signed speech adapter /speech to native Deepgram /v1/listen. Preserve the deployed speech transport and its 36,000-second ceiling. Verify current grants and routing before rollout.
 
-## Live decisions
+## Historical pre-deployment decisions
 
 Retain the existing account service. T023 requires independent approval of the paired update and proof on the public Sprite. T024 remains blocked by authority, actual quota, current cost, credentials, consent, scheduled execution and recovery evidence. T025 activation and T026 publication require separate decisions. No general enrollment (T027–T030). See [commands and recovery](quickstart.md) and [deployment handoff](handoff.md). Keep private evidence outside Git and record only redacted UTC outcomes and aggregate counts here.
