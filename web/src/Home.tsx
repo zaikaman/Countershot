@@ -3,9 +3,11 @@ import type { RecordedPlan } from './AgentPlan';
 import { Icon } from './Identity';
 import type { RecordingItem } from './Library';
 import { mediaPath } from './useEvents';
+import { spriteStatus, type Sprite } from './workspace';
 import './home.css';
 
 export type HomeActivity = {
+  sprite?: Sprite | undefined;
   libraryStatus: 'loading' | 'failed' | 'ready';
   prepared?: boolean;
   empty?: React.ReactNode;
@@ -93,7 +95,39 @@ function NextStep({ state, recordings, open }: Pick<Props, 'recordings' | 'open'
   );
 }
 
-export function Home({ state, recordings, empty, prepared, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
+function AgentSummary({ sprite, showDiscoveries }: { sprite: Sprite; showDiscoveries: boolean }) {
+  const { state, checked, verified, failed } = sprite;
+  if (state === 'waiting' || state === 'available' || (!sprite.held && (state === 'expired' || state === 'removed'))) return null;
+  const ready = state === 'active' && !failed;
+  return (
+    <section className="home-agent" aria-labelledby="agent-heading">
+      <div className="row-title">
+        <h2 id="agent-heading"><Icon name="discover" />Your Countershot agent</h2>
+        <a href="#account">Manage agent</a>
+      </div>
+      <div role="status">
+        <p>
+          <strong>{spriteStatus(sprite, 'Your private Fly Sprite is ready')}.</strong>{' '}
+          {ready ? 'Your agent can check videos and saved wishes while Countershot is closed.'
+            : state === 'provisioning' ? 'We’re connecting your private Fly Sprite to your library.'
+            : state === 'failed' || (state === 'active' && failed) ? 'Choose “Manage agent” to try again.'
+            : 'Automatic checks are off.'}
+        </p>
+        {(ready || verified > 0) && (
+          <div className="cs-metadata">
+            <span>{verified ? verified.toLocaleString() + (verified === 1 ? ' verified comparison' : ' verified comparisons') : 'No verified comparisons yet'}</span>
+            {checked > 0 && <span>Last verified comparison <time dateTime={new Date(checked).toISOString()}>
+              {new Date(checked).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+            </time></span>}
+          </div>
+        )}
+      </div>
+      {showDiscoveries && <a className="next-link" href="#discoveries">View discoveries</a>}
+    </section>
+  );
+}
+
+export function Home({ state, sprite, recordings, empty, prepared, reviews, replies, eventReviews, watch, open, libraryStatus }: Props) {
   const items = new Map(recordings.map(item => [item.versionId, item]));
   const ordered = [...recordings].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const recent = ordered.slice(0, 6);
@@ -103,11 +137,12 @@ export function Home({ state, recordings, empty, prepared, reviews, replies, eve
   const needsInput = state?.wishes.some(wish => wish.status === 'needs_plan' || wish.status === 'needs_input');
   return (
     <div className="home-feed">
+      {sprite && <AgentSummary sprite={sprite} showDiscoveries={!!recent.length && (!latest || !!latest.wish)} />}
       {latest && (
         <section aria-labelledby="home-found">
           <div className="row-title">
             <h2 id="home-found">{latest.wish ? 'Your wish came through' : prepared ? 'Prepared discovery' : 'Latest discovery'}</h2>
-            {latest.wish ? <a href="#wishes">All wishes</a> : <a href="#discoveries">All discoveries</a>}
+            {latest.wish ? <a href="#wishes">All wishes</a> : <a href="#discoveries">{sprite?.state === 'active' ? 'View discoveries' : 'All discoveries'}</a>}
           </div>
           <button className="home-pair" onClick={() => watch(latest.match, latest.wish?.plan)}>
             <span className="home-still">
@@ -143,7 +178,7 @@ export function Home({ state, recordings, empty, prepared, reviews, replies, eve
       {!!waiting.length && (
         <section className="home-list">
           <div className="row-title">
-            <h2>{paused ? 'Waiting wishes' : 'Still looking'}</h2>
+            <h2>{paused || state?.agentHeld ? 'Waiting wishes' : 'Still looking'}</h2>
             <a href="#wishes">All wishes ({waiting.length})</a>
           </div>
           {waiting.slice(0, 2).map(wish => {
@@ -174,7 +209,7 @@ export function Home({ state, recordings, empty, prepared, reviews, replies, eve
         </div>
       )}
       {state && libraryStatus === 'ready' && !paused && !latest && !waiting.length && !needsInput && (
-        recent.length ? <NextStep state={state} recordings={ordered} open={open} /> : empty
+        recent.length ? !state.agentHeld && <NextStep state={state} recordings={ordered} open={open} /> : empty
       )}
       {!!recent.length && (
         <section aria-labelledby="home-recent">

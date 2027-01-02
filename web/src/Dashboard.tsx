@@ -74,6 +74,7 @@ export function Sidebar({
         <>
           <WorkspaceSections page={page} recordings={recordings.length} eventCount={eventCount}
             moment={moment} partner={partner} guest={!!profile.guest}
+            personal={!!profile.sprite?.dedicated}
             inboxCount={reviews + groupMoments(wishes.filter(w => w.release)).size} />
           <div className="side-tools">
             {nav('account', 'Account', 'person')}

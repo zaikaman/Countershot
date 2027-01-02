@@ -28,7 +28,7 @@ import { resumeVersion } from './discovery-position';
 import { Events } from './Events';
 import { useEvents } from './useEvents';
 import { Icon } from './Identity';
-import { Welcome, Account, Invite, AcceptInvite } from './Account';
+import { Welcome, Account, Invite, AcceptInvite, SpriteSetup } from './Account';
 import { People, type Profile } from './workspace';
 import './welcome.css';
 import './entry.css';
@@ -40,6 +40,7 @@ function currentPage() {
   return location.hash.slice(1) || 'home';
 }
 function Workspace({
+  demoOrigin,
   touring,
   setTouring,
   boxDiscovery,
@@ -53,6 +54,7 @@ function Workspace({
   startConnection,
   refresh,
 }: {
+  demoOrigin: string | undefined;
   touring: boolean;
   setTouring: (open: boolean) => void;
   boxDiscovery: boolean;
@@ -170,11 +172,16 @@ function Workspace({
           recordings: 'Recordings',
           moment: 'Find a moment',
           account: 'Account',
+          setup: 'Set up your agent',
           partner: 'Partner',
           collection: 'Collection',
         } as Record<string, string>
       )[page] + ' | Countershot';
   }, [local, page, ask, route]);
+  const sprite = !guest && profile?.sprite?.dedicated ? profile.sprite : undefined;
+  if (page === 'setup' && sprite) {
+    return <SpriteSetup sprite={sprite} client={client} refresh={refresh} demoOrigin={demoOrigin} error={error} />;
+  }
   const show = (key: string) => !local || key === page;
   const activeFriend =
     profile?.spaces.find((s) => s.id === settingsId) ?? profile?.spaces.find((s) => s.id === profile.current);
@@ -308,7 +315,8 @@ function Workspace({
                 overview={{
                   View: Home,
                   activity: {
-                    empty: <HomeStart guest={guest} />,
+                    sprite,
+                    empty: <HomeStart guest={guest} sprite={sprite} client={client} />,
                     libraryStatus: library === undefined ? 'loading' : library === null ? 'failed' : 'ready',
                     reviews: guest ? 0 : shared.reviews,
                     replies: guest ? 0 : groupMoments(shared.wishes.filter(w => w.release)).size,
@@ -440,7 +448,7 @@ function Workspace({
           {!local && pair.status === 'active' && pairing}
           {profile && page === 'account' && (
             <div id="view-account" tabIndex={-1}>
-              <Account client={client} profile={profile} session={session} onName={rename} refresh={refresh} />
+              <Account client={client} profile={profile} session={session} onName={rename} refresh={refresh} demoOrigin={demoOrigin} />
             </div>
           )}
           {local &&
@@ -592,7 +600,7 @@ function App() {
       setBusy(false);
     }
   }
-  async function welcome(page: string) {
+  async function welcome(page: string, tour = true) {
     setBusy(true);
     setError(null);
     try {
@@ -602,7 +610,7 @@ function App() {
       });
       // Welcome is persisted per account. Leave invitation and account setup
       // flows uninterrupted and preserve the destination the owner selected.
-      setTouring(!data.guest && !data.partner && session?.role === 'a' &&
+      setTouring(tour && !data.guest && !data.partner && session?.role === 'a' &&
         ['home', 'recordings', 'partner'].includes(page));
       history.replaceState(null, '', '/app#' + page);
       setProfile(data);
@@ -644,7 +652,7 @@ function App() {
       const { data } = await client.request<Profile>('/api/account');
       setProfile(data);
     } catch {
-      setError('Couldn’t refresh your friends. Reload to try again.');
+      setError('Couldn’t refresh your account. Reload to try again.');
     }
   }
   async function startConnection(action: 'new' | 'join') {
@@ -750,13 +758,13 @@ function App() {
         <a href="/app">Back to my workspace</a>
       </main>
     );
-  const common = { session, profile, error, busy };
+  const common = { session, profile, error, busy, demoOrigin };
   if (profile && !profile.welcomed)
     return (
       <Welcome
         {...common}
         profile={profile}
-        onFinish={(page) => void welcome(page)}
+        onFinish={welcome}
         onLogout={() => void logout()}
       />
     );
@@ -767,7 +775,7 @@ function App() {
       boxDiscovery={boxDiscovery}
       boxFilms={boxFilms}
       {...common}
-      refresh={() => void refresh()}
+      refresh={refresh}
       startConnection={(space) => void startConnection(space)}
       logout={() => void logout()}
       rename={(name) => setSession({ ...session, displayLabel: name })}

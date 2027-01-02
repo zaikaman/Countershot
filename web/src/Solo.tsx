@@ -698,7 +698,9 @@ export function Solo({
           {!selected ? (
             <div className="solo-start">
               <h2>{state.enabled ? 'Add two recordings of the same moment' : 'Find your other camera'}</h2>
-              {state.enabled ? (
+              {state.agentHeld ? (
+                <p role="status">Automatic checks are on hold. <a href="#account">Check your Sprite in Account</a></p>
+              ) : state.enabled ? (
                 <p>Private discovery checks new videos automatically.</p>
               ) : offer}
               <a className={'cs-button ' + (state.enabled ? 'cs-button--primary' : 'cs-button--secondary')} href="#recordings">

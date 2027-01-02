@@ -486,6 +486,7 @@
 .sprite-sample h3 { font-size: 1.13rem; letter-spacing: -.02em; }
 .sprite-sample p { color: #384964; font-size: .93rem; margin: .3rem 0 .75rem; }
 .sprite-sample .activity-trigger { justify-self: start; font-size: .87rem; }
+.sprite-sample button[aria-disabled=true] { cursor: progress; }
 .sprite-sample a, .sprite-controls a { text-decoration: underline; text-underline-offset: .17em; }
 .sprite-actions { gap: .5rem 1rem; }
 .sprite-actions .next-link { margin: 0; }
@@ -536,6 +537,55 @@
   align-items: center;
 }
 .first-run .run-actions { margin-top: 1.8rem; }
+.first-run .next-link { margin: 0; text-decoration: none; }
+.first-run .next-link:hover { text-decoration: underline; }
+.first-run :is(h1, main):focus { outline: none; }
+.first-run.agent-setup main {
+  display: block;
+  width: min(100% - 2 * var(--gutter), 39rem);
+  margin-block: clamp(1.25rem, 5vh, 4rem) 0;
+  padding-bottom: 3rem;
+}
+.agent-setup #personal-sprite {
+  gap: 1.3rem;
+}
+.agent-setup #personal-sprite h1 {
+  font-size: clamp(2.35rem, 5vw, 3.4rem);
+}
+.agent-setup .cs-facts {
+  gap: 1rem;
+}
+.agent-setup .cs-facts li, .agent-setup #personal-sprite > p {
+  font-size: 1.05rem;
+  line-height: 1.5;
+  color: #4d4b46;
+}
+.agent-setup .sprite-permission, .agent-setup .sprite-sample {
+  background: #e5ecff;
+}
+.agent-setup #personal-sprite > .next-link { color: #4d4b46; }
+.agent-setup .sprite-actions { gap: .3rem 1.4rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-setup .sprite-sample, .agent-setup .cs-facts {
+    animation: setup-in .24s var(--ease);
+  }
+  @keyframes setup-in {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+}
+@media (max-width: 37rem) {
+  .first-run .run-actions:has(.next-link), .agent-setup .sprite-actions {
+    width: 100%;
+    flex-direction: column;
+    gap: .3rem;
+  }
+  .first-run :is(.run-actions:has(.next-link), .sprite-actions) .cs-button {
+    width: 100%;
+    font-size: 1rem;
+  }
+  .agent-setup #personal-sprite { gap: 1rem; }
+  .agent-setup #personal-sprite > .next-link { justify-self: center; }
+}
 .first-run main > div > p {
   font-size: 1.14rem;
   color: #4d4b46;
@@ -1374,4 +1424,9 @@
 @media (max-width: 360px) {
   .desk aside[data-compact=true] .cs-wordmark { font-size: min(1.16rem, 10vw); }
   .desk .side-logo .workspace-menu { font-size: .86rem; gap: .15rem; }
+}
+@media (max-width: 26rem) {
+  .desk .side-group:has(a[href='#home'] + a[href='#recordings']) a {
+    flex-basis: calc(50% - .35rem);
+  }
 }

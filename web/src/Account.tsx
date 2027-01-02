@@ -2,16 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SessionInfo } from '@shared/contracts';
 import { ClientApiError, type CountershotClient } from './client';
 import { Icon, Wordmark } from './Identity';
-import { ActivityDialog } from './ActivityDialog';
+import { SampleVideos } from './SampleVideos';
 import { photos } from './photos';
-import type { Profile } from './workspace';
-import roomCamera from '../../fixtures/cleared/room-01.mp4';
-import tableCamera from '../../fixtures/cleared/seat-01.mp4';
-
-const examples = [
-  {url: roomCamera, label: 'The drawing', digest: '7b3cd580bf7e46d65d51f4a2462e40f92a779678f95f446caee1cddfd6d133e0'},
-  {url: tableCamera, label: 'Across the table', digest: '21813e68a0b80af7098013abe90b1f97775e9ba576a127d812cc2d3562d1afd8'},
-];
+import { spriteStatus, type Profile, type Sprite } from './workspace';
+import { useDemoAvailability } from './useDemoAvailability';
 
 export function Invite({
   client,
@@ -190,30 +184,46 @@ export function AcceptInvite({
   );
 }
 
+function DemoLink({ origin }: { origin: string }) {
+  const { accountAvailability, checkAgain } = useDemoAvailability(origin);
+  if (accountAvailability === 'checking') return <span className="cs-hint">Checking the public demo…</span>;
+  if (!['available', 'full', 'cleaning', 'limited'].includes(accountAvailability))
+    return <button type="button" className="next-link" onClick={checkAgain}>Check public demo again</button>;
+  return (
+    <a className="next-link" href={origin + '/#sample'} rel="noreferrer" referrerPolicy="no-referrer">
+      {accountAvailability === 'available' ? 'Try the public demo' : 'Return to the public demo'}
+    </a>
+  );
+}
+
 export function Welcome({
-  session,
-  profile,
-  onFinish,
-  onLogout,
-  error,
-  busy,
+  session, profile, demoOrigin, onFinish, onLogout, error, busy,
 }: {
   session: SessionInfo;
   profile: Profile;
-  onFinish: (page: string) => void;
+  demoOrigin: string | undefined;
+  onFinish: (page: string, tour?: boolean) => void;
   onLogout: () => void;
   error: string | null;
   busy: boolean;
 }) {
   const ask = session.role === 'a';
   const invited = location.hash.startsWith('#event=');
+  const linking = profile.authKit === 'available' && location.hash === '#account';
+  const sprite = profile.sprite;
+  const personal = ask && !profile.guest && !profile.partner && !invited && !linking && sprite?.dedicated;
+  const eligible = personal && sprite.state === 'available';
+  const waiting = personal && sprite.state === 'waiting';
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    document.title = 'Welcome | Countershot';
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <div className="first-run">
       <header className="cs-header">
         <Wordmark />
-        <button className="cs-quiet" onClick={onLogout}>
-          Sign out
-        </button>
+        <button className="cs-quiet" disabled={busy} onClick={onLogout}>Sign out</button>
       </header>
       <main>
         <div className="welcome-stack" aria-hidden="true">
@@ -221,45 +231,51 @@ export function Welcome({
           <img src={photos[ask ? 3 : 1]} alt="" />
         </div>
         <div>
-          <h1>Welcome, {session.displayLabel}.</h1>
+          <h1 ref={heading} tabIndex={-1}>Welcome, {session.displayLabel}.</h1>
           <p>
             {invited ? 'Review the host and sound permissions before joining.'
               : profile.partner ? `You and ${profile.partner} can request clips. You choose which seconds to share.`
+              : eligible ? 'Your personal video agent can find the same laugh or cheer in videos filmed from different angles.'
               : 'Find another angle with two videos that caught the same sound.'}
           </p>
-          {error && (
-            <p role="alert" className="cs-alert">
-              {error}
-            </p>
-          )}
+          {eligible && <p>Set it up on your own private Fly Sprite to check for matches even when Countershot is closed.</p>}
+          {waiting && <p role="status">Personal Sprite activation is temporarily unavailable. You can still use Countershot and check again later in Account.</p>}
+          {error && <p role="alert" className="cs-alert">{error}</p>}
           <div className="run-actions">
-              {profile.authKit === 'available' && location.hash === '#account' ? (
-                <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish('account')}>
-                  Continue to Account
+            {linking ? (
+              <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish('account')}>
+                Continue to Account
+              </button>
+            ) : invited ? (
+              <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish(location.hash.slice(1))}>
+                Review event invitation
+              </button>
+            ) : eligible || waiting ? (
+              <>
+                {eligible && (
+                  <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish('setup')}>
+                    Set up my Sprite
+                  </button>
+                )}
+                <button disabled={busy} className={eligible ? 'next-link' : 'cs-button cs-button--primary'} onClick={() => onFinish('home', false)}>
+                  Continue without a Sprite
                 </button>
-              ) : invited ? <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish(location.hash.slice(1))}>Review event invitation</button> : <>
-              {profile.sprite?.dedicated && profile.sprite.state === 'waiting' && (
-                <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
-                  Check Sprite availability
+                {waiting && demoOrigin && <DemoLink origin={demoOrigin} />}
+              </>
+            ) : (
+              <>
+                {sprite?.state === 'available' && (
+                  <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
+                    Set up my Sprite
+                  </button>
+                )}
+                {ask && <button disabled={busy} className="cs-button cs-button--primary" onClick={() => onFinish('recordings')}>Add my videos</button>}
+                <button disabled={busy} className={ask ? 'cs-button cs-button--secondary' : 'cs-button cs-button--primary'} onClick={() => onFinish('partner')}>
+                  {ask ? 'Invite a partner' : 'Review connection'}
                 </button>
-              )}
-              {profile.sprite?.state === 'available' && (
-                <button disabled={busy} className="cs-button cs-button--secondary" onClick={() => onFinish('account')}>
-                  Set up my Sprite
-                </button>
-              )}
-              {ask && <button disabled={busy} className="cs-button cs-button--primary" onClick={()=>onFinish('recordings')}>Add my videos</button>}
-            <button
-              disabled={busy}
-                className={ask?'cs-button cs-button--secondary':'cs-button cs-button--primary'}
-              onClick={() => onFinish('partner')}
-            >
-              {ask ? 'Invite a partner' : 'Review connection'}
-            </button>
-            <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>
-              Go to dashboard
-            </button>
-            </>}
+                <button disabled={busy} className="cs-quiet" onClick={() => onFinish('home')}>Go to dashboard</button>
+              </>
+            )}
           </div>
         </div>
       </main>
@@ -267,19 +283,39 @@ export function Welcome({
   );
 }
 
-function PersonalSprite({ sprite, client, refresh }: {
-  sprite: NonNullable<Profile['sprite']>;
+type SpriteProps = {
+  sprite: Sprite;
   client: CountershotClient;
   refresh: () => void;
-}) {
+  demoOrigin: string | undefined;
+};
+
+export function SpriteSetup({ error, ...props }: SpriteProps & { error: string | null }) {
+  return (
+    <div className="first-run agent-setup">
+      <header className="cs-header">
+        <Wordmark />
+        <a className="cs-quiet" href="#home">Go home</a>
+      </header>
+      <main id="view-setup" tabIndex={-1}>
+        {error && <p className="cs-alert" role="alert">{error}</p>}
+        <PersonalSprite {...props} focused />
+      </main>
+    </div>
+  );
+}
+
+function PersonalSprite({ sprite, client, refresh, demoOrigin, focused }: SpriteProps & { focused?: boolean }) {
   const [pending, setPending] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const {state, checked, verified, failed} = sprite;
-  const [loading, setLoading] = useState('');
-  const transfer = useRef<AbortController | null>(null);
-  useEffect(() => () => transfer.current?.abort(), []);
   const dedicated = !!sprite.dedicated;
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focused && document.activeElement === document.body) title.current?.focus();
+  }, [focused, state, failed]);
   const setup = state === 'provisioning' || state === 'retiring';
   useEffect(() => {
     if ((!setup && !sprite.checking) || pending || confirm) return;
@@ -290,7 +326,7 @@ function PersonalSprite({ sprite, client, refresh }: {
   const activate = state === 'available' || (state === 'removed' && sprite.canActivate !== false) ||
     state === 'paused' || state === 'failed' || (state === 'active' && failed);
   async function change(current: string, form?: HTMLFormElement) {
-    if (pending) return;
+    if (pending || adding) return;
     setPending(true);
     setError('');
     try {
@@ -303,42 +339,15 @@ function PersonalSprite({ sprite, client, refresh }: {
       setConfirm(false);
       await refresh();
     } catch (err) {
-      setError(err instanceof ClientApiError ? err.message + ' ' + err.action : 'Couldn’t check your Sprite. Refresh Account.');
+      form?.reset();
+      setError(err instanceof ClientApiError ? err.message + ' ' + err.action : 'Couldn’t confirm the change. Refresh the page to check your Sprite.');
     } finally {
       setPending(false);
     }
   }
-  async function sample() {
-    if (pending) return;
-    const lifetime = new AbortController();
-    transfer.current = lifetime;
-    setPending(true);
-    setError('');
-    try {
-      await client.addExamplePair(examples, lifetime.signal, index => setLoading('Adding video ' + index + ' of 2…'));
-      if (lifetime.signal.aborted) return;
-      location.replace('/app?angles=sample#discoveries');
-    } catch (err) {
-      setError(err instanceof ClientApiError ? err.message + ' ' + err.action
-        : 'Couldn’t finish adding the videos. Try again to pick up where you left off.');
-      setPending(false);
-      setLoading('');
-    }
-  }
   const interrupted = state === 'active' && failed;
   const canAdd = (state === 'active' || (!dedicated && state === 'waiting')) && !failed;
-  const status = {
-    available: '',
-    active: interrupted ? 'Check interrupted' : sprite.checking ? 'Checking for matching moments' :
-      dedicated ? 'Your Sprite is ready' : 'Active',
-    provisioning: 'Setting up your Sprite',
-    failed: 'Setup interrupted',
-    retiring: 'Removing your Sprite',
-    paused: 'Paused',
-    waiting: dedicated ? 'Unavailable' : 'Queued',
-    removed: 'Access removed',
-    expired: 'Access expired',
-  }[state];
+  const status = spriteStatus(sprite);
   const date = (at: number) => (
     <time dateTime={new Date(at).toISOString()}>
       {new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
@@ -349,10 +358,14 @@ function PersonalSprite({ sprite, client, refresh }: {
       e.preventDefault();
       if (activate && !confirm) void change('activate',e.currentTarget);
     }}>
-      <header className="sprite-head" data-dedicated={dedicated}>
+      {focused ? (
+        <h1 ref={title} tabIndex={-1}>
+          <span role="status">{pending && activate ? 'Saving your permission…' : status || 'Set up your agent'}</span>
+        </h1>
+      ) : <header className="sprite-head" data-dedicated={dedicated}>
         <h2><Icon name="discover" /> Personal Sprite</h2>
         <span role="status" data-state={interrupted ? 'failed' : state}>
-          {pending ? loading || 'Saving…' : status && <>
+          {pending ? 'Saving…' : status && <>
             <Icon name={interrupted ? 'info' : state === 'active' ? 'check' : state === 'paused' ? 'pause' : 'clock'} />
             {status}
           </>}
@@ -361,11 +374,17 @@ function PersonalSprite({ sprite, client, refresh }: {
           <button type="button" className="cs-quiet" disabled={pending} onClick={refresh}
             aria-label="Refresh status" title="Refresh status"><Icon name="reset" /></button>
         )}
-      </header>
+      </header>}
+      {focused && state === 'provisioning' && <p>We’re connecting your private Fly Sprite to your library. You can leave this page and check back on Home.</p>}
+      {focused && canAdd && <p>Try a pair of videos to see how your agent lines up the same moment from two cameras.</p>}
       {state === 'expired' && <p className="cs-hint">Sprite checks are off. Standard discovery is still available.</p>}
-      {state === 'waiting' && !confirm && <p className="cs-hint">{dedicated
-        ? 'All personal Sprites are taken. Check back later or use standard discovery.'
-        : 'Your check starts when a Sprite is free.'}</p>}
+      {state === 'waiting' && !confirm && (dedicated ? <>
+        <p className="cs-hint">You can still use Countershot without a personal Sprite. Check again later.</p>
+        <div className="sprite-actions">
+          <a className="cs-button cs-button--primary" href="#home">Continue without a Sprite</a>
+          {demoOrigin && <DemoLink origin={demoOrigin} />}
+        </div>
+      </> : <p className="cs-hint">Your check starts when a Sprite is free.</p>)}
       {state === 'failed' && !confirm && <p className="cs-hint">We couldn’t reach your Sprite. Retry setup to reconnect.</p>}
       {state === 'retiring' && <p className="cs-hint">Access has stopped. You can leave this page.</p>}
       {sprite.held && (state === 'removed' || state === 'expired') && <>
@@ -373,7 +392,7 @@ function PersonalSprite({ sprite, client, refresh }: {
         <button type="button" className="cs-button cs-button--secondary" disabled={pending}
           onClick={() => void change('standard')}>Use standard discovery</button>
       </>}
-      {claimed && !confirm && (
+      {claimed && !confirm && !focused && (
         <dl className="sprite-stats">
           {checked > 0 && <>
             <div><dt>Verified comparisons</dt><dd>{verified.toLocaleString()}</dd></div>
@@ -383,48 +402,34 @@ function PersonalSprite({ sprite, client, refresh }: {
         </dl>
       )}
       {canAdd && !confirm && <>
-        <section className="sprite-sample" aria-label="Sample meeting">
-          <div className="sprite-pair" aria-hidden="true">
-            {examples.map(clip => (
-              <video key={clip.url} muted playsInline preload="metadata" src={clip.url + '#t=4'} />
-            ))}
-          </div>
-          <div>
-            <h3>One meeting, two angles</h3>
-            <p>Add two 20-second clips to your private Library.</p>
-            <button type="button" className="cs-button cs-button--primary" disabled={pending} onClick={() => void sample()}>
-              <Icon name="frames" /> Try two sample videos
-            </button>
-          </div>
-          <ActivityDialog icon="info" label="Clip credits" title="Meeting footage">
-            <h3>AMI Meeting Corpus, ES2011a</h3>
-            <p>University of Edinburgh, Idiap and TNO</p>
-            <p>Trimmed and amplified under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
-            <p className="cs-note"><Icon name="library" />Delete the clips anytime in Library.</p>
-          </ActivityDialog>
-        </section>
+        <SampleVideos client={client} disabled={pending} onBusy={setAdding} />
         <div className="sprite-actions">
-          <a className="next-link" href="#recordings"><Icon name="plus" />Add videos</a>
-          <a className="next-link" href="#discoveries"><Icon name="discover" />View discoveries</a>
+          <a className="next-link" href="#recordings"><Icon name="plus" />Add my own videos</a>
+          {focused ? <a className="next-link" href="#account">Manage agent</a>
+            : <a className="next-link" href="#discoveries"><Icon name="discover" />View discoveries</a>}
         </div>
       </>}
       {activate && !confirm && <>
         <ul className="cs-facts">
-          <li><Icon name="sound" /><span>{dedicated ? 'Your own Sprite checks current and future videos for matching sounds, even when you’re away. It also checks saved wishes.' :
+          <li><Icon name="sound" /><span>{dedicated ? 'Your private Fly Sprite checks current and future videos for matching sounds, including your saved wishes.' :
             'A Fly Sprite checks current and future videos for matching sounds, including saved wishes.'}</span></li>
           <li><Icon name="lock" /><span>Videos and frames stay with Countershot. {dedicated ? 'Only your Sprite receives your sound patterns. It saves a record of checks, without the sound.' :
             'Each Sprite checks one account at a time and saves only a count and time.'}</span></li>
-          {!claimed && <li><Icon name="clock" /><span>Access ends <strong>{date(sprite.expires)}</strong></span></li>}
+          {(!claimed || focused) && <li><Icon name="clock" /><span>Access ends <strong>{date(sprite.expires)}</strong></span></li>}
         </ul>
         <label className="sprite-permission">
-          <input name="permission" type="checkbox" required />
+          <input key={state} name="permission" type="checkbox" required />
           <span>Allow private discovery and Sprite sound comparisons. Only I see my matches.</span>
         </label>
-        <button className="cs-button cs-button--primary" disabled={pending}>
-          {state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : state === 'failed' ? 'Retry setup' : 'Retry comparison'}
-        </button>
+        <div className="sprite-actions">
+          <button className="cs-button cs-button--primary" disabled={pending}>
+            {pending ? 'Saving…' : state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : state === 'failed' ? 'Retry setup' : 'Retry comparison'}
+          </button>
+          {focused && state === 'available' && <a className="next-link" href="#home">Continue without a Sprite</a>}
+        </div>
       </>}
-      {claimed && <div className="sprite-controls">
+      {focused && claimed && !canAdd && <a className="next-link" href="#account">Manage agent</a>}
+      {!focused && claimed && <div className="sprite-controls">
         {confirm && <strong role="alert">{dedicated ? 'Remove your Sprite? You won’t be able to activate another during this trial.' : 'Remove Sprite access? You can opt in again.'}</strong>}
         <p>{dedicated ? 'Pausing or removing your Sprite stops automatic checks. Turn off private discovery in' : 'Standard discovery can continue. Turn it off in'} <a href="#discoveries">Discoveries</a> to clear patterns, results and wishes.</p>
         <div className="sprite-actions">
@@ -432,8 +437,8 @@ function PersonalSprite({ sprite, client, refresh }: {
             <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => setConfirm(false)}>Cancel</button>
             <button type="button" className="cs-quiet" disabled={pending} onClick={() => void change('remove')}>Confirm removal</button>
           </> : <>
-            {state !== 'paused' && <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => void change('pause')}><Icon name="pause" />Pause Sprite</button>}
-            <button type="button" className="cs-quiet" disabled={pending} onClick={() => setConfirm(true)}>Remove Sprite</button>
+            {state !== 'paused' && <button type="button" className="cs-button cs-button--secondary" disabled={pending || adding} onClick={() => void change('pause')}><Icon name="pause" />Pause Sprite</button>}
+            <button type="button" className="cs-quiet" disabled={pending || adding} onClick={() => setConfirm(true)}>Remove Sprite</button>
           </>}
         </div>
       </div>}
@@ -444,6 +449,7 @@ function PersonalSprite({ sprite, client, refresh }: {
 
 export function Account({
   refresh,
+  demoOrigin,
   session,
   profile,
   client,
@@ -453,6 +459,7 @@ export function Account({
   profile: Profile;
   client: CountershotClient;
   onName: (name: string) => void;
+  demoOrigin: string | undefined;
   refresh: () => void;
 }) {
   const [status, setStatus] = useState({ action: '', message: '', error: false }),
@@ -519,7 +526,7 @@ export function Account({
       <h1>Account</h1>
       <p className="cs-hint auth-state"><Icon name="person" /> Signed in as {profile.guest?.email ?? '@'+session.username}</p>
       {profile.sprite &&
-        <PersonalSprite sprite={profile.sprite} client={client} refresh={refresh} />
+        <PersonalSprite sprite={profile.sprite} client={client} refresh={refresh} demoOrigin={demoOrigin} />
       }
       {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
         <h2><Icon name="mail" /> Sign in with an email code</h2>

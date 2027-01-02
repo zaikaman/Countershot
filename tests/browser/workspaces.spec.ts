@@ -163,8 +163,13 @@ test('public members invite multiple friends, keep one library and choose access
       await p.goto(service.origin + '/signup');
       await expect(p.getByLabel('Owner setup code')).toHaveCount(0);
       await signup(p, name, secret, name.toLowerCase() + suffix);
-      await button(p, 'Invite a partner').click();
-      await skipFirstTour(p);
+      if (target && await button(p, 'Continue without a Sprite').isVisible()) {
+        await button(p, 'Continue without a Sprite').click();
+        await p.getByRole('link', { name: 'Connect with a friend' }).click();
+      } else {
+        await button(p, 'Invite a partner').click();
+        await skipFirstTour(p);
+      }
     }
     async function connect(friend: Page) {
       for (const p of [a, friend]) {
@@ -775,8 +780,13 @@ test('signup, private invite, independent consent, uploads, decision and synchro
     await signup(a, 'Maya', pass(), 'maya' + suffix);
     await snap(a, info, 'welcome');
     await a.reload();
-    await button(a, 'Go to dashboard').click();
-    await skipFirstTour(a);
+    await expect(a.getByRole('heading', { name: 'Welcome, Maya.' })).toBeVisible();
+    if (target && await button(a, 'Continue without a Sprite').isVisible()) {
+      await button(a, 'Continue without a Sprite').click();
+    } else {
+      await button(a, 'Go to dashboard').click();
+      await skipFirstTour(a);
+    }
     await expect(a.getByRole('heading', { name: 'Hello, Maya' })).toBeVisible();
     await expect(a.getByRole('link', { name: 'Add my videos' })).toBeVisible();
     await expect(a.getByRole('heading', { name: 'Recent recordings' })).toHaveCount(0);

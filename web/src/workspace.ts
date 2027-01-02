@@ -28,6 +28,24 @@ export type Profile = {
   spaces: Friend[];
   multiple: boolean;
 };
+export type Sprite = NonNullable<Profile['sprite']>;
+
+export function spriteStatus(sprite: Sprite, readyLabel = 'Your Sprite is ready') {
+  const {state, dedicated, failed, checking} = sprite;
+  return {
+    available: '',
+    active: failed ? 'Check interrupted' : checking ? 'Checking for matching moments' :
+      dedicated ? readyLabel : 'Active',
+    provisioning: 'Setting up your Sprite',
+    failed: 'Setup interrupted',
+    retiring: 'Removing your Sprite',
+    paused: 'Paused',
+    waiting: dedicated ? 'Temporarily unavailable' : 'Queued',
+    removed: 'Access removed',
+    expired: 'Access expired',
+  }[state];
+}
+
 export const People = createContext<{ a: string; b: string; local: boolean; searches?: number | undefined }>({
   a: 'Alex',
   b: 'Jo',
