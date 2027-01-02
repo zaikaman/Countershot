@@ -162,6 +162,27 @@ export class ApiClient {
 }
 
 export class CountershotClient extends ApiClient {
+  async addExamplePair(
+    clips: {url:string;label:string;digest:string}[],
+    signal: AbortSignal,
+    progress: (index:number) => void,
+  ) {
+    const stop = AbortSignal.any([this.lifetime.signal,signal]);
+    const {data} = await this.request<{items:{sha256:string}[]}>('/api/recordings',{signal:stop});
+    for (const [index,clip] of clips.entries()) {
+      if (data.items.some(item=>item.sha256===clip.digest)) continue;
+      progress(index+1);
+      const response = await fetch(clip.url,{signal:stop,credentials:'omit',redirect:'error',mode:'same-origin'});
+      if (!response.ok) throw Error('Sample unavailable');
+      const bytes = await response.arrayBuffer();
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+      if (Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==clip.digest)
+        throw Error('Sample changed');
+      stop.throwIfAborted();
+      await this.uploadVideo(new File([bytes],clip.label+'.mp4',{type:'video/mp4'}),
+        {label:clip.label, collection:'example', friends:[], key:'example-'+clip.digest},stop,()=>{});
+    }
+  }
   async uploadVideo<T>(
     file: File,
     options: { label: string; collection: string; friends: string[]; key: string },

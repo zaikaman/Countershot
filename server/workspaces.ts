@@ -64,6 +64,7 @@ export function createWorkspaces(
   partners: Partners = {},
   ownerPilot?: Pilot,
   discoveryPool?: Pool,
+  discoveryRequest?: import('./integrations/discovery.js').RequestFn,
 ) {
   if (wakeToken !== undefined && !/^[a-zA-Z0-9_-]{43,128}$/.test(wakeToken))
     throw Error('Invalid scheduler credential');
@@ -127,7 +128,7 @@ export function createWorkspaces(
   let discovery: Enrollment | undefined;
   const solo = soloService(db, Date.now, undefined, complete, model, paused, undefined, !!wakeToken,
     speechDrafts(db, partners.speech, complete), user => discovery?.delegate(user));
-  if (discoveryPool) discovery = enrollment(db, discoveryPool);
+  if (discoveryPool) discovery = enrollment(db, discoveryPool, discoveryRequest);
   const history = auditHistory(db, partners.audit);
   const events = eventService(root, db, room, Date.now, undefined, model, complete, !!wakeToken,history,ownerPilot,paused);
   const films = box && boxConfig?.exports

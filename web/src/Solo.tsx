@@ -1075,7 +1075,17 @@ export function Solo({
           {!challenge && !(prepared && searchOpen) && <div className={discovery ? 'discovery-side' : undefined} hidden={searchOpen}>
           {singleIntro && <div className="solo-panel">{introduction}</div>}
           {state.enabled && !feature && (selected || state.status === 'collection') && (
-            <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches">
+            <section className="solo-find" id="personal-matches" tabIndex={-1} aria-label="Automatic matches"
+              ref={section => {
+                if (!section || !discovery || prepared || location.search !== '?angles=sample') return;
+                history.replaceState(null, '', '/app#discoveries');
+                requestAnimationFrame(() => {
+                  if (section.isConnected) {
+                    section.focus({preventScroll:true});
+                    section.scrollIntoView({block:'center'});
+                  }
+                });
+              }}>
               <div className="row-title">
                 <h2>{prepared && hits.length ? 'Prepared discovery' : 'Matching moments'}</h2>
                 {pending.length > 0 && <a href="#wishes">Wishes{pending.length ? ' (' + pending.length + ')' : ''}</a>}

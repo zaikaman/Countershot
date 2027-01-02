@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
+import { compareLandmarksBatch, loadThresholds } from '../../server/media/compare.js';
 import { judgePool } from '../support/judge-pool.js';
 
 test('a judge signs up and controls their private Sprite from Account',async({page},info)=>{
@@ -15,7 +16,8 @@ test('a judge signs up and controls their private Sprite from Account',async({pa
   if (!address || typeof address==='string') throw Error('Missing origin');
   const origin='http://127.0.0.1:'+address.port;
   const service=createWorkspaces(root,origin,undefined,undefined,undefined,testPlanner,
-    undefined,undefined,undefined,{},undefined,judgePool());
+    undefined,undefined,undefined,{},undefined,judgePool(), async (_url,init) =>
+      Response.json(compareLandmarksBatch({...JSON.parse(String(init.body)),thresholds:loadThresholds()})));
   server.on('request',service.app);
   try {
     await page.goto(origin+'/signup');
@@ -34,6 +36,27 @@ test('a judge signs up and controls their private Sprite from Account',async({pa
     await expect(form.getByRole('checkbox')).toBeFocused();
     await form.getByRole('checkbox').check();
     await click('Activate my Sprite');
+    await expect(form.getByRole('status')).toContainText('Active');
+    let uploads=0;
+    page.on('request',request=>{
+      if (request.method()==='POST' && request.url()===origin+'/api/recordings') uploads++;
+    });
+    await page.route('**/assets/seat-01-*.mp4',route=>route.fulfill({body:'changed'}),{times:1});
+    await click('Try two sample videos');
+    await expect(form.getByRole('alert')).toContainText('Try again');
+    expect(uploads).toBe(1);
+    await click('Try two sample videos');
+    const match=page.locator('#personal-matches .discovery-pair');
+    await expect(match).toContainText('The drawing',{timeout:30000});
+    await expect(match).toContainText('Across the table');
+    await expect(match).toContainText('Show both sides');
+    expect(uploads).toBe(2);
+    await page.goto(origin+'/app#account');
+    await click('Try two sample videos');
+    await expect(match).toBeVisible();
+    expect(uploads).toBe(2);
+    await expect(page).toHaveURL(origin+'/app#discoveries');
+    await page.goto(origin+'/app#account');
     await expect(form.getByRole('status')).toContainText('Active');
     await page.reload();
     await click('Pause Sprite');

@@ -118,6 +118,15 @@ for (const entry of fs.readdirSync('dist/web', { recursive: true, withFileTypes:
   if (entry.isDirectory()) continue;
   const file = path.relative('.', path.join(entry.parentPath, entry.name)).replaceAll('\\', '/');
   if (!/^dist\/web\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:woff2|js|css|svg))$/.test(file)) {
+    // Verify the two account-only meeting angles and keep them out of the visitor archive.
+    const example = /^dist\/web\/assets\/((?:room|seat)-01)-[\w-]+\.mp4$/.exec(file);
+    if (example) {
+      const expected = example[1] === 'room-01'
+        ? '7b3cd580bf7e46d65d51f4a2462e40f92a779678f95f446caee1cddfd6d133e0'
+        : '21813e68a0b80af7098013abe90b1f97775e9ba576a127d812cc2d3562d1afd8';
+      if (!entry.isFile() || digest(fs.readFileSync(file)) !== expected) throw Error('Invalid account example');
+      continue;
+    }
     const jpg = /^dist\/web\/assets\/(\d+-[0-9a-f]+)-[\w-]+\.jpg$/.exec(file);
     const clip = /^dist\/web\/assets\/((?:room|seat)-02)-[\w-]+\.mp4$/.exec(file);
     const photo = /^dist\/web\/assets\/(family|parents|jump|reaction|splash)-[\w-]+\.webp$/.exec(file);

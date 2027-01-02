@@ -1,9 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SessionInfo } from '@shared/contracts';
 import { ClientApiError, type CountershotClient } from './client';
 import { Icon, Wordmark } from './Identity';
 import { photos } from './photos';
 import type { Profile } from './workspace';
+import roomCamera from '../../fixtures/cleared/room-01.mp4';
+import tableCamera from '../../fixtures/cleared/seat-01.mp4';
+
+const examples = [
+  {url: roomCamera, label: 'The drawing', digest: '7b3cd580bf7e46d65d51f4a2462e40f92a779678f95f446caee1cddfd6d133e0'},
+  {url: tableCamera, label: 'Across the table', digest: '21813e68a0b80af7098013abe90b1f97775e9ba576a127d812cc2d3562d1afd8'},
+];
 
 export function Invite({
   client,
@@ -263,6 +270,9 @@ function PersonalSprite({ sprite, client, refresh }: {
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const {state, checked, verified, failed} = sprite;
+  const [loading, setLoading] = useState('');
+  const transfer = useRef<AbortController | null>(null);
+  useEffect(() => () => transfer.current?.abort(), []);
   const claimed = ['active','paused','waiting'].includes(state);
   const activate = state === 'available' || state === 'removed' || state === 'paused' || (state === 'active' && failed);
   async function change(current: string, form?: HTMLFormElement) {
@@ -284,6 +294,23 @@ function PersonalSprite({ sprite, client, refresh }: {
       setPending(false);
     }
   }
+  async function sample() {
+    if (pending) return;
+    const lifetime = new AbortController();
+    transfer.current = lifetime;
+    setPending(true);
+    setError('');
+    try {
+      await client.addExamplePair(examples, lifetime.signal, index => setLoading('Adding video ' + index + ' of 2…'));
+      if (lifetime.signal.aborted) return;
+      location.replace('/app?angles=sample#discoveries');
+    } catch (err) {
+      setError(err instanceof ClientApiError ? err.message + ' ' + err.action
+        : 'Couldn’t finish adding the videos. Try again to pick up where you left off.');
+      setPending(false);
+      setLoading('');
+    }
+  }
   const until = new Date(sprite.expires).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   return (
     <form id="personal-sprite" aria-busy={pending} onSubmit={e => {
@@ -291,8 +318,8 @@ function PersonalSprite({ sprite, client, refresh }: {
       if (activate && !confirm) void change('activate',e.currentTarget);
     }}>
       <h2><Icon name="discover" /> Personal Sprite</h2>
-      <p role="status">{pending ? 'Saving Sprite settings…' : {
-        available: 'Find another angle automatically, even after you close this tab.',
+      <p role="status">{pending ? loading || 'Saving Sprite settings…' : {
+        available: 'Find another angle automatically. Activate to try two sample videos or add your own.',
         active: failed ? 'Comparison interrupted. Retry or pause your Sprite.' : 'Active · Private discovery is on.',
         paused: 'Paused · Your Sprite is off.',
         waiting: 'Both Sprites are busy. Your check will start automatically.',
@@ -301,7 +328,12 @@ function PersonalSprite({ sprite, client, refresh }: {
       }[state]}</p>
       {claimed && checked > 0 && <p className="cs-hint">{verified} verified sound {verified === 1 ? 'comparison' : 'comparisons'} · Last checked {new Date(checked).toLocaleString()}</p>}
       {(state === 'active' || state === 'waiting') && !failed && <>
-        <p>Use two videos that heard the same sound. Your Sprite checks for new angles automatically until {until}.</p>
+        <p>See the same meeting from two angles. Add two 20-second clips to your private Library, then choose Show both sides to watch them in sync.</p>
+        <button type="button" className="cs-button cs-button--primary" disabled={pending} onClick={() => void sample()}>
+          <Icon name="frames" /> Try two sample videos
+        </button>
+        <p className="cs-hint">AMI Meeting Corpus, ES2011a · University of Edinburgh, Idiap and TNO · Trimmed and amplified · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Delete the clips anytime in Library.</p>
+        <p>Or add your own videos. Your Sprite checks for new angles until {until}.</p>
         <div className="sprite-actions">
           <a className="next-link" href="#recordings">Add videos</a>
           <a className="next-link" href="#discoveries">View discoveries</a>
