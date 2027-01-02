@@ -30,13 +30,28 @@ test('a judge signs up and controls their private Sprite from Account',async({pa
     const form=page.locator('#personal-sprite');
     await expect(form).toBeVisible();
     await expect(form.getByRole('checkbox')).not.toBeChecked();
-    await page.screenshot({path:info.outputPath('account.png')});
+    const snap = async (name: string) => {
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect(form).not.toContainText('\u00b7');
+      await page.screenshot({path:info.outputPath(name + '.png'), scale:'css'});
+    };
+    await snap('account');
     await expect(form.getByRole('textbox')).toHaveCount(0);
     await click('Activate my Sprite');
     await expect(form.getByRole('checkbox')).toBeFocused();
     await form.getByRole('checkbox').check();
     await click('Activate my Sprite');
     await expect(form.getByRole('status')).toContainText('Active');
+    await expect(form.locator('.sprite-pair video')).toHaveCount(2);
+    await expect.poll(() => form.locator('video').evaluateAll(videos =>
+      videos.every(v => (v as HTMLVideoElement).readyState >= 2))).toBe(true);
+    await snap('active');
+    const credits = form.getByRole('button', {name:'Clip credits'});
+    await credits.press('Enter');
+    await expect(form.getByRole('dialog')).toContainText('AMI Meeting Corpus');
+    await page.keyboard.press('Escape');
+    await expect(credits).toBeFocused();
     let uploads=0;
     page.on('request',request=>{
       if (request.method()==='POST' && request.url()===origin+'/api/recordings') uploads++;
@@ -58,6 +73,13 @@ test('a judge signs up and controls their private Sprite from Account',async({pa
     await expect(page).toHaveURL(origin+'/app#discoveries');
     await page.goto(origin+'/app#account');
     await expect(form.getByRole('status')).toContainText('Active');
+    await expect(form.locator('.sprite-stats')).toContainText('Verified comparisons');
+    if (info.project.use.isMobile) await page.setViewportSize({width:320,height:740});
+    await expect.poll(() => form.locator('.sprite-pair video').evaluateAll(videos =>
+      videos.filter(v => (v as HTMLVideoElement).readyState >= 2).length)).toBe(2);
+    const refresh = form.getByRole('button', {name:'Refresh status'});
+    expect(await refresh.evaluate(el => el.getBoundingClientRect().top < el.previousElementSibling!.getBoundingClientRect().bottom)).toBe(true);
+    await snap('compared');
     await page.reload();
     await click('Pause Sprite');
     await expect(form.getByRole('status')).toContainText('Paused');
@@ -65,6 +87,8 @@ test('a judge signs up and controls their private Sprite from Account',async({pa
     await form.getByRole('checkbox').check();
     await click('Resume my Sprite');
     await click('Remove Sprite');
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await snap('remove');
     await click('Cancel');
     await click('Remove Sprite');
     await click('Confirm removal');

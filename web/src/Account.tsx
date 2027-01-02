@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SessionInfo } from '@shared/contracts';
 import { ClientApiError, type CountershotClient } from './client';
 import { Icon, Wordmark } from './Identity';
+import { ActivityDialog } from './ActivityDialog';
 import { photos } from './photos';
 import type { Profile } from './workspace';
 import roomCamera from '../../fixtures/cleared/room-01.mp4';
@@ -224,7 +225,7 @@ export function Welcome({
           <p>
             {invited ? 'Review the host and sound permissions before joining.'
               : profile.partner ? `You and ${profile.partner} can request clips. You choose which seconds to share.`
-              : 'Start with two videos that caught the same sound. We’ll line them up so you can watch both angles together.'}
+              : 'Find another angle with two videos that caught the same sound.'}
           </p>
           {error && (
             <p role="alert" className="cs-alert">
@@ -311,58 +312,103 @@ function PersonalSprite({ sprite, client, refresh }: {
       setLoading('');
     }
   }
-  const until = new Date(sprite.expires).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+  const interrupted = state === 'active' && failed;
+  const canAdd = (state === 'active' || state === 'waiting') && !failed;
+  const status = {
+    available: '',
+    active: interrupted ? 'Check interrupted' : 'Active',
+    paused: 'Paused',
+    waiting: 'Queued',
+    removed: 'Access removed',
+    expired: 'Access expired',
+  }[state];
+  const date = (at: number) => (
+    <time dateTime={new Date(at).toISOString()}>
+      {new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+    </time>
+  );
   return (
     <form id="personal-sprite" aria-busy={pending} onSubmit={e => {
       e.preventDefault();
       if (activate && !confirm) void change('activate',e.currentTarget);
     }}>
-      <h2><Icon name="discover" /> Personal Sprite</h2>
-      <p role="status">{pending ? loading || 'Saving Sprite settings…' : {
-        available: 'Find another angle automatically. Activate to try two sample videos or add your own.',
-        active: failed ? 'Comparison interrupted. Retry or pause your Sprite.' : 'Active · Private discovery is on.',
-        paused: 'Paused · Your Sprite is off.',
-        waiting: 'Both Sprites are busy. Your check will start automatically.',
-        removed: 'Sprite access removed. Standard discovery is available.',
-        expired: 'The judging period has ended. Standard discovery is available.',
-      }[state]}</p>
-      {claimed && checked > 0 && <p className="cs-hint">{verified} verified sound {verified === 1 ? 'comparison' : 'comparisons'} · Last checked {new Date(checked).toLocaleString()}</p>}
-      {(state === 'active' || state === 'waiting') && !failed && <>
-        <p>See the same meeting from two angles. Add two 20-second clips to your private Library, then choose Show both sides to watch them in sync.</p>
-        <button type="button" className="cs-button cs-button--primary" disabled={pending} onClick={() => void sample()}>
-          <Icon name="frames" /> Try two sample videos
-        </button>
-        <p className="cs-hint">AMI Meeting Corpus, ES2011a · University of Edinburgh, Idiap and TNO · Trimmed and amplified · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Delete the clips anytime in Library.</p>
-        <p>Or add your own videos. Your Sprite checks for new angles until {until}.</p>
+      <header className="sprite-head">
+        <h2><Icon name="discover" /> Personal Sprite</h2>
+        <span role="status" data-state={interrupted ? 'failed' : state}>
+          {pending ? loading || 'Saving…' : status && <>
+            <Icon name={interrupted ? 'info' : state === 'active' ? 'check' : state === 'paused' ? 'pause' : 'clock'} />
+            {status}
+          </>}
+        </span>
+        {canAdd && !confirm && (
+          <button type="button" className="cs-quiet" disabled={pending} onClick={refresh}
+            aria-label="Refresh status" title="Refresh status"><Icon name="reset" /></button>
+        )}
+      </header>
+      {state === 'expired' && <p className="cs-hint">The judging period ended. Standard discovery is still available.</p>}
+      {state === 'waiting' && !confirm && <p className="cs-hint">Your check starts when a Sprite is free.</p>}
+      {claimed && !confirm && (
+        <dl className="sprite-stats">
+          {checked > 0 && <>
+            <div><dt>Verified comparisons</dt><dd>{verified.toLocaleString()}</dd></div>
+            <div><dt>Last checked</dt><dd>{date(checked)}</dd></div>
+          </>}
+          <div><dt>Access ends</dt><dd>{date(sprite.expires)}</dd></div>
+        </dl>
+      )}
+      {canAdd && !confirm && <>
+        <section className="sprite-sample" aria-label="Sample meeting">
+          <div className="sprite-pair" aria-hidden="true">
+            {examples.map(clip => (
+              <video key={clip.url} muted playsInline preload="metadata" src={clip.url + '#t=4'} />
+            ))}
+          </div>
+          <div>
+            <h3>One meeting, two angles</h3>
+            <p>Add two 20-second clips to your private Library.</p>
+            <button type="button" className="cs-button cs-button--primary" disabled={pending} onClick={() => void sample()}>
+              <Icon name="frames" /> Try two sample videos
+            </button>
+          </div>
+          <ActivityDialog icon="info" label="Clip credits" title="Meeting footage">
+            <h3>AMI Meeting Corpus, ES2011a</h3>
+            <p>University of Edinburgh, Idiap and TNO</p>
+            <p>Trimmed and amplified under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
+            <p className="cs-note"><Icon name="library" />Delete the clips anytime in Library.</p>
+          </ActivityDialog>
+        </section>
         <div className="sprite-actions">
-          <a className="next-link" href="#recordings">Add videos</a>
-          <a className="next-link" href="#discoveries">View discoveries</a>
-          <button type="button" className="cs-quiet" disabled={pending} onClick={refresh}>Refresh status</button>
+          <a className="next-link" href="#recordings"><Icon name="plus" />Add videos</a>
+          <a className="next-link" href="#discoveries"><Icon name="discover" />View discoveries</a>
         </div>
       </>}
       {activate && !confirm && <>
-        <p>Until {until}, a Fly Sprite can compare sound patterns from your current and future videos for matches and saved wishes. Videos and sampled frames stay with Countershot.</p>
-        <p className="cs-hint">Two Sprites take turns checking private libraries. Each checks one account at a time and saves only a count and time.</p>
-        <label className="sprite-permission"><input name="permission" type="checkbox" required />
-          Turn on private discovery and let my Sprite compare sound patterns. Only I can see my matches.
+        <ul className="cs-facts">
+          <li><Icon name="sound" /><span>A Fly Sprite checks current and future videos for matching sounds, including saved wishes.</span></li>
+          <li><Icon name="lock" /><span>Videos and frames stay with Countershot. Each Sprite checks one account at a time and saves only a count and time.</span></li>
+          {!claimed && <li><Icon name="clock" /><span>Access ends <strong>{date(sprite.expires)}</strong></span></li>}
+        </ul>
+        <label className="sprite-permission">
+          <input name="permission" type="checkbox" required />
+          <span>Allow private discovery and Sprite sound comparisons. Only I see my matches.</span>
         </label>
         <button className="cs-button cs-button--primary" disabled={pending}>
           {state === 'available' || state === 'removed' ? 'Activate my Sprite' : state === 'paused' ? 'Resume my Sprite' : 'Retry comparison'}
         </button>
       </>}
-      {claimed && <>
-        <p className="cs-hint">When Sprite access stops, standard discovery can continue. Turn it off in Discoveries to clear stored patterns, results and wishes.</p>
-        {confirm && <p role="alert">Stop Sprite checks for this account? You can opt in again.</p>}
+      {claimed && <div className="sprite-controls">
+        {confirm && <strong role="alert">Remove Sprite access? You can opt in again.</strong>}
+        <p>Standard discovery can continue. Turn it off in <a href="#discoveries">Discoveries</a> to clear patterns, results and wishes.</p>
         <div className="sprite-actions">
           {confirm ? <>
             <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => setConfirm(false)}>Cancel</button>
             <button type="button" className="cs-quiet" disabled={pending} onClick={() => void change('remove')}>Confirm removal</button>
           </> : <>
-            {state !== 'paused' && <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => void change('pause')}>Pause Sprite</button>}
+            {state !== 'paused' && <button type="button" className="cs-button cs-button--secondary" disabled={pending} onClick={() => void change('pause')}><Icon name="pause" />Pause Sprite</button>}
             <button type="button" className="cs-quiet" disabled={pending} onClick={() => setConfirm(true)}>Remove Sprite</button>
           </>}
         </div>
-      </>}
+      </div>}
       {error && <p className="cs-alert" role="alert">{error}</p>}
     </form>
   );
@@ -444,7 +490,9 @@ export function Account({
     <section className="account-settings">
       <h1>Account</h1>
       <p className="cs-hint auth-state"><Icon name="person" /> Signed in as {profile.guest?.email ?? '@'+session.username}</p>
-      {profile.sprite && <PersonalSprite sprite={profile.sprite} client={client} refresh={refresh} />}
+      {profile.sprite &&
+        <PersonalSprite sprite={profile.sprite} client={client} refresh={refresh} />
+      }
       {profile.authKit==='available' ? <form id="authkit" onSubmit={e=>void submit(e)}>
         <h2><Icon name="mail" /> Sign in with an email code</h2>
         <p>Choose “Email sign-in code” in WorkOS to verify {profile.guest ? 'your guest email' : 'your email'}. You can still sign in the usual way.</p>
@@ -452,7 +500,7 @@ export function Account({
           {busy && status.action === 'authkit' ? 'Opening WorkOS…' : 'Connect WorkOS'}
         </button>
         {notice('authkit')}
-      </form> : <p className="cs-hint auth-state">{profile.authKit && <Icon name="check" />}{profile.authKit ? 'WorkOS connected' : 'WorkOS sign-in is unavailable.'}</p>}
+      </form> : profile.authKit === 'linked' && <p className="cs-hint auth-state"><Icon name="check" />WorkOS connected</p>}
       {profile.passwordless && <p className="cs-note"><Icon name="lock" />This account uses WorkOS only. Keep access to your verified email.</p>}
       <form id="rename" onSubmit={(e) => void submit(e)}>
         <label className="cs-field">

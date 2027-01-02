@@ -10,28 +10,28 @@ const workspace: DriveStep[] = [
     element: '#workspace-navigation a[href="#recordings"]',
     popover: {
       title: 'Start in Library',
-      description: 'Add two videos of the same moment. Pick clips where both cameras heard the same sound, like a laugh or a cheer.',
+      description: 'Pick two videos that caught the same sound, like a laugh or a cheer.',
     },
   },
   {
     element: '#workspace-navigation a[href="#discoveries"]',
     popover: {
       title: 'Find the other angle',
-      description: 'Turn on private discovery in Discoveries. Pause a video on that sound and choose “Find another angle” to search around it.',
+      description: 'Turn on private discovery, then pause on the sound both cameras heard.',
     },
   },
   {
     element: '#workspace-navigation a[href="#wishes"]',
     popover: {
       title: 'Still missing a video?',
-      description: 'Save a search as a wish to check future recordings. Open Wishes to see what changed or stop looking.',
+      description: 'Save a wish to check future recordings. You can stop the search here.',
     },
   },
   {
     element: '#workspace-navigation a[href="#events"]',
     popover: {
       title: 'Filmed with friends?',
-      description: 'Join a private event to find angles across cameras. Each person reviews their own clip and decides which seconds to share.',
+      description: 'Join an event to compare videos. Each person chooses which seconds to share.',
     },
   },
 ];
@@ -41,21 +41,21 @@ const sample: DriveStep[] = [
     element: '.sample-moment .cs-matte',
     popover: {
       title: 'Watch the parents',
-      description: 'After the tour, play the countdown. Listen for the pop or follow the captions. Who jumped just off camera?',
+      description: 'Listen for the balloon pop or follow the captions.',
     },
   },
   {
     element: '.sample-moment .cs-marker-bar',
     popover: {
       title: 'Use the red mark',
-      description: 'The red mark starts at the pop. Countershot compares nearby sounds across videos. The question is a note for you.',
+      description: 'The mark starts at the pop. Move it to compare a different sound.',
     },
   },
   {
     element: '.sample-moment .solo-panel',
     popover: {
       title: 'Search Alex’s videos',
-      description: 'Play or skip to search. If you agree to the search permission, check the box and choose “Search my library”. With a match, choose “Show both sides”.',
+      description: 'If the sounds line up, you can watch both cameras together.',
     },
   },
 ];

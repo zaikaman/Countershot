@@ -1,11 +1,18 @@
 import { useRef, type ReactNode } from 'react';
 import { Icon } from './Identity';
-import jump from './photos/jump.webp';
-import reaction from './photos/reaction.webp';
-import parents from './photos/parents.webp';
-import family from './photos/family.webp';
-import { photos } from './photos';
+import { landingMedia } from './landingMedia';
 import './landing.css';
+
+const { jump, reaction, family, parents, coast, sunset, laugh, splash } = landingMedia;
+
+export function Underline() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 340 23" preserveAspectRatio="none">
+      <path d="M4 18Q128 -5 326 9Q339 11 333 14Q161 7 9 22L2 21Z" />
+      <path d="M70 15Q209 3 323 17Q218 11 70 15" />
+    </svg>
+  );
+}
 
 function jumpTo(section: HTMLElement | null) {
   section?.focus({ preventScroll: true });
@@ -56,7 +63,7 @@ export function Cover({ children }: { children: ReactNode }) {
   );
 }
 
-export function Story() {
+export function Story({ sampleAction }: { sampleAction?: ReactNode }) {
   return (
     <>
       <div className="countdown">
@@ -84,18 +91,18 @@ export function Story() {
           <section>
             <h2>Just eight seconds.</h2>
             <p>Your friend can trim or decline. Approved clips play together with one soundtrack.</p>
-            <a className="cs-button ts-button" href="#example"><Icon name="play" /> Watch example</a>
+            {sampleAction || <a className="cs-button ts-button" href="#example"><Icon name="play" /> Watch example</a>}
           </section>
         </div>
       </div>
       <section className="late-shot">
         <div>
           <h2>Still waiting for the other angle?</h2>
-          <p>Save a wish. If the sound lines up later, your friend chooses exactly which seconds to share.</p>
+          <p>Save a wish. We’ll check new recordings while you’re away.</p>
           <a href="#how">How it works</a>
         </div>
         <div className="late-prints" aria-hidden="true">
-          {[0, 5, 3].map(i => <img key={i} src={photos[i]} loading="lazy" alt="" />)}
+          {[coast, sunset, laugh].map(src => <img key={src} src={src} loading="lazy" alt="" />)}
         </div>
       </section>
       <section className="your-call">
@@ -104,7 +111,7 @@ export function Story() {
         <p>You choose which videos friends can search. Originals stay private.</p>
         <a href="#privacy">How sharing works</a>
       </section>
-      <section className="last-shot">
+      <section className="last-shot" style={{ '--splash': 'url(' + splash + ')' } as React.CSSProperties}>
         <h2>What did you miss?</h2>
         <button className="cs-button ts-button" onClick={() => jumpTo(document.getElementById('opening-shot'))}>
           Back to the start <Icon name="arrow" />

@@ -48,23 +48,52 @@ test('plain visitor URLs, previews, queries, hashes and reloads never allocate a
     await page.goto(demo.origin + '/');
     await expect(page.getByRole('button', { name: 'Try Countershot' }).first()).toBeEnabled();
     await page.evaluate(() => document.fonts.ready);
-    await page.locator('.demo-cover-art img').evaluateAll((imgs) =>
+    await page.locator('.cover-art img').evaluateAll((imgs) =>
       Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())),
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('sprite-landing.jpg'), scale: 'css', animations: 'disabled' });
-    await page.locator('#demo-split-title').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath('sprite-split.jpg'), scale: 'css', animations: 'disabled' });
-    await page.locator('#how').scrollIntoViewIfNeeded();
-    await page.locator('.demo-film-pair img').evaluateAll((imgs) =>
-      Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())),
-    );
-    await page.screenshot({ path: info.outputPath('sprite-countdown.jpg'), scale: 'css', animations: 'disabled' });
-    await page.locator('#inside').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath('sprite-scope.jpg'), scale: 'css', animations: 'disabled' });
-    await page.locator('.demo-last-shot').scrollIntoViewIfNeeded();
-    await page.locator('.demo-splash').evaluate((img) => (img as HTMLImageElement).decode());
-    await page.screenshot({ path: info.outputPath('sprite-footer.jpg'), scale: 'css', animations: 'disabled' });
+    await expect(page.locator('.cover-copy')).toContainText('Match videos by sound and watch the same moment from two angles, in sync.');
+    const width = () => page.locator('.reaction-shot').evaluate(el => el.getBoundingClientRect().width);
+    const original = await width();
+    await page.evaluate(() => window.scrollTo(0, innerHeight * .67));
+    await expect.poll(width).toBeGreaterThan(original * 1.2);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(width).toBeCloseTo(original);
+    await page.getByRole('button', { name: 'Scroll to explore' }).press('Enter');
+    await expect(page.locator('.both-sides')).toBeFocused();
+    await expect(page.locator('.angle-note')).toHaveCSS('opacity', '0');
+    await expect(page.locator('.both-sides h2')).toHaveCSS('opacity', '1');
+    const capture = (name: string) => page.screenshot({ path: info.outputPath(name + '.jpg'), scale: 'css' });
+    await capture('sprite-split');
+    await page.locator('.chapters section').last().scrollIntoViewIfNeeded();
+    await page.locator('.film-pair img').evaluateAll(imgs =>
+      Promise.all(imgs.map(img => (img as HTMLImageElement).decode())));
+    await capture('sprite-countdown');
+    const watch = page.locator('.chapters').getByRole('link', { name: 'Watch example' });
+    await watch.press('Enter');
+    const preview = page.getByRole('dialog', { name: 'Watch example' });
+    await expect(preview.locator('video')).toHaveCount(2);
+    await preview.getByRole('button', { name: 'Play example' }).click();
+    await expect.poll(() => preview.locator('video').evaluateAll(videos =>
+      videos.every(v => (v as HTMLVideoElement).readyState >= 2 && !(v as HTMLVideoElement).paused))).toBe(true);
+    await preview.getByRole('button', { name: 'Pause example' }).click();
+    await capture('sprite-example');
+    await page.keyboard.press('Escape');
+    await expect(watch).toBeFocused();
+    await page.locator('.late-shot').scrollIntoViewIfNeeded();
+    await page.locator('.late-prints img').evaluateAll(imgs =>
+      Promise.all(imgs.map(img => (img as HTMLImageElement).decode())));
+    await capture('sprite-scope');
+    await page.locator('.last-shot').scrollIntoViewIfNeeded();
+    await capture('sprite-footer');
+    await page.getByRole('button', { name: 'Back to the start' }).press('Enter');
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Scroll to explore' }).click();
+    await expect(page.locator('.still-pair')).toBeInViewport();
+    await expect(page.locator('.cover-art')).toHaveCSS('position', 'relative');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (info.project.use.isMobile) {
       await page.setViewportSize({ width: 320, height: 700 });
@@ -319,8 +348,8 @@ test('Try Countershot opens a separate populated visit and resumes without passi
     front.on('request', app.app);
     await page.route('**/demo-status', (route) => route.abort());
     await page.goto(ownerOrigin);
-    await expect(page.locator('.cover-copy')).toContainText('checks new videos for matching sound while you’re away');
-    await expect(page.locator('.cover-copy')).toContainText('Watch both angles in sync.');
+    await expect(page.locator('.cover-copy')).toContainText('Match videos by sound and watch the same moment from two angles, in sync.');
+    await expect(page.locator('.late-shot')).toContainText('check new recordings while you’re away');
     await expect(page.locator('.cover video')).toHaveCount(0);
     await expect(page.locator('.cover').getByRole('status')).toContainText('sample is unavailable');
     await expect(page.getByRole('link', { name: 'Try Countershot' })).toHaveCount(0);
@@ -655,13 +684,13 @@ test('Try Countershot opens a separate populated visit and resumes without passi
       await expect(stranger.page.getByRole('button', { name: 'Check again' })).toBeVisible();
       await expect(stranger.page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
       await stranger.page.locator('.cover').getByRole('link', { name: 'Watch example' }).click();
-      await expect(stranger.page.getByRole('dialog')).toContainText('Example from the countdown');
+      await expect(stranger.page.getByRole('dialog')).toContainText('Watch the parents and the family in the same eight seconds');
       await stranger.page.keyboard.press('Escape');
       await stranger.page.goto(sampleOrigin);
       await expect(stranger.page.getByRole('button', { name: 'Try Countershot' }).first()).toBeDisabled();
       await expect(stranger.page.locator('#demo-sample-status')).toContainText(/All sample spaces are in use/);
       await expect(stranger.page.getByRole('button', { name: 'Check again' })).toBeVisible();
-      await expect(stranger.page.getByRole('link', { name: 'Watch example' }).first()).toHaveAttribute('href', ownerOrigin + '/#example');
+      await expect(stranger.page.getByRole('link', { name: 'Watch example' }).first()).toHaveAttribute('href', '#example');
       await expect(stranger.page.getByRole('link', { name: 'Sign in' }).first()).toHaveAttribute('href', ownerOrigin + '/login');
       await stranger.page.getByRole('link', { name: 'Sign in' }).first().click();
       await expect(stranger.page).toHaveURL(ownerOrigin + '/login');

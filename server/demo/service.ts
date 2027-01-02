@@ -1,4 +1,5 @@
 import express from 'express';
+import { landingAsset } from '../../shared/landing-media.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
@@ -620,30 +621,26 @@ export async function demoApplication(
   app.use('/api', () => {
     throw forbidden();
   });
-  const entryPhotos = new Map<string, string>();
+  const entryMedia = new Map<string, string>();
   const entryAssetsDir = path.resolve('dist/web/assets');
   if (fs.existsSync(entryAssetsDir)) {
     const realEntryAssetsDir = fs.realpathSync(entryAssetsDir);
     for (const name of fs.readdirSync(entryAssetsDir)) {
-      const match = /^(jump|reaction|parents|family|splash)-[\w-]+\.webp$/.exec(name);
-      if (!match) continue;
-      const key = match[1]!;
-      if (entryPhotos.has(key)) continue;
+      const key = landingAsset(name);
+      if (!key || entryMedia.has(key)) continue;
       const candidate = path.join(entryAssetsDir, name);
       if (
         fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile() &&
         path.dirname(fs.realpathSync(candidate)) === realEntryAssetsDir
       ) {
-        entryPhotos.set(key, candidate);
+        entryMedia.set(key, candidate);
       }
     }
   }
   app.use((req, res, next) => {
-    const photo = /^\/entry-media\/(jump|reaction|parents|family|splash)\.webp$/.exec(req.path);
-    if (photo && ['GET', 'HEAD'].includes(req.method)) {
-      const file = entryPhotos.get(photo[1]!);
-      if (!file) return res.sendStatus(404);
-      return res.type('image/webp').sendFile(file, { cacheControl: false });
+    const file = entryMedia.get(req.path);
+    if (file && ['GET', 'HEAD'].includes(req.method)) {
+      return res.sendFile(file, { cacheControl: false });
     }
     if (!/^\/(?:index\.html|[a-zA-Z]+-OFL\.txt|assets\/[\w-]+\.(?:css|js|svg|woff2))?$/.test(req.path))
       return res.sendStatus(404);

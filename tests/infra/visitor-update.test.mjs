@@ -145,8 +145,11 @@ test('health and readiness must both report the tested release without creating 
   };
   await verifyVisitor(next, read(next, next));
   const files = { 'dist/web-demo/index.html': hash('index'), 'dist/web-demo/assets/app.js': hash('app') };
-  for (const name of ['jump', 'reaction', 'parents', 'family', 'splash'])
-    files['dist/web/assets/' + name + '-123.webp'] = hash('/entry-media/' + name + '.webp');
+  const { landingMedia } = await import('../../dist/shared/landing-media.js');
+  for (const url of Object.values(landingMedia)) {
+    const file = path.basename(url).replace('.', '-123.');
+    files['dist/web/assets/' + file] = hash(url);
+  }
   const serve = script => async url => url.includes('/entry-media/') ? new globalThis.Response(new URL(url).pathname) :
     url.endsWith('/') ? new globalThis.Response('index') :
     url.endsWith('/assets/app.js') ? new globalThis.Response(script) : read(next, next)(url);

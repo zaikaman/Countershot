@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import './inbox.css';
 import './styles.css';
 import { Demo } from './Demo';
-import { DemoLanding, type VisitorAvailability } from './DemoLanding';
+import { Landing, type VisitorAvailability } from './Entry';
+import './entry.css';
 import './dashboard.css';
 
 const validStates = new Set<VisitorAvailability>(['available', 'full', 'cleaning', 'limited', 'unavailable']);
@@ -181,12 +182,8 @@ export function EntryGate() {
     );
   }
   return (
-    <DemoLanding
-      availability={availability}
-      accountOrigin={accountOrigin}
-      onStart={startVisit}
-      onRetry={retryProbe}
-    />
+    <Landing signup restricted={false} setupOpen={false}
+      visitor={{ availability, accountOrigin, onStart: startVisit, onRetry: retryProbe }} />
   );
 }
 

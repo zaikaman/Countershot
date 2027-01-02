@@ -553,6 +553,18 @@ test('no-allocation entry checks handle full pool, valid return, duplicate start
     assert.equal(img.headers.get('set-cookie'), null);
     await img.body?.cancel();
   }
+  for (const file of ['seat-02.mp4', 'room-02.mp4', '1516483638261-f4dbaf036963.jpg',
+    '1511632765486-a01980e01a18.jpg', '1524250502761-1ac6f2e30d43.jpg']) {
+    const asset = await fetch(origin + '/entry-media/' + file, { headers: { Range: 'bytes=0-15' } });
+    assert.equal(asset.status, 206, file);
+    assert.equal(asset.headers.get('set-cookie'), null);
+    assert.equal(asset.headers.get('content-type'), file.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg');
+    const source = file.endsWith('.mp4') ? 'fixtures/party/' : 'web/src/photos/';
+    assert.deepEqual(Buffer.from(await asset.arrayBuffer()), fs.readFileSync(source + file).subarray(0, 16));
+  }
+  for (const file of ['seat-01.mp4', 'room-01.mp4', 'room-03.mp4', 'balloon.mp4', 'seat-02.json']) {
+    assert.equal((await fetch(origin + '/entry-media/' + file)).status, 404);
+  }
   assert.equal((await fetch(origin + '/entry-media/seat-01.webp')).status, 404);
   assert.equal((await fetch(origin + '/entry-media/other.png')).status, 404);
   assert.equal((await fetch(origin + '/entry-media/../package.json')).status, 404);

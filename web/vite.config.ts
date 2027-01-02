@@ -58,6 +58,8 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@shared': path.resolve(repoRoot, 'shared'),
+        // The visitor package serves only verified public media from the account build.
+        ...(isDemo && { './landingMedia': path.resolve(repoRoot, 'shared/landing-media.ts') }),
       },
     },
     build: {

@@ -30,6 +30,13 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: ':matches(JSXText, Literal)[value=/[·•]/], TemplateElement[value.cooked=/[·•]/]',
+          message: 'Group interface labels and values with layout instead of dot separators.',
+        },
+      ],
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },

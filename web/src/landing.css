@@ -35,7 +35,7 @@
   transition: background .2s, transform .25s var(--ease);
 }
 .front .ts-button:disabled { background: #d6dee2; cursor: not-allowed; opacity: 1; }
-.front a.ts-button:hover {
+.front .ts-button:enabled:hover, .front a.ts-button:hover {
   background: #fff2b8;
   transform: translateY(-3px);
 }
@@ -303,7 +303,8 @@
 .film-pair time { color: var(--sun); white-space: nowrap; }
 .chapters section { min-height: 70svh; padding-block: 4rem; display: grid; align-content: center; }
 .chapters { padding-block: 15svh; }
-.chapters a, .last-shot button { margin-top: 2rem; justify-self: start; }
+.visit-scope { display: flex; align-items: center; gap: .55rem; margin-right: auto; color: var(--muted); text-align: left; }
+.chapters .ts-button, .last-shot button { margin-top: 2rem; justify-self: start; }
 .late-shot { grid-template-columns: 1fr 1.2fr; padding-block: 10vw; overflow: clip; }
 .late-prints { display: grid; padding: 5% 0; place-items: center; }
 .late-prints img {
@@ -346,13 +347,13 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(90deg, #042641cf, transparent 80%), url('./photos/splash.webp') center / cover;
+  background: linear-gradient(90deg, #042641cf, transparent 80%), var(--splash) center / cover;
 }
 .front main > .last-shot h2 { max-width: 6.5em; font-size: clamp(3.3rem, 7.5vw, 10rem); }
 @media (max-width: 760px) {
   .last-shot { padding-block: 45svh 4rem; }
   .last-shot::before {
-    background: linear-gradient(transparent 20%, #042641d1 80%), url('./photos/splash.webp') 73% top / cover;
+    background: linear-gradient(transparent 20%, #042641d1 80%), var(--splash) 73% top / cover;
   }
 }
 @supports (animation-timeline: view()) {
@@ -467,5 +468,5 @@
   .countdown { padding-block: 4rem; }
   .chapters { padding: 0; }
   .chapters section { min-height: 0; padding-block: 1.5rem; }
-  .front a.ts-button:hover { transform: none; }
+  .front .ts-button:enabled:hover, .front a.ts-button:hover { transform: none; }
 }

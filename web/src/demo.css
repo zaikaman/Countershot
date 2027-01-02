@@ -235,14 +235,8 @@
 .sample-moment .sample-brief,
 .sample-moment .sample-step { padding-top: .9rem; }
 .sample-moment .sample-brief h2 { font-size: clamp(1.65rem, 3.2cqi, 2.4rem); }
-.sample-brief ol {
-  display: grid;
-  gap: 1.05rem;
-  padding: 0;
-  margin: 1.35rem 0 .55rem;
-  list-style: none;
-}
-.sample-brief li {
+.sample-brief p {
+  margin: 1rem 0 .5rem;
   display: flex;
   gap: .8rem;
   font-size: .96rem;
@@ -250,7 +244,6 @@
   color: #343b51;
   text-wrap: pretty;
 }
-.sample-brief strong { display: block; font-size: 1.04rem; color: var(--ink); }
 .sample-brief .cs-icon { margin-top: .17rem; color: var(--blue); }
 .sample-skip { min-height: 44px; color: #173fbf; font-weight: 620; }
 .sample-skip:hover { text-decoration: underline; }
@@ -258,7 +251,7 @@
 .sample-moment .sample-step h2 { font-size: clamp(1.45rem, 2.8cqi, 2rem); }
 .sample-step p { margin: .4rem 0 -.7rem; line-height: 1.35; text-wrap: pretty; }
 @container (max-width: 43rem) {
-  .sample-brief ol { gap: .7rem; margin: .85rem 0 .15rem; }
+  .sample-brief p { margin: .85rem 0 .15rem; }
   .sample-moment .sample-brief, .sample-moment .sample-step { padding-top: .3rem; }
   .sample-moment .solo-panel:has(.sample-brief) { padding-bottom: .35rem; }
   .demo .sample-moment .sample-step p { font-size: .92rem; }
@@ -548,4 +541,22 @@ main > .next-memory { margin: 0 0 .5rem; }
 .demo .demo-challenge { display: inline-flex; margin-top: .4rem; }
 .cs-duet .demo-link { color: #d7e2ff; justify-content: center; margin: 0; }
 .demo .demo-link:hover { text-decoration: underline; }
-.demo-result time { font-variant-numeric: tabular-nums; }
+.demo-arrivals .demo-result:not(:empty) {
+  max-width: 38rem;
+  gap: .6rem;
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+}
+.arrival-heading, .arrival-count, .arrival-outcome, .arrival-state {
+  display: flex;
+  align-items: center;
+  gap: .35rem .65rem;
+}
+.arrival-heading, .arrival-count { flex-wrap: wrap; justify-content: space-between; }
+.arrival-heading strong { overflow-wrap: anywhere; }
+.arrival-heading .latest-label { margin: 0; }
+.arrival-count, .arrival-state { font-size: .91rem; color: #405372; font-variant-numeric: tabular-nums; }
+.arrival-count { border-top: 1px solid #d6deed; padding-top: .6rem; }
+.arrival-outcome { align-items: flex-start; text-wrap: pretty; }
+.arrival-outcome .cs-icon { color: var(--blue); margin-top: .15rem; }
+.arrival-state .cs-icon { color: #126249; }

@@ -246,7 +246,7 @@ function Admission({
         <div role="status" aria-atomic="true">
           <h1>{issue ? 'We couldn’t open the sample' : 'Opening your private sample…'}</h1>
           {(issue || waiting || slow) && (
-            <p>{issue || waiting || 'This is taking longer than usual. Keep this tab open while we wait for a response.'}</p>
+            <p>{issue || waiting || 'This is taking longer than usual. Keep this tab open.'}</p>
           )}
         </div>
         {issue && (
@@ -324,7 +324,7 @@ function NextMemory({ recording, dismiss }: {
         src={`/api/recordings/${recording.recordingId}/media?version=${recording.versionId}#t=5.2`} />
       <div>
         <h2>What if the other camera arrives later?</h2>
-        <p>Alex saved a wedding moment. Countershot is still looking for the other angle.</p>
+        <p>Can Jo’s camera show his reaction?</p>
       </div>
       <a className="cs-button" href="#wishes">Open the wedding wish</a>
       <button aria-label="Dismiss wedding suggestion" onClick={(event) => {
@@ -384,7 +384,7 @@ function SearchLog({ data, progress }: { data: Sample; progress: Progress }) {
       </button>
       <p className="cs-note">
         <Icon name="lock" />
-        <span>{data.live ? 'Box supplies the recording. Pinecone suggests possible matches. Countershot checks whether the sounds line up.'
+        <span>{data.live ? 'Pinecone finds similar sounds in Box videos. Countershot checks their timing.'
           : 'This local test simulates Box and Pinecone.'} Only Jo decides what to share.</span>
       </p>
     </>
@@ -658,8 +658,8 @@ function Visit({ data, client, writing, reopen, onRestart }: {
     (recent?.reason === 'ambiguous' || recent?.reason === 'no_match') ? remaining[0]?.label : undefined;
   const summary = refreshing ? 'Updating the search…'
     : shared ? 'Jo shared a clip with Alex.'
-    : sentToReview ? 'The sound lined up. Only Jo can review the clip and choose what to share.'
-    : current === 'closed' ? 'No open wish. There’s no clip to play.'
+    : sentToReview ? 'The sound lined up. Only Jo can review the clip.'
+    : current === 'closed' ? 'No open wish.'
     : recent?.outcome === 'review' ? 'The previous review has ended. A wish is still open.'
     : recent ? arrivalStatus(recent) + (suggestion ? ' Try ' + suggestion + '.' : '')
     : '';
@@ -681,21 +681,29 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           {!sentToReview && !shared && <p>{current === 'closed'
             ? 'Adding a recording won’t reopen a wish.'
             : firstChoice
-              ? <>You’re Jo now. Start with <strong>{firstChoice.label}</strong>. Choose Add to Box to check the sound against Alex’s wish. Alex sees only the seconds you share.</>
-              : 'We check new Box videos against saved wishes. Alex sees only the seconds you share.'}</p>}
-          {!data.live && <small>Local test with simulated storage, search and planning.</small>}
+              ? <>You’re Jo now. Start with <strong>{firstChoice.label}</strong>. Alex sees only what you share.</>
+              : 'Alex sees only what you share.'}</p>}
+          {!data.live && <small>Local test with simulated storage and search.</small>}
         </>
       ) : (
         <p>Adding recordings is paused for this private test. You can still review existing requests.</p>
       )}
       <div className="demo-result" role="status" aria-atomic="true">
-        {summary && <p>
-          {recent && waiting && <strong className="latest-label">Latest check{checkedLabel && ' · ' + checkedLabel}</strong>}
-          {summary}
-        </p>}
+        {summary && <>
+          {recent && waiting && <div className="arrival-heading">
+            <span className="latest-label">Latest check</span>
+            {checkedLabel && <strong>{checkedLabel}</strong>}
+          </div>}
+          <p className="arrival-outcome">
+            <Icon name={sentToReview || shared ? 'check' : running || refreshing ? 'clock' : 'info'} />
+            {summary}
+          </p>
+        </>}
         {receipt?.comparedRecordings !== undefined && (waiting || (sentToReview && receipt.outcome === 'review')) &&
-          <p>Compared {receipt.comparedRecordings} {receipt.comparedRecordings === 1 ? 'recording' : 'recordings'}
-            {receipt.checked && <> at <time dateTime={receipt.checked}>{time(receipt.checked)}</time></>}.</p>}
+          <div className="arrival-count">
+            <span>Compared {receipt.comparedRecordings} {receipt.comparedRecordings === 1 ? 'recording' : 'recordings'}</span>
+            {receipt.checked && <time dateTime={receipt.checked}>{time(receipt.checked)}</time>}
+          </div>}
         {queued}
       </div>
       {sentToReview && <a className="cs-button cs-button--primary" href="#inbox">Open inbox</a>}
@@ -715,7 +723,9 @@ function Visit({ data, client, writing, reopen, onRestart }: {
             />
             <div>
               <h2 id={'arrival-' + c.id}>{c.label}</h2>
-              {job && <p>{job.checked ? 'Checked at ' + time(job.checked) : arrivalStatus(job)}</p>}
+              {job && <p className="arrival-state">{job.checked
+                ? <><Icon name="check" />Checked {job !== receipt && <time dateTime={job.checked}>{time(job.checked)}</time>}</>
+                : arrivalStatus(job)}</p>}
             </div>
             {!job || job.status === 'paused' ? (
               <button
@@ -770,7 +780,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
         return <>
           {recent && recent.outcome !== 'review' && <p><strong className="latest-label">Latest check</strong>{arrivalStatus(recent)}</p>}
           {queued}
-          {!recent && <p>You play both roles. Switch to Jo to add a recording. Once queued, the check can continue even with this tab closed.</p>}
+          {!recent && <p>You play both roles. Checks can continue even with this tab closed.</p>}
           {!running && changeView(paused ? 'Resume as Jo' : recent ? 'View as Jo' : 'Add recordings as Jo', 'events/drawing')}
         </>;
       }}
@@ -818,8 +828,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           {confirm && (
             <div className="cs-alert demo-reset" id="demo-reset" role="group" aria-labelledby="demo-reset-warning">
               <p id="demo-reset-warning">
-                Ending or resetting clears both roles’ wishes and decisions. Reset starts a new visit
-                and sends two AI planning requests if space is available.
+                Both options clear Alex’s and Jo’s wishes and decisions. Reset starts a new visit with two AI planning requests if space is available.
               </p>
               <button disabled={busy} className="cs-quiet" onClick={() => setConfirm(false)}>
                 Keep going
@@ -1101,7 +1110,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           <footer>
             <ReturnLink local={data.accountOrigin} />
             {data.live ? (
-              <p>Shared sample · Simulated Alex and Jo roles</p>
+              <p>You play Alex and Jo in this shared sample.</p>
             ) : (
               !(showArrivals && data.choices.length > 0) && (
                 <p>Local test with simulated Box, Pinecone and planning.</p>

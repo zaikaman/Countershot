@@ -586,7 +586,7 @@ export function Solo({
     <>
       <ul className="cs-facts">
         <li><Icon name="sound" /><span>Compare sound and timing across current and future videos. Sampled frames help rule out copies.</span></li>
-        <li><Icon name="lock" /><span>Only you see matches. Patterns are stored on this server until you remove the video or turn discovery off. An optional personal Sprite can compare them with your permission.</span></li>
+        <li><Icon name="lock" /><span>Only you see matches. Sound patterns stay on this server until you delete the video or turn off discovery. Sprite access is optional.</span></li>
       </ul>
       {enable}
     </>
@@ -859,11 +859,7 @@ export function Solo({
                 {intro ? (
                   <div className="sample-brief" ref={introRef}>
                     <h2>{feature.question}</h2>
-                    <ol>
-                      <li><Icon name="play" /><span><strong>Start with Alex’s video</strong>Play the countdown and listen for the pop.</span></li>
-                      <li><Icon name="sound" /><span><strong>Find the other camera</strong>Search Alex’s videos for the same sound.</span></li>
-                      <li><Icon name="frames" /><span><strong>Watch both sides</strong>See who jumped when it popped.</span></li>
-                    </ol>
+                    <p><Icon name="sound" />Listen for the pop or follow the captions.</p>
                     <button className="sample-skip" type="button" onClick={() => {
                       setStarted(true);
                       requestAnimationFrame(() => document.getElementById('solo-question')?.focus());
@@ -882,9 +878,7 @@ export function Solo({
                     {feature && !matchedFeature && searches !== 0 && (
                       <div className="sample-step">
                         <h2>Find the other camera</h2>
-                        <p>{state.planner && allowed !== state.planner && !busy
-                          ? 'Check the box if you agree to search.'
-                          : 'We’ll compare sounds near the red mark.'} Your question is a personal note.</p>
+                        <p>We compare the sound at the red mark. Your question is a private note.</p>
                       </div>
                     )}
                     {searchOpen && !prepared && <>
@@ -900,7 +894,7 @@ export function Solo({
                     </h2>}
                     {prepared && !feature && searches !== 0 && (
                       <p>
-                        {challenge ? 'Can you line up another camera by sound? Try the first eight seconds after the pop.'
+                        {challenge ? 'Try the first eight seconds after the pop.'
                           : selected.perspectiveLabel === 'Before the countdown'
                           ? 'Someone started the countdown early. Can you spot them in another recording?'
                           : 'Pause on a sound both cameras caught.'}
@@ -1032,7 +1026,7 @@ export function Solo({
                     {matchedFeature ? (
                       <div role="status" className="sample-found">
                         <h2>Found the other angle.</h2>
-                        <p>{matchedFeature.supportCount} sound landmarks lined up across {sec(matchedFeature.endMs - matchedFeature.startMs)}. Watch the family as the balloon pops.</p>
+                        <p className="cs-metadata"><span><strong>{matchedFeature.supportCount}</strong> sound landmarks</span><span className="cs-tabular">{sec(matchedFeature.endMs - matchedFeature.startMs)} of overlap</span></p>
                       </div>
                     ) : result && <p role="status" ref={revealSearchNotice}>{explanations[result.status]}</p>}
                     {result?.strategy && !matchedFeature && (
