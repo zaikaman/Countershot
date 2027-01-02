@@ -17,6 +17,8 @@ interface Resource {
   key: string;
 }
 export interface Inventory {
+  billing?: 'per-sprite';
+  trialOwners?: string[];
   enabled: boolean;
   expires: number;
   release: string;
@@ -32,11 +34,17 @@ export function readInventory(value?: string): Inventory|undefined {
   if (value === undefined) return;
   try {
     const i: Inventory = JSON.parse(value);
-    exact(i,'enabled expires release maximum allowanceCents capCents otherCents cleanupCents resources');
+    const metered = i.billing === 'per-sprite';
+    const restricted = Array.isArray(i.trialOwners);
+    exact(i,'enabled expires release maximum allowanceCents capCents otherCents cleanupCents resources' +
+      (metered ? ' billing' : '') + (restricted ? ' trialOwners' : ''));
+    if (restricted) check(i.trialOwners!.length===2 && new Set(i.trialOwners).size===2 &&
+      i.trialOwners!.every(sha) && i.maximum===2);
     check(typeof i.enabled === 'boolean' && integer(i.expires,1,shutdown) && sha(i.release) &&
-      integer(i.maximum,1,100) && integer(i.allowanceCents,1,3000) && integer(i.capCents,1,150) &&
+      integer(i.maximum,1,100) && integer(i.allowanceCents,1,metered ? 10000 : 3000) && integer(i.capCents,1,150) &&
       integer(i.otherCents,0) && integer(i.cleanupCents,75) &&
-      i.otherCents+i.cleanupCents+i.allowanceCents <= 3000 && i.maximum*i.capCents <= i.allowanceCents &&
+      (metered ? i.capCents===100 && i.allowanceCents===i.maximum*100 :
+        i.otherCents+i.cleanupCents+i.allowanceCents <= 3000 && i.maximum*i.capCents <= i.allowanceCents) &&
       Array.isArray(i.resources) && i.resources.length <= i.maximum);
     for (const r of i.resources) {
       exact(r,'id operation origin proxy key');
@@ -102,9 +110,12 @@ export function dedicated(db: DatabaseSync, config: Inventory|undefined, queue: 
     hash(s.origin)===r.endpoint && config.capCents===r.cap && config.release===r.release && config.expires===r.expires);
   const authorized = (r:Row)=>open() && r.state==='active' && r.expires>clock() &&
     hash(resource(r)?.key ?? '')===r.verifier;
-  function free() {
-    if (!config || !open()) return;
-    const used = db.prepare('SELECT count(*) n,coalesce(sum(cap),0) cents FROM personal_sprites').get()!;
+  function free(user:string) {
+    if (!config || !open() || (config.trialOwners && !config.trialOwners.includes(hash(user)))) return;
+    // Only an acknowledged retirement can release a metered seat. Keep the
+    // permanent identity and key tombstones below even after physical deletion.
+    const used = db.prepare('SELECT count(*) n,coalesce(sum(cap),0) cents FROM personal_sprites' +
+      (config.billing==='per-sprite' ? " WHERE state!='removed' OR pending!=0" : '')).get()!;
     if (Number(used.n)>=config.maximum || Number(used.cents)+config.capCents>config.allowanceCents) return;
     return config.resources.find(s=>!db.prepare(
       'SELECT 1 FROM personal_sprites WHERE resource=? OR operation=? OR endpoint=?')
@@ -115,7 +126,7 @@ export function dedicated(db: DatabaseSync, config: Inventory|undefined, queue: 
   function status(user:string) {
     const r=row(user);
     const state = !open() || (r && clock()>=r.expires) ? 'expired' :
-      !r ? free() ? 'available' : 'waiting' :
+      !r ? free(user) ? 'available' : 'waiting' :
       r.state==='active' && !authorized(r) ? 'failed' : r.state;
     return {dedicated:true, state, expires:r?.expires ?? config?.expires ?? shutdown,
       verified:r?.verified ?? 0, checked:r?.checked ?? 0, checking:checking.has(user),
@@ -136,7 +147,7 @@ export function dedicated(db: DatabaseSync, config: Inventory|undefined, queue: 
         if (r?.state==='provisioning' || (r && authorized(r) && !r.failed)) return;
         if (r?.state==='removed') throw unavailable();
         if (!r) {
-          const s=free();
+          const s=free(user);
           if (!s) throw unavailable();
           if (Number(db.prepare('SELECT count(*) n FROM personal_sprites WHERE granted>?').get(clock()-60000)!.n)>=6)
             throw new ApiError('rate_limited','Setup is busy.','Try again in a minute.');

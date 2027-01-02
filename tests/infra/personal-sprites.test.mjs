@@ -31,6 +31,10 @@ test('clean private inventory, bounded authority, staggered automation and fixed
   for(const bad of [{otherCents:2900},{capCents:151},{allowanceCents:59},{quota:2},{maximum:2},
     {checkedAt:now-901000},{cleanupCents:74},{expires:Date.UTC(2027,0,17)}])
     assert.throws(()=>personalPlan({...inventory,...bad},asset,2,now));
+  const expanded={...inventory,billing:'per-sprite',maximum:100,allowanceCents:10000,capCents:100};
+  assert.equal(personalPlan(expanded,asset,2,now).limit.spend_limit.amount_cents,100);
+  for(const bad of [{billing:undefined},{billing:'other'},{maximum:101},{quota:2},{capCents:101},{allowanceCents:9999}])
+    assert.throws(()=>personalPlan({...expanded,...bad},asset,2,now));
 });
 
 test('lost create, ambiguous 404, failed installation, enable, disable and confirmed erasure never recycle',async()=>{

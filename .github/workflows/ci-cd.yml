@@ -341,6 +341,9 @@ jobs:
       name: production
       url: https://countershot.fly.dev
     env:
+      # An image-only push prepares a recovery artifact before a managed migration.
+      # A subsequent manual dispatch still runs the complete paired release.
+      IMAGE_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[image-only]') }}
       SYNC_VISITOR: ${{ vars.COUNTERSHOT_SYNC_VISITOR }}
       VISITOR_PIN: ${{ needs.checks.outputs.visitor-pin }}
       VISITOR_ARCHIVE_SHA256: ${{ needs.checks.outputs.visitor-archive }}
@@ -619,6 +622,29 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
             echo "Skipped deployment because main has moved." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Check disabled personal discovery on the release image
+        if: steps.head.outputs.release == 'true'
+        run: |
+          docker run --rm -i --network none --user node "$IMAGE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { DatabaseSync } from 'node:sqlite';
+          import { dedicated, readInventory } from './dist/server/personal-agent/dedicated.js';
+          const db = new DatabaseSync(':memory:');
+          db.exec(`CREATE TABLE accounts(username TEXT PRIMARY KEY);
+            CREATE TABLE solo_jobs(username TEXT);
+            CREATE TABLE discovery_sprites(state TEXT,slot TEXT,verified INTEGER);
+            INSERT INTO discovery_sprites VALUES('active','old',9)`);
+          const disabled = readInventory(JSON.stringify({enabled:false, billing:'per-sprite',
+            expires:Date.UTC(2027,0,16), release:'0'.repeat(64), maximum:100, capCents:100,
+            allowanceCents:10000, otherCents:0, cleanupCents:75, resources:[]}));
+          const service = dedicated(db,disabled,()=>assert.fail('unexpected queue'));
+          assert.throws(()=>service.change('test','activate',true));
+          assert.throws(()=>service.wake('Bearer denied'));
+          assert.equal(db.prepare("SELECT verified FROM discovery_sprites WHERE state='paused' AND slot IS NULL").get().verified,9);
+          assert.equal(db.prepare('SELECT count(*) n FROM personal_sprites').get().n,0);
+          await service.stop();
+          db.close();
+          NODE
       - name: Publish the tested image
         if: steps.head.outputs.release == 'true'
         env:
@@ -633,7 +659,7 @@ jobs:
           fi
           docker push "$IMAGE"
       - name: Update the existing visitor Sprite when authorized
-        if: steps.head.outputs.release == 'true'
+        if: steps.head.outputs.release == 'true' && env.IMAGE_ONLY != 'true'
         env:
           SPRITE_TOKEN: ${{ secrets.COUNTERSHOT_VISITOR_DEPLOY_TOKEN }}
         run: |
@@ -644,7 +670,7 @@ jobs:
             echo "Visitor package built only. Production synchronization is off." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Roll out Fly with the verified visitor fingerprint
-        if: steps.head.outputs.release == 'true'
+        if: steps.head.outputs.release == 'true' && env.IMAGE_ONLY != 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
@@ -654,7 +680,7 @@ jobs:
           ./flyctl deploy -a countershot -c fly.workspace.toml --image "$IMAGE" --ha=false --no-public-ips --wait-timeout 180s
           ./flyctl checks list -a countershot
       - name: Verify public health and frontend
-        if: steps.head.outputs.release == 'true'
+        if: steps.head.outputs.release == 'true' && env.IMAGE_ONLY != 'true'
         run: |
           health=""
           for attempt in $(seq 1 6); do

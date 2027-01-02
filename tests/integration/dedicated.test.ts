@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { dedicated, readInventory } from '../../server/personal-agent/dedicated.js';
+import { hash } from '../../server/personal-agent/bindings.js';
 import { quarter, sign } from '../../server/personal-agent/dedicated-protocol.js';
 import { compareLandmarksBatch, loadThresholds } from '../../server/media/compare.js';
 import { snapshot, restore } from '../../server/store/projection.js';
@@ -26,6 +27,33 @@ test('inventory refuses duplicate identities, unapproved budgets, unbounded gran
     const [a,b]=config.resources;
     assert.throws(()=>readInventory(JSON.stringify({...config,resources:[a,{...b,[field]:a![field]}]})));
   }
+});
+
+test('metered enrollment requires explicit billing and a clean disk even after retirement',async t=>{
+  const expanded={...inventory(),billing:'per-sprite',maximum:100,allowanceCents:10000,capCents:100};
+  const parse=(extra:object)=>readInventory(JSON.stringify({...expanded,...extra}))!;
+  assert.equal(parse({}).maximum,100);
+  for(const bad of [{billing:undefined},{billing:'other'},{maximum:101},{capCents:101},{allowanceCents:9999},
+    {trialOwners:['any']},{maximum:2,allowanceCents:200,trialOwners:[hash('a'),hash('a')]}])
+    assert.throws(()=>parse(bad));
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  db.exec(`CREATE TABLE accounts(username TEXT PRIMARY KEY);
+    INSERT INTO accounts VALUES('owner'),('other'),('third');
+    CREATE TABLE solo_jobs(username TEXT PRIMARY KEY,generation TEXT,failures INTEGER,due INTEGER);`);
+  const config=parse({maximum:2,allowanceCents:200,trialOwners:[hash('owner'),hash('other')]});
+  const service=dedicated(db,config,()=>{},async()=>{throw Error('unavailable');},personalClock);
+  assert.equal(service.status('third').state,'waiting');
+  assert.throws(()=>service.change('third','activate',true));
+  assert.equal(service.status('owner').state,'available');
+  service.change('owner','activate',true);
+  service.change('other','activate',true);
+  await service.stop();
+  db.exec("UPDATE personal_sprites SET state='removed',pending=0");
+  const reopened=dedicated(db,parse({}),()=>{},undefined,personalClock);
+  assert.equal(reopened.status('third').state,'waiting');
+  assert.throws(()=>reopened.change('third','activate',true));
+  assert.equal(db.prepare('SELECT count(*) n FROM personal_sprites').get()!.n,2);
 });
 
 test('managed upgrade, crash recovery, rotation, expiry, solo opt-out and deletion retain the consumed disk',async t=>{

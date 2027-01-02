@@ -14,12 +14,15 @@ const node = '/home/sprite/.local/bin/node';
 
 export function personalPlan(input, asset, index, now=Date.now(), cleanup=false) {
   const {resources,maximum,allowanceCents,otherCents,cleanupCents,capCents,quota,checkedAt,expires,release}=input;
+  const metered=input.billing==='per-sprite';
   valid(Array.isArray(resources) && integer(index,0,resources.length-1) &&
     sha(release) && release===asset.digest && Number.isSafeInteger(expires) &&
     expires>=Date.UTC(2027,0,3) && expires<=Date.UTC(2027,0,16) && expires%86400000===0);
   if (!cleanup) valid(integer(maximum,1,100) && resources.length<=maximum && integer(quota,resources.length,10000) &&
-    integer(capCents,1,150) && integer(allowanceCents,maximum*capCents) && integer(otherCents,0) &&
-    integer(cleanupCents,75) && otherCents+cleanupCents+allowanceCents<=3000 && now<expires &&
+    integer(capCents,1,150) && integer(allowanceCents,maximum*capCents,metered ? 10000 : 3000) &&
+    integer(otherCents,0,Number.MAX_SAFE_INTEGER) && integer(cleanupCents,75) &&
+    (metered ? capCents===100 && allowanceCents===maximum*100 :
+      input.billing===undefined && otherCents+cleanupCents+allowanceCents<=3000) && now<expires &&
     Number.isSafeInteger(checkedAt) && checkedAt<=now && now-checkedAt<=900000);
   for (const field of ['operation','verifier'])
     valid(new Set(resources.map(r=>r[field])).size===resources.length);
