@@ -103,7 +103,12 @@ export function Tour({ kind, open, setOpen, returnTo }: TourProps) {
       onDestroyed: () => {
         if (!mounted) return;
         setOpen(false);
-        requestAnimationFrame(() => target?.focus());
+        requestAnimationFrame(() => {
+          // Driver already restores focus when it can. Don't take it back from
+          // a workspace control the user reached before this frame.
+          if (returnTo && document.activeElement !== document.body) return;
+          target?.focus();
+        });
       },
     });
     tour.drive();

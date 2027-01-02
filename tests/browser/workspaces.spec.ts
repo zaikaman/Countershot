@@ -1823,6 +1823,31 @@ test('silent video survives reload with private playback and no sharing or sound
   }
 });
 
+test('skipping the library tour respects a new focus target before the next frame', async ({ page }) => {
+  const service = await boot();
+  try {
+    await page.goto(service.origin + '/signup');
+    await signup(page, 'Reese');
+    await button(page, 'Add my videos').click();
+    const skip = button(page, 'Skip tour');
+    await expect(skip).toBeVisible();
+    const menu = page.locator('button[aria-controls="workspace-navigation"]');
+    const next = await menu.isVisible() ? menu
+      : page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Home' });
+    await expect(next).toBeVisible();
+    // Close and focus in the same task to exercise the race even on fast displays.
+    await skip.evaluate(async (button, control) => {
+      if (!(button instanceof HTMLButtonElement)) throw Error('Missing skip button');
+      button.click();
+      control.focus();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }, await next.elementHandle());
+    await expect(next).toBeFocused();
+  } finally {
+    await service.stop();
+  }
+});
+
 test('owner batch recovers a lost receipt and keeps three distinct private videos', async ({ page: p }, info) => {
   const service = await boot();
   const sent: string[] = [];
@@ -1834,7 +1859,7 @@ test('owner batch recovers a lost receipt and keeps three distinct private video
     await skipFirstTour(p);
     await expect(p.getByRole('heading', { name: 'Your library' })).toBeVisible();
     if (await button(p, 'Menu').isVisible()) {
-      // The tour restores keyboard focus on the next animation frame.
+      // The tour returns focus to the view before the first keyboard action.
       await expect(p.locator('#view-recordings')).toBeFocused();
       await button(p, 'Menu').press('Enter');
       await button(p, 'Close').press('Escape');
