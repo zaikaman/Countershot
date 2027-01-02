@@ -438,12 +438,15 @@ test('US2 visitor arrivals finish with all tabs closed and keep one original pri
       const stale = await open();
       await visit(stale, 'Inbox');
       await stale.getByRole('button', { name: 'Inspect privately' }).click();
-      await expect(stale.getByRole('button', { name: 'Decline request' })).toBeVisible();
+      // Queue the second tab's decision before polling can remove the declined review.
+      const pending = Promise.withResolvers<import('@playwright/test').Route>();
+      await stale.route('**/decision', route => pending.resolve(route), { times: 1 });
+      await stale.getByRole('button', { name: 'Decline request' }).click();
+      const decision = await pending.promise;
       await page.getByRole('button', { name: 'Decline request' }).click();
       await expect(page.locator('p.cs-status').filter({ hasText: 'Request declined.' })).toBeVisible();
-      const response = stale.waitForResponse('**/decision');
-      await stale.getByRole('button', { name: 'Decline request' }).click();
-      expect([403, 404, 409, 410]).toContain((await response).status());
+      await decision.continue();
+      expect([403, 404, 409, 410]).toContain((await decision.request().response())?.status());
       await stale.close();
     } else {
       await page.getByLabel('Cut end (s)').fill('10');
