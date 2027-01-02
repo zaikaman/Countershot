@@ -1,5 +1,15 @@
 # Operating Countershot
 
+## January 2, 2027 UTC
+
+Use the [public Sprite](https://countershot-demo-2qpm.sprites.app/) to start a visit. Use the [account service](https://countershot.fly.dev/) for registered access. Try prepares a saved wedding wish. **Reset sample → End visit** releases a visit and returns to the homepage. **Reset sample → Reset sample** requests a replacement, including fresh preparation. Closing a tab leaves a visit resumable until expiry.
+
+For this release use the [paired rollout, worker restrictions and rollback](../specs/004-personal-sprites/quickstart.md) and the [verified outcomes](../specs/004-personal-sprites/evidence.md). Never remove the single-event fence or unfreeze legacy storage. The two worker clocks are independent of the visitor and account schedules. An exit code alone is insufficient. Compare journal counters and generation with acknowledged work in the single writer.
+
+Track both months before credits. Compare delayed January Sprite totals with the more recent sum of individual estimates and use the higher once. Add apps, bandwidth, storage, MPG, planner reservations, speech and cleanup. The current operator allowance is up to USD 30 of existing Fly credits across the competition. Track gross Fly usage against it conservatively. Keep all narrower limits, provider approvals and cash restrictions. Do not purchase credits. The older USD 10 figures below are historical. The organization alert only notifies and individual limits do not enforce the combined allowance. Review every six hours during judging and before further paid trials. Preserve at least USD 0.75 for cleanup plus lag and provider reservations. If the next interval could exhaust headroom, use [visitor STOP and drain](#visitor-service-and-manual-shutdown) immediately, halt further paid checks and have the operator review remaining schedules, starts and storage. Keep authorization history and ledgers. Never raise limits to recover a blocked visit.
+
+## Historical baseline
+
 **31 December 2026 UTC.** [Try Countershot](https://countershot.fly.dev/) is open. See [live verification](release-audit.md#public-visitor-service). Earlier closure notes below describe retired trials. A push to main may deploy the workspace.
 
 ## Managed account storage

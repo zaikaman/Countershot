@@ -1,4 +1,16 @@
-# Countershot release audit · 31 December 2026
+# Countershot release audit
+
+## Release 004 · January 2027
+
+[Public Sprite](https://countershot-demo-2qpm.sprites.app/) · [Account service](https://countershot.fly.dev/) · [Live checks and limitations](../specs/004-personal-sprites/evidence.md)
+
+The January 1 [integrated deployment](https://github.com/zaikaman/Countershot/actions/runs/53203412220) preserved the existing Machine and updated the visitor package with its matching admission pin. One adult operator controlled both previously registered test accounts. The separate owner trial used one event, three cleared files, one plan and an expiry of 07:45 UTC January 2. The project operator owns shutdown and any eventual retirement. Retain the private release receipts, approval references and independent identity records.
+
+Use [current operations](operations.md) and the [004 rollback instructions](../specs/004-personal-sprites/quickstart.md). Earlier authorizations, amounts and deployment decisions below describe their original dates.
+
+**Operating window.** At 01:26 UTC on January 2 the visitor meter reported USD 0.35 of USD 5. Across the nine Sprites the January estimates totaled USD 0.63, ahead of detailed billing. The remaining USD 4.65 for the public Sprite averages about USD 0.33 per day through January 15 UTC. That is close to the rate observed during verification. The account wake runs at minutes 11, 26, 41 and 56 through January 16 UTC. Visitor checks run every 15 minutes. A readiness probe briefly returned 503 after idle. Two later clean browser loads and separate readiness checks passed. No continuous availability guarantee. See [Fly spend limits](https://docs.fly.io/sprites/sprites-2/spend-limits) for metering lag and exclusions.
+
+## December 31 archive
 
 ## Public visitor service
 

@@ -2,7 +2,7 @@
 
 **Active work** · [Spec](spec.md) · [Plan](plan.md) · [Deployment handoff](handoff.md) · [Verification](quickstart.md)
 
-**Both implementation branches have been integrated locally.** The first deliverable is the public demo on the existing visitor Sprite. The second is a separately proven event with two private owner Sprites. The account service stays where it is. Do not merge 003 as a shortcut.
+**The public demo is deployed.** The two private workers completed one controlled event and are paused. [Hosted proof and limits](evidence.md) separate scheduled checks from manual wakes. The account service stays where it is. Do not merge 003 as a shortcut.
 
 | Owner | Order | Stop point |
 |---|---|---|
@@ -59,10 +59,11 @@
 - [x] T020 Integrate the reviewed Helium diff after T008. Validate the [entry contract](contracts/entry.md) against `infra/pack-demo.mjs`, `infra/visitor-install.mjs` and `infra/sync-visitor.mjs`. Keep the current Machine workflow and credential checks. Do not merge either 003 branch. (FR-001, FR-007)
 - [x] T021 After T019, integrate the scoped Astra diff only if ready. Register missing test selection in `scripts/affected.ts` and `scripts/run-tests.ts` where required. Run default-off and opt-in checks separately. If blocked, keep the demo candidate separate. (FR-001, FR-009)
 - [x] T022 Apply `specs/004-personal-sprites/quickstart.md` to the actual candidate. Run affected verification, reuse equivalent browser results and run clean release verification once per final candidate. Review main deployment triggers and scope rollback. Record precisely which paths are included in `specs/004-personal-sprites/evidence.md`. (FR-001, FR-009)
-- [ ] T023 With separate release approval after T020 and T022, coordinate the existing visitor package and account admission pin per `docs/operations.md`. Verify V1 on the public Sprite, account entry, existing visit and login. Record build and recovery pair in `specs/004-personal-sprites/evidence.md`. (FR-001, FR-007, FR-009)
-- [ ] T024 With isolated live authority after T021 and T022, verify remaining spend, organizational quota and two owners' explicit permissions. Provision two private test Sprites using `infra/owner-sprites.mjs`. Prove V2–V4 with actual automation receipts, one real connector, withdrawal and rollback. Record redacted outcomes and cleanup in `specs/004-personal-sprites/evidence.md`. (FR-002, FR-003, FR-004, FR-005, FR-006, FR-009)
+- [x] T023 With separate release approval after T020 and T022, coordinate the existing visitor package and account admission pin per `docs/operations.md`. Verify V1 on the public Sprite, account entry, existing visit and login. Record build and recovery pair in `specs/004-personal-sprites/evidence.md`. (FR-001, FR-007, FR-009)
+- [x] T024 With isolated live authority after T021 and T022, verify remaining spend, organizational quota and two owners' explicit permissions. Provision two private test Sprites using `infra/owner-sprites.mjs`. Prove V2–V4 with actual automation receipts, one real connector, withdrawal and rollback. Record redacted outcomes and cleanup in `specs/004-personal-sprites/evidence.md`. (FR-002, FR-003, FR-004, FR-005, FR-006, FR-009)
+  - Verified a controlled pause and return to disabled dispatch. Fault injection and lost acknowledgements were exercised only in isolation. Physical device coverage and destructive retirement remain unverified.
 - [ ] T025 After T024 only with additional authorization, enable the exact tested owner pair in the approved target. Follow `specs/004-personal-sprites/quickstart.md` for staged recovery and smoke. Reconcile spend, approvals and retirement owner in `docs/release-audit.md`. A private trial can remain private. (FR-005, FR-009)
-- [ ] T026 After T023 prepare verified public links, actual demo scope and approved run evidence in `README.md` and current operational limits in `docs/operations.md`. Record any missing private proof honestly. Never advertise general enrollment early. Publication requires separate approval. (FR-007, FR-008, FR-009)
+- [x] T026 After T023 prepare verified public links, actual demo scope and approved run evidence in `README.md` and current operational limits in `docs/operations.md`. Record any missing private proof honestly. Never advertise general enrollment early. Publication requires separate approval. (FR-007, FR-008, FR-009)
 
 ## Phase 7 — US4 · Self-service enrollment (P2, deferred)
 

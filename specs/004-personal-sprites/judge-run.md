@@ -1,8 +1,18 @@
 # What happened after the tab closed?
 
-**Draft for review · Awaiting publication approval · Historical shared visitor run · 31 December 2026 UTC**
+## Public demonstration
 
-This is a redacted summary of a past run on the shared visitor Sprite (`countershot-demo`, Fly v29). It is **not** a live query and **not** proof of per-owner private Sprites. Do not link it publicly from the demo until publication is approved.
+[Try it without signing up](https://countershot-demo-2qpm.sprites.app/). In the January 1 run the wrong Box arrival left the wedding wish open. Jo queued the correct camera at 21:43:47.476 UTC and closed the tab 114 ms later. At 21:44:05.889 the visitor agent finished the comparison. Returning in the same profile showed one private review. Jo played and approved seconds 4–10. Alex watched both angles with one soundtrack. Following withdrawal, the old media returned 404.
+
+## Separate private trial
+
+Two registered accounts under one operator had dedicated Sprites. The first, manually triggered checks obtained one connector-backed plan and rejected an unrelated video. The correct camera arrived at 01:08:03 UTC on January 2. Both accounts signed out. Alex's 01:15 scheduled worker computed the interval. Jo's 01:20 worker compared sound landmarks. Five total completion receipts matched the two journals before either account returned. The coordinator rechecked the evidence and permissions and produced one private review. Alex's preview was denied until Jo shared the 7.96-second excerpt. Withdrawal stopped active playback in 205 ms from confirmation.
+
+The single-use pilot is paused. [Evidence and limits](evidence.md) distinguish the two schedules from the public visitor's immediate check. There is no open enrollment.
+
+## Historical shared visitor run · December 31, 2026 UTC
+
+This is a redacted summary of a past run on the shared visitor Sprite (`countershot-demo`, Fly v29). It is **not** a live query and **not** proof of per-owner private Sprites.
 
 Alex had a prepared wedding wish (*“How did he react when he turned around?”*, marked at 5.2 s in the sample fixture). Jo closed the tab after each submission (`HTTP 202`).
 

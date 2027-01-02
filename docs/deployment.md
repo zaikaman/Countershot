@@ -1,5 +1,11 @@
 # Deployment Inventory and Access Status
 
+## January 2027 deployment
+
+Use the [public Sprite](https://countershot-demo-2qpm.sprites.app/) for judging and the [existing account Machine](https://countershot.fly.dev/) for registration and private workspaces. The visitor rollout and restricted owner trial have separate gates. See [production evidence](../specs/004-personal-sprites/evidence.md) and [installer notes](../specs/004-personal-sprites/quickstart.md). The single managed writer, private media store and independent visitor and account automations remain in place. Keep the legacy volume frozen. Never run the one-time importer on this installation.
+
+The default Fly endpoint on an owner worker has no application behind it. Each private agent has its own bearer, journal, schedule and USD 0.25 monthly cap. Only the shared coordinator can authorize access and publish a cut. Keep administrator tokens on the operator host only. Never add worker installation credentials to CI. Recheck the combined ledger across months before further use. The costs and shutdown decisions below are dated snapshots. The January 2 allowance covers up to USD 30 in existing Fly credits. Preserve per-service controls and separate provider budgets.
+
 ## Account library
 
 The new account service requires an authenticated planning service on startup. Media subprocesses use a restricted environment. The public service has Box and [guest mail](private-search-and-guests.md#guest-delivery) enabled. Both remain opt-in for other installations.

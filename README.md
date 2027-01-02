@@ -7,7 +7,8 @@
 <p align="center"><strong>You filmed the balloon pop. Who filmed the room?</strong></p>
 
 <p align="center">
-  <a href="https://countershot.fly.dev/"><strong>Try Countershot</strong></a> ·
+  <a href="https://countershot-demo-2qpm.sprites.app/"><strong>Try Countershot on a Sprite</strong></a> ·
+  <a href="https://countershot.fly.dev/">Account sign-in</a> ·
   <a href="#the-wedding-test">Try the wedding search</a> ·
   <a href="#fly-sprites-and-the-hack-mas-partners">Explore the integrations</a> ·
   <a href="#reproduce-the-result">Run the proof locally</a>
@@ -15,9 +16,9 @@
 
 Countershot is a personal video discovery agent. The signup-free sample runs on a shared **Fly Sprite**. Mark a frame, ask what you missed, and close the tab. When another recording of that moment arrives, Countershot lines it up by sound and asks its owner which seconds you can see.
 
-Registered accounts use the existing Fly Machine, Managed Postgres and private Tigris storage. A [two-owner pilot](specs/004-personal-sprites/evidence.md) for dedicated private Sprites is disabled by default and awaits hosted verification. Trying the sample creates no personal Sprite.
+Registered accounts use the existing Fly Machine, Managed Postgres and private Tigris storage. [Two private Sprites](specs/004-personal-sprites/evidence.md) ran a separate trial for two registered test accounts. Their scheduled checks found a match while both accounts were signed out. The pair is paused after the trial. New visitors use the shared demo, and account creation does not provision a Sprite.
 
-[![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot.fly.dev/)
+[![Two synchronized videos in Countershot. The parents throw their hands up on the left while the room jumps on the right. Both play on one timeline with captions.](docs/readme/both-sides.jpg)](https://countershot-demo-2qpm.sprites.app/)
 
 *One pop, two cameras, one soundtrack.* Countershot found [14 matching sound landmarks](#how-two-recordings-agree-on-a-moment) and estimated a 350 ms shift, **8 ms** from the measured offset of the pop.
 
@@ -25,7 +26,7 @@ Built for [Fly.io Hack-mas](https://fly.io/hackmas/). See the [Countershot demo 
 
 ## Try it without signing up
 
-Open [countershot.fly.dev](https://countershot.fly.dev/) and choose **Try Countershot**. No upload, account or API key needed. Alex and Jo are fictional roles you control within one visit. The recordings are real.
+Open [the public Sprite](https://countershot-demo-2qpm.sprites.app/) and choose **Try Countershot**. No upload, account or API key needed. Alex and Jo are fictional roles you control within one visit. The recordings are real.
 
 1. **Play the countdown.** Alex filmed the parents. Listen for the pop at the red mark, **6.3 seconds**. You can move the mark, return to the pop or change the question.
 2. **Search my library.** Read the planning permission and check the box if you agree. Open **How the search worked** to see the evidence before you see the other camera.
@@ -35,7 +36,7 @@ Open [countershot.fly.dev](https://countershot.fly.dev/) and choose **Try Counte
 
 **Try to make it fail.** Choose **Try a harder recording** after playback. Allow planning and search the first eight seconds of **After the pop**. Several timings can fit. The library’s midpoint selection has too little distinct sound. Neither result unlocks a second angle. Return to the reveal or open the wedding wish. The [media test](tests/integration/demo-service.test.ts) also checks that a second ID for the same file cannot count as another camera.
 
-The hosted demo has five spaces and each visit lasts an hour. Return in the same browser profile before the displayed expiry. If all spaces are busy, use the retry time, choose **Watch example** on the homepage for a short preview, or [run locally](#run-countershot-locally). Use **Reset sample** when you're done.
+The hosted demo has five spaces and each visit lasts an hour. Return in the same browser profile before the displayed expiry. If all spaces are busy, use the retry time, choose **Watch example** on the homepage for a short preview, or [run locally](#run-countershot-locally). When you're finished, choose **Reset sample → End visit**. Resetting starts a fresh visit and prepares its searches.
 
 ## The wedding test
 
@@ -111,7 +112,7 @@ The [planner](server/agent/selection.ts) validates the choice against the author
 
 | Integration | Where it runs | What it makes possible |
 | --- | --- | --- |
-| [Fly Sprites](infra/demo-agent.mjs) | Visitor agent, private account planner and private speech adapter | A saved search can continue after the tab closes. Each service has its own connector permissions. |
+| [Fly Sprites](infra/demo-agent.mjs) | Public visitor, two private pilot workers, account planner, speech adapter and scheduled wake jobs | A saved search can continue after the tab closes. Each service has its own connector permissions. |
 | [Box](server/demo/inputs.ts) | Native Sprites connector for visitor arrivals. Separate owner OAuth in accounts. | A new video can answer an old question. The owner can also authorize a permanent copy separately. |
 | [Pinecone](server/integrations/pinecone.ts) | Custom Sprites connector restricted to the visitor sound index | Retrieves plausible sound windows and helps detect when an important candidate was left out. |
 | [AI planning](infra/production-planner.mjs) | Custom Sprites connectors for the visitor and account planners | CheapKeyAI receives the bounded timing and variation request. The configured model ID is `claude-haiku-5-5`. |
@@ -235,7 +236,10 @@ Each contributor reviews their own exact cut and viewers. A person joining later
 
 ```mermaid
 flowchart TD
-    H[Countershot on Fly Machines] -->|Try Countershot| V[Visitor Sprite]
+    J[Visitor] -->|Try Countershot| V[Public visitor Sprite]
+    H[Fly Machine coordinator] -->|Admission check| V
+    R[Private requester Sprite] -->|Claim and advance| H
+    C[Private contributor Sprite] -->|Compare sound landmarks and return evidence| H
     V -->|Native connector| B[Dedicated Box folders]
     V -->|Custom connector| P[Pinecone sound index]
     V -->|Custom connector| L[AI planner]
@@ -250,6 +254,8 @@ flowchart TD
     A --> T[Private Tigris media]
 ```
 
+**Why give each owner a Sprite?** Alex can leave a wish running without a browser. Jo can compare the sound of a new video without giving Alex access to her library. In the [private trial](specs/004-personal-sprites/judge-run.md), each agent had its own credential, disk, journal and schedule. Alex’s [worker](server/personal-agent/worker.ts) advanced the plan and computed the permitted interval. Jo’s worker compared batches of sound landmarks. The [coordinator](server/personal-agent/dispatch.ts) checked the evidence again and enforced permission at review and playback. The wrong video produced no proposal. With the correct one, the 01:15 and 01:20 UTC schedules produced one private review. Withdrawal stopped playback **205 ms** after confirmation.
+
 **Browser.** React 19, TypeScript and Vite build separate account, visitor and legacy sample frontends. Shared controls keep the selected time visible across search, review and replay. Captions, keyboard controls, focus return, reduced motion and phone layouts are covered in the [browser suite](tests/browser).
 
 **Visitor service.** A separate origin and [session slots](server/demo/slots.ts) isolate visits. Switching roles rotates access. Reset or expiry takes the old visit out of service. A slot with unresolved cleanup stays quarantined. The [legacy sample](https://countershot-sample.fly.dev/sample/) has its own build, fixture ranking and no live connectors.
@@ -260,7 +266,9 @@ flowchart TD
 
 ## Hosted evidence
 
-These are recorded observations from specific runs on **December 31, 2026 and January 1, 2027**. Each link goes to the test conditions, including failures and recovery. The measurements describe individual trials.
+In the [January 1 release run](specs/004-personal-sprites/evidence.md), the first frame appeared in **2.89 seconds** after Try. The balloon search took **4.98 seconds**. Jo closed the tab 114 ms after the correct Box upload was queued. The shared worker produced one private review **18.41 seconds** after queueing, before anyone returned. The earlier wrong recording produced none. We tested desktop Chrome and phone emulation. Physical phone playback remains unverified.
+
+The table below covers earlier runs on **December 31, 2026 and January 1, 2027**. Each link goes to the test conditions, including failures and recovery. The measurements describe individual trials.
 
 | Question | Observed result |
 | --- | --- |
