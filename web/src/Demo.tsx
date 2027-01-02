@@ -577,23 +577,24 @@ function Visit({ data, client, writing, reopen, onRestart }: {
   const inboxCount = !ask && sentToReview && page !== 'inbox'
     ? undefined
     : (workshopPending ?? 0) + privatePending;
-  async function act(action: 'role' | 'reset' | 'add', choice?: string, destination?: string) {
+  async function act(action: 'role' | 'reset' | 'end' | 'add', choice?: string, destination?: string) {
     if (busy || (action === 'role' && writing)) return;
     if (action === 'role') setSwitching(true);
     setBusy(true);
     setIssue('');
     try {
-      const reply = await client.request<Sample>('/api/demo/' + action, {
+      // Both choices retire the current visit. Only Reset requests a replacement.
+      const reply = await client.request<Sample>('/api/demo/' + (action === 'end' ? 'reset' : action), {
         method: 'POST',
         body: action === 'role' ? { role: ask ? 'b' : 'a', open: true } : action === 'add' ? { choice } : {},
       });
       if (action !== 'add') {
         const joPage = page === 'inbox' || (page === 'wishes' && (sentToReview || current === 'shared')) ? 'inbox' : 'events/drawing';
         const rolePage = eventRoute ? workshop.slice(1) : ask ? joPage : 'wishes';
-        if (action === 'reset') {
+        if (action === 'reset' || action === 'end') {
           history.replaceState(null, '', location.pathname + location.search);
           window.scrollTo(0, 0);
-          if (onRestart) onRestart();
+          if (action === 'reset' && onRestart) onRestart();
           else location.reload();
         } else {
           history.replaceState(null, '', '#' + (destination ?? rolePage));
@@ -809,7 +810,7 @@ function Visit({ data, client, writing, reopen, onRestart }: {
             {page === 'reveal' && ask && opening && originalAngle
               ? <Tour kind="sample" open={touring} setOpen={setTouring} />
               : switcher}
-            <button className="cs-quiet" onClick={() => setConfirm(!confirm)} aria-label="Reset sample"
+            <button className="cs-quiet" onClick={() => setConfirm(!confirm)} aria-label="Reset sample" title="End or reset this visit"
               aria-expanded={confirm} aria-controls={confirm ? 'demo-reset' : undefined}>
               <Icon name="reset" />
             </button>
@@ -817,11 +818,14 @@ function Visit({ data, client, writing, reopen, onRestart }: {
           {confirm && (
             <div className="cs-alert demo-reset" id="demo-reset" role="group" aria-labelledby="demo-reset-warning">
               <p id="demo-reset-warning">
-                End this visit and clear both roles? You’ll lose your wishes and decisions. A new visit
-                depends on available space and searches.
+                Ending or resetting clears both roles’ wishes and decisions. Reset starts a new visit
+                and sends two AI planning requests if space is available.
               </p>
               <button disabled={busy} className="cs-quiet" onClick={() => setConfirm(false)}>
                 Keep going
+              </button>
+              <button disabled={busy} className="cs-quiet" onClick={() => void act('end')}>
+                End visit
               </button>
               <button disabled={busy} className="cs-quiet" onClick={() => void act('reset')}>
                 Reset sample

@@ -259,6 +259,21 @@ test('reset waits for a verified empty space and resumes after status interrupti
     await expect(delayed).toBeVisible({ timeout: 12000 });
     await page.screenshot({ path: info.outputPath('reset-return.png'), scale: 'css' });
     await expect(delayed).toHaveCount(0, { timeout: 8000 });
+
+    // Ending must not allocate another visit or run its two prepared plans.
+    await reset.first().click();
+    const end = page.getByRole('button', { name: 'End visit', exact: true });
+    await expect(end).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('end-visit.png'), scale: 'css' });
+    await end.press('Enter');
+    const landing = page.getByRole('button', { name: 'Try Countershot' }).first();
+    await expect(landing).toBeVisible();
+    await expect.poll(() => demo!.slots.active().length).toBe(0);
+    await page.reload();
+    await expect(landing).toBeVisible();
+    expect(await page.context().cookies(origin)).toEqual([]);
+    expect(admissions).toEqual([200, 503, 200]);
   } finally {
     cleanup.resolve();
     server.closeAllConnections();
