@@ -181,9 +181,25 @@ export function plan(input, asset, action = 'install', now = Date.now()) {
   });
 }
 
-// The scoped operator token and admin limit call never enter the worker payload.
+// Sprites 2 includes an authenticated 8080 URL stub even for services: {}.
+// It must have no process, service grants, or additional endpoints.
+function privateWorker(remote) {
+  if (remote.url_settings?.auth !== 'sprite' || remote.url_settings.private_access !== 'admins') return false;
+  const services = remote.services ?? {};
+  const http = services.http;
+  return !Object.keys(services).length || (
+    Object.keys(services).length === 1 && http?.exposure === 'authenticated' &&
+    !http.process && !http.needs?.length && Array.isArray(http.grants) && !http.grants.length &&
+    isDeepStrictEqual(http.endpoint, { port: 8080, protocol: 'http' })
+  );
+}
+
+// The label-creation and limit credentials never enter the worker payload.
 async function api(method, url, body, admin = false) {
-  const token = process.env[admin ? 'OWNER_SPEND_ADMIN_TOKEN' : 'OWNER_PROVISION_TOKEN'];
+  const create = method === 'POST' && url === '/sprites';
+  const token = create && process.env.OWNER_LABEL_CREATE_TOKEN
+    ? process.env.OWNER_LABEL_CREATE_TOKEN
+    : process.env[admin ? 'OWNER_SPEND_ADMIN_TOKEN' : 'OWNER_PROVISION_TOKEN'];
   requireSafe(token);
   const bytes = Buffer.isBuffer(body);
   const res = await fetch('https://api.sprites.dev/v1' + url, {
@@ -268,8 +284,7 @@ export async function operate(input, asset, role, action, state, save, call = ap
       error: !!check?.last_error,
       skipped: check?.last_skipped_at ?? null,
       limited: remote.spend_limit?.amount_cents === limit.spend_limit.amount_cents && remote.spend_limit.reached === false,
-      private: remote.url_settings?.auth === 'sprite' && remote.url_settings.private_access === 'admins' &&
-        !Object.keys(remote.services ?? {}).length,
+      private: privateWorker(remote),
       egressMatches: isDeepStrictEqual(await call('GET', base + '/policy/network'), policy),
     };
   }
@@ -323,9 +338,7 @@ export async function operate(input, asset, role, action, state, save, call = ap
     return;
   }
   requireSafe(
-    remote.url_settings?.auth === 'sprite' &&
-      remote.url_settings.private_access === 'admins' &&
-      !Object.keys(remote.services ?? {}).length &&
+    privateWorker(remote) &&
       !remote.current_checkpoint_id &&
       remote.config?.max_cpus === 1 &&
       remote.config.max_ram_gb === 1 &&

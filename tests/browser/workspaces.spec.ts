@@ -1824,6 +1824,8 @@ test('owner batch recovers a lost receipt and keeps three distinct private video
     await skipFirstTour(p);
     await expect(p.getByRole('heading', { name: 'Your library' })).toBeVisible();
     if (await button(p, 'Menu').isVisible()) {
+      // The tour restores keyboard focus on the next animation frame.
+      await expect(p.locator('#view-recordings')).toBeFocused();
       await button(p, 'Menu').press('Enter');
       await button(p, 'Close').press('Escape');
       await expect(button(p, 'Menu')).toBeFocused();

@@ -152,6 +152,18 @@ test('lost create acknowledgement, identity pin, paused install, isolated revoke
   sprite.url_settings = { auth: 'public' };
   await assert.rejects(run('install'));
   sprite.url_settings = { auth: 'sprite', private_access: 'admins' };
+  const http = { exposure: 'authenticated', endpoint: { port: 8080, protocol: 'http' }, grants: [] };
+  for (const override of [
+    { exposure: 'public' }, { process: { shell: 'listen' } }, { grants: ['peer'] },
+    { endpoint: { port: 9000, protocol: 'http' } }, { grants: undefined },
+  ]) {
+    sprite.services = { http: { ...http, ...override } };
+    await assert.rejects(run('install'));
+    assert.equal((await run('inspect')).private, false);
+  }
+  sprite.services = { http, extra: {} };
+  await assert.rejects(run('install'));
+  sprite.services = { http };
   await run('install');
   await run('install');
   assert.equal(creates, 1);
