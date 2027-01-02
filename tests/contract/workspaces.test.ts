@@ -4,13 +4,47 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { partnerConfig } from '../../server/integrations/partners.js';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createWorkspaces } from '../../server/workspaces.js';
 import { testPlanner } from '../support/workspace-planner.js';
 import type { SessionInfo } from '../../shared/contracts.js';
+
+test('Fly sends only public homepage requests to the Sprite without carrying account parameters', async () => {
+  for (const demo of [undefined, 'https://countershot-demo-test.sprites.app']) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fly-home-'));
+    const service = createWorkspaces(root, 'https://countershot.fly.dev', { publicRegistration: true },
+      undefined, undefined, testPlanner, demo);
+    const server = createServer(service.app);
+    try {
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      assert.ok(addr && typeof addr !== 'string');
+      const port = addr.port;
+      const visit = (path: string, method = 'GET') => new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+        get({ host: '127.0.0.1', port, path, method, headers: { Host: 'countershot.fly.dev' } }, res => {
+          res.resume();
+          resolve(res);
+        }).on('error', reject);
+      });
+      for (const path of ['/', '/?next=https://example.org', '/about', '/about/', '/index.html']) {
+        const res = await visit(path);
+        assert.equal(res.statusCode, 302);
+        assert.equal(res.headers.location, (demo ?? 'https://countershot-demo-2qpm.sprites.app') + '/#');
+      }
+      assert.equal((await visit('/', 'HEAD')).statusCode, 302);
+      assert.equal((await visit('/health')).statusCode, 200);
+      for (const path of ['/login', '/signup', '/guest', '/recover', '/app'])
+        assert.equal((await visit(path)).headers.location, undefined);
+    } finally {
+      server.close();
+      await service.stop();
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+});
 
 test('hosted setup requires a code and cannot create a second owner', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hosted-workspaces-'));

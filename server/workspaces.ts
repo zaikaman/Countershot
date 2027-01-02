@@ -983,6 +983,14 @@ export function createWorkspaces(
   if (films) app.use('/api/box/films', strictJsonBody({ maxBytes: 4096 }), films.router);
   if (box) app.use('/api/box', strictJsonBody({ maxBytes: 65536 }), box.router);
   app.use('/api', library.router);
+  if (origin === 'https://countershot.fly.dev') {
+    const homepage = demoOrigin ?? 'https://countershot-demo-2qpm.sprites.app';
+    app.get(/^\/+(?:(?:about|index\.html)\/*)?$/i, (_req, res) => {
+      // An explicit empty fragment prevents browsers from carrying account links across origins.
+      res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+      res.redirect(302, homepage + '/#');
+    });
+  }
   app.use(express.static(path.resolve('dist/web'), { dotfiles: 'deny' }));
   app.get(/^\/(?!api\/|assets\/)[^.]*$/, (_req, res) => res.sendFile(path.resolve('dist/web/index.html')));
   app.use(errorHandler);
